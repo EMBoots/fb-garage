@@ -302,19 +302,122 @@ def ra_cached(url, fn, ttl=6 * 3600):
     return data
 
 
-def ra_match_types(car_url, q, limit=12):
+def match_types(types, q, limit=12):
+    """Rank a store's part types against a query like 'brake pads'."""
     words = [w for w in re.findall(r"[a-z0-9]+", q.lower()) if len(w) > 1]
     if not words:
         return []
     scored = []
-    for t in ra_types(car_url):
+    for t in types:
         name = t["name"].lower()
         hits = sum(1 for w in words if w in name or (w.endswith("s") and w[:-1] in name))
         if hits:
-            score = hits * 10 - len(name) / 20 + (5 if name == " ".join(words) else 0) + (4 if hits == len(words) else 0)
+            score = hits * 10 - len(name) / 20 + (5 if name.rstrip("s") == " ".join(words).rstrip("s") else 0) + (4 if hits == len(words) else 0)
             scored.append((score, t))
     scored.sort(key=lambda x: -x[0])
     return [t for _, t in scored[:limit]]
+
+
+def ra_match_types(car_url, q, limit=12):
+    return match_types(ra_types(car_url), q, limit)
+
+
+# ------------------------------------------------------------- PartsGeek ----
+PG = "https://www.partsgeek.com"
+_pg_lock = threading.Lock()
+
+
+def pg_slug(v):
+    return re.sub(r"[^a-z0-9]+", "_", str(v).strip().lower()).strip("_")
+
+
+def pg_base(car):
+    """Vehicle catalog prefix, e.g. https://www.partsgeek.com/catalog/1994/cadillac/fleetwood"""
+    if car.get("partsgeek"):
+        return car["partsgeek"].rstrip("/")
+    if not (car.get("year") and car.get("make") and car.get("model")):
+        raise ValueError("this car needs a year, make and model for PartsGeek")
+    return f"{PG}/catalog/{int(car['year'])}/{pg_slug(car['make'])}/{pg_slug(car['model'])}"
+
+
+def pg_types(car):
+    """Every part type PartsGeek lists for the vehicle (cached 30 days in data/partsgeek/)."""
+    base = pg_base(car)
+    year, make, model = base.split("/catalog/")[1].split("/")[:3]
+    cache = os.path.join(DATA, "partsgeek", f"{year}_{make}_{model}.json")
+    with _pg_lock:
+        if os.path.exists(cache) and time.time() - os.path.getmtime(cache) < 30 * 86400:
+            with open(cache, encoding="utf-8") as f:
+                return json.load(f)
+        page = http_get(f"{PG}/ymm/{year}/{make}/{model}.html")
+        types, seen = [], set()
+        for path, cat, typ, rp in re.findall(r'href="' + re.escape(base) + r'(/([a-z0-9_]+)/([a-z0-9_]+)\.html(?:\?rp=([a-z0-9_]+))?)"', page):
+            url = base + path
+            if url in seen:
+                continue
+            seen.add(url)
+            types.append({"cat": cat.replace("_", " "), "name": (rp or typ).replace("_", " "), "url": url})
+        if not types:
+            raise ValueError("PartsGeek has no catalog for this year/make/model")
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(types, f)
+        return types
+
+
+def pg_parse_listing(page, url):
+    out = []
+    chunks = page.split('class="product-info-container"')
+    for i in range(1, len(chunks)):
+        seg, before = chunks[i], chunks[i - 1][-4000:]
+
+        def grab(pat, s=seg):
+            m = re.search(pat, s, re.S)
+            return " ".join(html.unescape(TAG_RE.sub(" ", m.group(1))).split()) if m else ""
+
+        brand = grab(r'class="product-title-red">(.*?)</span>')
+        title = grab(r'class="product-title">(.*?)</div>')
+        name = title[len(brand):].strip() if title.startswith(brand) else title
+        imgs = re.findall(r'src="(https://www\.partsgeek\.com/assets/products/[^"]+)"', before)
+        pm = re.search(r'class="product-price[^"]*">\s*<span>\$</span>\s*([0-9][0-9,]*\.\d\d)', seg)
+        price = "$" + pm.group(1).replace(",", "") if pm else ""
+        lst = grab(r'class="product-strike">(.*?)</span>')
+        out.append({
+            "src": "PartsGeek", "mfr": brand, "pn": grab(r'Part Number:</span>(.*?)</div>'),
+            "desc": name, "notes": "; ".join(x for x in (grab(r'Notes:</span>(.*?)</div>'), grab(r'Product Remark:</span>(.*?)</div>'),
+                                                      grab(r'Position:</span>(.*?)</div>')) if x)[:200],
+            "price": price, "list": lst, "img": imgs[-1] if imgs else "", "url": url, "info": url,
+        })
+    return [o for o in out if o["mfr"] or o["desc"]]
+
+
+def pg_match_types(car, q, limit=12):
+    return match_types(pg_types(car), q, limit)
+
+
+def compare(car, q):
+    """Best-matching part type at each store + its listings, for side-by-side price comparison."""
+    res = {}
+    stores = []
+    if car.get("rockauto"):
+        stores.append(("rockauto", lambda: ra_match_types(car["rockauto"], q, 8), lambda u: ra_cached(u, lambda x: ra_parse_listing(http_get(x)))))
+    stores.append(("partsgeek", lambda: pg_match_types(car, q, 8), lambda u: ra_cached(u, lambda x: pg_parse_listing(http_get(x), x))))
+
+    def run(key, find, listing):
+        try:
+            types = find()
+            items = listing(types[0]["url"]) if types else []
+            if key == "rockauto":
+                for it in items:
+                    it.update(src="RockAuto", url=types[0]["url"])
+            res[key] = {"types": types, "chosen": types[0] if types else None, "items": items}
+        except Exception as e:
+            res[key] = {"error": str(e), "types": [], "items": []}
+
+    threads = [threading.Thread(target=run, args=s) for s in stores]
+    [t.start() for t in threads]
+    [t.join(60) for t in threads]
+    return res
 
 
 # --------------------------------------------------------------- garages ----
@@ -487,6 +590,19 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(labor(q.get("m"), q.get("p", 0)) or {"rows": []})
             if u.path == "/api/partsinfo":
                 return self.send_json(parts_info(q.get("q", ""), manuals=ms))
+            if u.path.startswith("/api/partsgeek/") or u.path == "/api/compare":
+                car = find_car(user, q.get("car", ""))
+                if not car:
+                    return self.send_json({"error": "no such car"}, 404)
+                if u.path == "/api/compare":
+                    return self.send_json(compare(car, q.get("q", "")))
+                if u.path == "/api/partsgeek/types":
+                    return self.send_json(pg_match_types(car, q.get("q", "")))
+                if u.path == "/api/partsgeek/list":
+                    url = q.get("url", "")
+                    if not url.startswith(pg_base(car) + "/"):
+                        return self.send_json({"error": "only this car's PartsGeek catalog is allowed"}, 400)
+                    return self.send_json({"url": url, "items": ra_cached(url, lambda x: pg_parse_listing(http_get(x), x))})
             if u.path.startswith("/api/rockauto/"):
                 car = find_car(user, q.get("car", "")) if q.get("car") else None
                 car_url = (car or {}).get("rockauto", "")

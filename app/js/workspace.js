@@ -123,6 +123,40 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.changed('checklists');
   }
 
+  // ---- service history (shops, previous owners, my own jobs and projects)
+  get history() { return (this.data.history ||= []); }
+  addHistory(fields = {}) {
+    const today = new Date();
+    const e = {
+      id: uid(), date: today.toISOString().slice(0, 10), time: '', end: '', mileage: '', title: '', by: 'me', who: '',
+      status: 'done', kind: 'repair', cost: '', parts: [], notes: '', log: [], refs: {}, created: now(), updated: now(), ...fields,
+    };
+    this.history.unshift(e);
+    this.changed('history');
+    return e;
+  }
+  updateHistory(id, fields) {
+    const e = this.history.find(x => x.id === id);
+    if (!e) return;
+    Object.assign(e, fields, { updated: now() });
+    this.changed('history');
+  }
+  addHistoryLog(id, text) {
+    const e = this.history.find(x => x.id === id);
+    if (!e || !text.trim()) return;
+    (e.log ||= []).push({ at: now(), text: text.trim() });
+    this.updateHistory(id, {});
+  }
+  deleteHistory(id) {
+    this.data.history = this.history.filter(x => x.id !== id);
+    this.changed('history');
+  }
+  historyForPart(partId) { return this.history.filter(e => e.parts?.includes(partId)); }
+  /** newest first by date (then time, then creation) */
+  historySorted() {
+    return [...this.history].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || b.created.localeCompare(a.created));
+  }
+
   // ---- shopping
   get shopping() { return this.data.shopping; }
   addShop(fields = {}) {
@@ -151,6 +185,7 @@ export function sourceOf(url) {
   try {
     const h = new URL(url).hostname.replace(/^www\./, '');
     if (h.includes('rockauto')) return 'RockAuto';
+    if (h.includes('partsgeek')) return 'PartsGeek';
     if (h.includes('harborfreight')) return 'Harbor Freight';
     if (h.includes('amazon')) return 'Amazon';
     if (h.includes('autozone')) return 'AutoZone';
@@ -165,6 +200,7 @@ export function sourceOf(url) {
 }
 
 export const harborFreightUrl = (q) => `https://www.harborfreight.com/search?q=${encodeURIComponent(q)}`;
+export const summitUrl = (q) => `https://www.summitracing.com/search?keyword=${encodeURIComponent(q)}`;
 export const amazonUrl = (q) => `https://www.amazon.com/s?k=${encodeURIComponent(q)}`;
 
 /** Amazon product id from a product link */
