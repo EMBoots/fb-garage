@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "garage", "runtimeExecutable": "python", "runtimeArgs": ["server.py"], "port": 8766, "env": { "GARAGE_PORT": "8766" } }
+  ]
+}

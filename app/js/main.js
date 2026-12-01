@@ -1,0 +1,1769 @@
+import { Viewer, OUTER_LAYERS } from './viewer.js';
+import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
+import { Workspace, harborFreightUrl, amazonUrl, sourceOf, cleanUrl } from './workspace.js';
+import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName } from './parts.js';
+import { TEMPLATES } from './car.js';
+
+// ================================================================ helpers
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('garage:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('garage:' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+const money = (v) => { const n = parseFloat(String(v).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+const fmtMoney = (n) => '$' + n.toFixed(2);
+const timeAgo = (iso) => {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return Math.floor(s / 86400) + 'd ago';
+};
+const api = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json' }, body: opts.body && JSON.stringify(opts.body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+
+const I = {
+  outliner: '<svg viewBox="0 0 24 24"><path d="M4 5h6M8 10h8M8 15h8M8 20h8M6 5v15"/></svg>',
+  manual: '<svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7M8 11h7"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  notes: '<svg viewBox="0 0 24 24"><path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6"/></svg>',
+  checklists: '<svg viewBox="0 0 24 24"><path d="m4 6 2 2 3-3M4 13l2 2 3-3M4 20l2 2 3-3"/><path d="M12 7h8M12 14h8M12 21h8"/></svg>',
+  shopping: '<svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11h11l2-8H6.3"/><circle cx="9" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/></svg>',
+  part: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>',
+  car: '<svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg>',
+  paint: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+  eyeoff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.9M6.6 6.6C3.7 8.3 2 12 2 12s3.5 6 10 6a9.7 9.7 0 0 0 4.4-1"/></svg>',
+  mesh: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
+  page: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
+  garage: '<svg viewBox="0 0 24 24"><path d="M3 10 12 4l9 6v10H3z"/><path d="M7 20v-6h10v6"/></svg>',
+};
+
+// ================================================================ state
+const manual = new Manual();
+let viewer, garage, car, ws, me;
+const LEFT_TABS = [
+  ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['search', 'Full-text search'],
+  ['notes', 'Notes'], ['checklists', 'Checklists'], ['shopping', 'Shopping list'],
+];
+const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
+const state = {
+  left: store.get('left', 'outliner'),
+  prop: 'part',
+  tabs: [],
+  active: 'garage',
+  part: null,
+  recentPages: store.get('recentPages', []),
+  ov: store.get('overlays', { stickies: true, pins: false, grid: true }),
+  olOpen: new Set(store.get('olOpen', ['body', 'engine'])),
+};
+const pname = (id) => partName(PART_BY_ID[id], car);
+const mClass = (m) => 'm' + Math.max(0, (car?.manuals || []).indexOf(m)) % 3;
+const mBadge = (m) => `<span class="badge ${mClass(m)}">${esc(MANUAL_SHORT[m] || m)}</span>`;
+
+// ================================================================ boot
+async function boot() {
+  $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
+  [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load()]);
+  $('#username').textContent = me.user;
+
+  viewer = new Viewer($('#viewport'), {
+    onSelect: (id) => selectPart(id, { fromViewer: true }),
+    onHover: onViewportHover,
+    onFrame: onFrame,
+    onView: () => updateVpInfo(),
+  });
+
+  bindChrome();
+  bindViewportUI();
+  bindGlobalSearch();
+  bindKeys();
+  renderVtabs();
+  await switchCar(garage.active || garage.cars[0].id, { initial: true });
+  setInterval(pullInbox, 5000);
+  window.addEventListener('focus', pullInbox);
+}
+
+async function pullInbox() {
+  if (!ws || document.hidden) return;
+  const n = await ws.pullInbox();
+  if (n) {
+    toast(`${n} item${n > 1 ? 's' : ''} arrived from the clipper`);
+    const t = state.tabs.find(x => x.type === 'shopping');
+    if (t && state.active === t.id) renderDoc(t);
+  }
+}
+
+// ================================================================ garage / cars
+const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: garage }).catch(e => toast('Garage save failed: ' + e.message)), 500);
+
+async function switchCar(id, { initial = false } = {}) {
+  if (ws && ws.status === 'unsaved') await ws.save();
+  car = garage.cars.find(c => c.id === id) || garage.cars[0];
+  car.paint ||= { body: '#6d1a2a', roof: '#2b1418', interior: '#8a6e57', finish: 'metallic', overrides: {} };
+  car.paint.overrides ||= {};
+  if (garage.active !== car.id) { garage.active = car.id; saveGarage(); }
+  manual.use(car.manuals || []);
+  ws = new Workspace(car);
+  ws.addEventListener('status', e => {
+    const el = $('#savestate');
+    el.className = 'savestate ' + e.detail;
+    el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: 'Server offline', loading: '…' }[e.detail];
+  });
+  ws.addEventListener('change', () => {
+    if (['notes', 'checklists', 'shopping', 'outliner'].includes(state.left)) renderLeft();
+    if (state.part && state.prop === 'part') renderLinks();
+    renderStickies();
+    renderPins();
+    renderTabs();
+    updateStatus();
+  });
+  await ws.load();
+  viewer.loadCar(car);
+  viewer.preset('all');
+  $$('#presets button').forEach(b => b.classList.toggle('on', b.dataset.preset === 'all'));
+  ['xray', 'explode', 'isolate'].forEach(k => $('#btn-' + k).classList.remove('on'));
+  viewer.setFloor(state.ov.grid);
+  setTimeout(() => viewer.view('iso'), initial ? 80 : 0);
+  state.part = null;
+  // tabs are remembered per car
+  state.tabs = [{ id: 'garage', type: 'garage', title: '3D Garage' }];
+  const saved = store.get('tabs:' + car.id, null);
+  state.active = 'garage';
+  if (saved?.tabs) {
+    for (const t of saved.tabs) if (t.type !== 'garage' && validTab(t)) state.tabs.push(t);
+    if (state.tabs.some(t => t.id === saved.active)) state.active = saved.active;
+  }
+  $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
+  $('#carswatch').style.background = car.paint.body;
+  document.title = car.name + ' · Garage';
+  setLeft(state.left);
+  setProp('part');
+  renderTabs();
+  showTab(state.active);
+  updateVpInfo();
+  updateStatus();
+  renderStickies();
+  renderPins();
+}
+function validTab(t) {
+  if (t.type === 'note') return !!ws.note(t.nid);
+  if (t.type === 'checklist') return !!ws.checklist(t.cid);
+  if (t.type === 'page') return manual.keys.includes(t.m);
+  return t.type === 'shopping';
+}
+function carChanged({ model = false } = {}) {
+  saveGarage();
+  $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
+  $('#carswatch').style.background = car.paint.body;
+  if (model) { viewer.loadCar(car); viewer.preset('all'); }
+  updateVpInfo();
+  updateStatus();
+}
+
+function openAddCar() {
+  openModal('Add a car to the garage', `
+    <div class="form-grid">
+      <label>Year</label><input class="field" id="nc-year" type="number" min="1950" max="2030" placeholder="2006">
+      <label>Make</label><input class="field" id="nc-make" placeholder="Honda">
+      <label>Model</label><input class="field" id="nc-model" placeholder="Civic">
+      <label>Trim</label><input class="field" id="nc-trim" placeholder="EX">
+      <label>Engine</label><input class="field" id="nc-engine" placeholder="1.8L L4">
+      <label>Transmission</label><input class="field" id="nc-trans" placeholder="5-speed auto">
+      <label>Nickname</label><input class="field" id="nc-nick" placeholder="optional">
+      <label>Paint</label><input class="field" id="nc-paint" type="color" value="#b9bcc0" style="padding:0 2px">
+      <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
+      <label></label><div id="nc-ra-opts" class="checklist-box"></div>
+      <label>Manuals</label><div class="checklist-box" id="nc-manuals">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}"> ${esc(MANUAL_LABEL[k])}</label>`).join('')}
+        <span class="small">Don't see it? Add a LEMON zip with <span class="kbd">python tools/add_manual.py</span> (Help › Adding a manual).</span></div>
+      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+      <label></label><span class="small">Only the Fleetwood body exists so far, so other cars use it as a stand-in until they get their own model.</span>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nc-cancel">Cancel</button><button class="btn primary" id="nc-go">Add car</button></div>`, true);
+  let raUrl = '';
+  $('#nc-cancel').onclick = closeModal;
+  $('#nc-ra').onclick = async () => {
+    const y = $('#nc-year').value, mk = $('#nc-make').value, md = $('#nc-model').value;
+    if (!y || !mk || !md) return toast('Fill in year, make and model first');
+    $('#nc-ra-s').innerHTML = '<span class="spinner"></span> asking RockAuto…';
+    try {
+      const r = await api(`/api/rockauto/vehicle?year=${y}&make=${encodeURIComponent(mk)}&model=${encodeURIComponent(md)}`);
+      $('#nc-ra-s').textContent = r.options.length ? 'Pick the engine:' : 'RockAuto has no match for that year/make/model.';
+      $('#nc-ra-opts').innerHTML = r.options.map((o, i) => `<label><input type="radio" name="ra" value="${esc(o.url)}" ${i === 0 ? 'checked' : ''}> ${esc(o.label)}</label>`).join('');
+      raUrl = r.options[0]?.url || '';
+      const eng = $('#nc-engine');
+      const auto = !eng.value || r.options.some(o => o.label === eng.value);
+      $$('#nc-ra-opts input').forEach(x => x.onchange = () => { raUrl = x.value; if (auto || !eng.value) eng.value = x.parentElement.textContent.trim(); });
+      if (r.options[0] && auto) eng.value = r.options[0].label;
+    } catch (e) { $('#nc-ra-s').textContent = 'Lookup failed: ' + e.message; }
+  };
+  $('#nc-go').onclick = async () => {
+    const y = +$('#nc-year').value, mk = $('#nc-make').value.trim(), md = $('#nc-model').value.trim();
+    if (!y || !mk || !md) return toast('Year, make and model are required');
+    const body = {
+      year: y, make: mk, model: md, trim: $('#nc-trim').value.trim(), engine: $('#nc-engine').value.trim(), trans: $('#nc-trans').value.trim(),
+      nickname: $('#nc-nick').value.trim(), name: `${y} ${mk} ${md}${$('#nc-trim').value.trim() ? ' ' + $('#nc-trim').value.trim() : ''}`,
+      manuals: $$('#nc-manuals input:checked').map(x => x.value), rockauto: raUrl, template: $('#nc-tpl').value,
+      paint: { body: $('#nc-paint').value, roof: $('#nc-paint').value, interior: '#5a5048', finish: 'metallic', overrides: {} },
+    };
+    try {
+      const c = await api('/api/cars', { method: 'POST', body });
+      garage.cars.push(c);
+      closeModal();
+      await switchCar(c.id);
+      setProp('car');
+      toast(`${c.name} added`);
+    } catch (e) { toast('Could not add car: ' + e.message); }
+  };
+}
+
+async function removeCar() {
+  if (garage.cars.length < 2) return toast('The garage needs at least one car');
+  if (!confirm(`Remove ${car.name} from the garage? Its notes and lists are moved to data/users/${me.user}/removed-cars, not deleted.`)) return;
+  try {
+    garage = await api('/api/cars/' + car.id, { method: 'DELETE' });
+    await switchCar(garage.active);
+  } catch (e) { toast(e.message); }
+}
+
+// ================================================================ chrome: menus, panels, splitters
+function bindChrome() {
+  // collapsible / resizable side areas
+  const root = document.documentElement;
+  const lw = store.get('lw', 290), rw = store.get('rw', 350);
+  root.style.setProperty('--lw', lw + 'px');
+  root.style.setProperty('--rw', rw + 'px');
+  if (store.get('leftOff', false)) document.body.classList.add('left-off');
+  if (store.get('rightOff', false)) document.body.classList.add('right-off');
+  syncReopen();
+  $$('[data-collapse]').forEach(b => b.onclick = () => togglePanel(b.dataset.collapse));
+  $$('[data-reopen]').forEach(b => b.onclick = () => togglePanel(b.dataset.reopen));
+  $$('.split').forEach(sp => {
+    sp.addEventListener('pointerdown', e => {
+      const side = sp.dataset.split;
+      sp.classList.add('drag');
+      sp.setPointerCapture(e.pointerId);
+      const start = e.clientX, w0 = (side === 'left' ? $('#left') : $('#right')).offsetWidth;
+      const move = (ev) => {
+        const w = Math.max(190, Math.min(640, side === 'left' ? w0 + ev.clientX - start : w0 - (ev.clientX - start)));
+        root.style.setProperty(side === 'left' ? '--lw' : '--rw', w + 'px');
+      };
+      const up = () => {
+        sp.classList.remove('drag');
+        store.set(side === 'left' ? 'lw' : 'rw', (side === 'left' ? $('#left') : $('#right')).offsetWidth);
+        sp.removeEventListener('pointermove', move);
+        sp.removeEventListener('pointerup', up);
+      };
+      sp.addEventListener('pointermove', move);
+      sp.addEventListener('pointerup', up);
+    });
+  });
+  // menus
+  $$('.menu').forEach(b => b.onclick = (e) => { e.stopPropagation(); openMenu(b.dataset.menu, b); });
+  $('#carbtn').onclick = (e) => { e.stopPropagation(); openMenu('garage', $('#carbtn')); };
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#menupop') && !e.target.closest('.menu') && !e.target.closest('#carbtn')) closeMenu(); });
+  $('#modal-close').onclick = closeModal;
+  $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
+}
+function togglePanel(side) {
+  const cls = side + '-off';
+  document.body.classList.toggle(cls);
+  store.set(side === 'left' ? 'leftOff' : 'rightOff', document.body.classList.contains(cls));
+  syncReopen();
+}
+function syncReopen() {
+  $('[data-reopen=left]').classList.toggle('hidden', !document.body.classList.contains('left-off'));
+  $('[data-reopen=right]').classList.toggle('hidden', !document.body.classList.contains('right-off'));
+}
+
+function closeMenu() { $('#menupop').classList.add('hidden'); $$('.menu').forEach(m => m.classList.remove('open')); }
+function openMenu(name, anchor) {
+  const pop = $('#menupop');
+  if (!pop.classList.contains('hidden') && pop.dataset.menu === name) return closeMenu();
+  closeMenu();
+  const items = {
+    garage: () => [
+      { h: 'Cars in garage' },
+      ...garage.cars.map(c => ({ label: `<span class="swatch" style="background:${esc(c.paint?.body || '#888')}"></span>${esc(c.name)}${c.nickname ? ` <span class="faint">“${esc(c.nickname)}”</span>` : ''}`, check: c.id === car.id, go: () => switchCar(c.id) })),
+      { sep: 1 },
+      { label: 'Add car…', go: openAddCar },
+      { label: 'Car settings', go: () => setProp('car', true) },
+      { label: 'Paint & colors', go: () => setProp('paint', true) },
+      { sep: 1 },
+      { label: 'Remove this car…', go: removeCar },
+    ],
+    view: () => [
+      { label: 'Left panel', check: !document.body.classList.contains('left-off'), sc: 'T', go: () => togglePanel('left') },
+      { label: 'Properties panel', check: !document.body.classList.contains('right-off'), sc: 'N', go: () => togglePanel('right') },
+      { sep: 1 },
+      { label: 'X-ray', check: viewer.xray, sc: 'X', go: toggleX },
+      { label: 'Explode', check: viewer.explodeTarget > 0, sc: 'E', go: toggleE },
+      { label: 'Isolate selected', check: viewer.isolated, sc: 'I', go: toggleI },
+      { sep: 1 },
+      { label: 'Post-its', check: state.ov.stickies, go: () => setOverlay('stickies', !state.ov.stickies) },
+      { label: 'Note pins', check: state.ov.pins, go: () => setOverlay('pins', !state.ov.pins) },
+      { label: 'Floor grid', check: state.ov.grid, go: () => setOverlay('grid', !state.ov.grid) },
+      { sep: 1 },
+      { label: 'Front', sc: '1', go: () => goView('front') }, { label: 'Back', sc: 'Ctrl 1', go: () => goView('rear') },
+      { label: 'Right (passenger)', sc: '3', go: () => goView('right') }, { label: 'Left (driver)', sc: 'Ctrl 3', go: () => goView('left') },
+      { label: 'Top', sc: '7', go: () => goView('top') }, { label: 'Bottom', sc: 'Ctrl 7', go: () => goView('under') },
+      { label: 'Frame all', sc: 'Home', go: () => goView('iso') },
+    ],
+    help: () => [
+      { label: 'Keyboard shortcuts', go: showShortcuts },
+      { label: 'Adding a manual…', go: showAddManualHelp },
+      { label: 'Browser clipper (Amazon, Harbor Freight)…', go: showClipperHelp },
+    ],
+  }[name]();
+  pop.innerHTML = '';
+  pop.dataset.menu = name;
+  for (const it of items) {
+    if (it.sep) { pop.append(h('<div class="mp-sep"></div>')); continue; }
+    if (it.h) { pop.append(h(`<div class="mp-h">${esc(it.h)}</div>`)); continue; }
+    const el = h(`<div class="mp-item ${it.check === undefined ? '' : it.check ? 'on' : 'off'}">${it.label}${it.sc ? `<span class="sc">${esc(it.sc)}</span>` : ''}</div>`);
+    el.onclick = () => { closeMenu(); it.go(); };
+    pop.append(el);
+  }
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = r.left + 'px';
+  pop.style.top = (r.bottom + 2) + 'px';
+  pop.classList.remove('hidden');
+  anchor.classList?.add('open');
+}
+
+function showShortcuts() {
+  openModal('Keyboard shortcuts', `<table class="oem" style="font-size:12px">${[
+    ['Ctrl K', 'Search everything'], ['T / N', 'Hide or show the left / properties panel'], ['X', 'X-ray body panels'], ['E', 'Explode'], ['I or /', 'Isolate selected part'],
+    ['F', 'Frame selected part'], ['Home', 'Frame whole car'], ['1 / Ctrl 1', 'Front / back view'], ['3 / Ctrl 3', 'Passenger / driver side view'], ['7 / Ctrl 7', 'Top / bottom view'],
+    ['Esc', 'Deselect / close'], ['Click', 'Select a part'], ['Double-click', 'Zoom to part'], ['Left drag', 'Orbit'], ['Right drag', 'Pan'], ['Wheel', 'Zoom'],
+  ].map(([k, v]) => `<tr><td style="width:110px"><span class="kbd">${k}</span></td><td>${v}</td></tr>`).join('')}</table>`, true);
+}
+function showAddManualHelp() {
+  openModal('Adding a manual for another car', `
+    <p>1. Download the car's manual zip from LEMON Manuals (the same kind as the Fleetwood ones).</p>
+    <p>2. In a terminal in the garage folder, run:</p>
+    <pre class="mono" style="background:#1f1f1f;padding:8px;border-radius:4px;white-space:pre-wrap">python tools/add_manual.py "C:\\path\\to\\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic</pre>
+    <p>It extracts the zip into <span class="mono">manuals/civic06</span>, finds the sections, and indexes it for search (about 15 seconds).</p>
+    <p>3. Open <b>Car settings › Manuals</b> for that car and tick the new manual. No restart needed.</p>`, true);
+}
+function showClipperHelp() {
+  openModal('Browser clipper', `${clipperBlock()}<p class="small" style="margin-top:10px">Amazon and Harbor Freight block automated lookups, so the app can't fetch their catalogs the way it does RockAuto. The clipper works from <b>your</b> browser while you shop: it reads the product name, price, picture and link from the page you're on and sends it to this garage.</p>`, true);
+}
+
+// ================================================================ vertical tabs + left panel
+function renderVtabs() {
+  const lt = $('#lefttabs');
+  lt.innerHTML = '';
+  for (const [id, title] of LEFT_TABS) {
+    const b = h(`<button title="${title}" data-l="${id}">${I[id]}</button>`);
+    b.onclick = () => setLeft(id);
+    lt.append(b);
+  }
+  const pt = $('#proptabs');
+  pt.innerHTML = '';
+  for (const [id, title] of PROP_TABS) {
+    const b = h(`<button title="${title}" data-p="${id}">${I[id]}</button>`);
+    b.onclick = () => setProp(id);
+    pt.append(b);
+  }
+}
+function setLeft(mode) {
+  state.left = mode;
+  store.set('left', mode);
+  $$('#lefttabs button').forEach(b => b.classList.toggle('on', b.dataset.l === mode));
+  const t = LEFT_TABS.find(x => x[0] === mode);
+  $('#left-title').textContent = t[1];
+  $('#left-icon').innerHTML = I[mode];
+  renderLeft();
+}
+function renderLeft() {
+  const el = $('#leftpanel');
+  const keepQ = el.querySelector('input.lp-q')?.value ?? '';
+  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, notes: leftNotes, checklists: leftChecklists, shopping: leftShopping })[state.left](el, keepQ);
+}
+
+function linkedCounts(pid) {
+  return { n: ws.notesForPart(pid).length, c: ws.checklists.filter(c => c.part === pid).length, s: ws.shopping.filter(s => s.part === pid).length };
+}
+function miniBadges(pid) {
+  const k = linkedCounts(pid);
+  return `${k.n ? `<span class="mini n" title="notes">${k.n}</span>` : ''}${k.c ? `<span class="mini c" title="checklists">☑${k.c}</span>` : ''}${k.s ? `<span class="mini s" title="shopping items">$${k.s}</span>` : ''}`;
+}
+
+function leftOutliner(el, q = '') {
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><input class="lp-q" placeholder="Filter…" value="${esc(q)}">
+      <button class="hbtn" id="ol-exp" title="Expand all">⊞</button><button class="hbtn" id="ol-col" title="Collapse all">⊟</button></div></div>
+    <div class="lp-body" id="ol"></div>`;
+  const draw = () => {
+    const f = $('.lp-q', el).value.toLowerCase().trim();
+    const list = $('#ol', el);
+    list.innerHTML = '';
+    list.append(h(`<div class="ol-row" style="--d:0"><span class="tw">▼</span><span class="ic">${I.car}</span><span class="ol-name"><b style="font-weight:500">${esc(car.name)}</b></span></div>`));
+    for (const L of LAYERS) {
+      const ps = PARTS.filter(p => p.layer === L.id && (!f || (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(f)));
+      if (f && !ps.length) continue;
+      const open = f ? true : state.olOpen.has(L.id);
+      const on = viewer.layerOn[L.id];
+      const row = h(`<div class="ol-row ${on ? '' : 'off'}" style="--d:1"><span class="tw">${open ? '▼' : '▶'}</span><span class="ic">${I.folder}</span><span class="dot" style="background:${L.color}"></span><span class="ol-name">${esc(L.name)}</span>
+        <span class="badges"><span class="faint" style="font-size:10px">${ps.length}</span><button class="eye ${on ? '' : 'off'}" title="Show / hide (Ctrl-click: show only this)">${on ? I.eye : I.eyeoff}</button></span></div>`);
+      row.onclick = (e) => {
+        if (e.target.closest('.eye')) {
+          if (e.ctrlKey || e.shiftKey) LAYERS.forEach(x => viewer.setLayer(x.id, x.id === L.id || x.id === 'frame'));
+          else viewer.setLayer(L.id, !viewer.layerOn[L.id]);
+          clearPresetHL();
+          viewer._paint();
+          renderStickies();
+          return draw();
+        }
+        if (state.olOpen.has(L.id)) state.olOpen.delete(L.id); else state.olOpen.add(L.id);
+        store.set('olOpen', [...state.olOpen]);
+        draw();
+      };
+      list.append(row);
+      if (!open) continue;
+      for (const p of ps) {
+        const pr = h(`<div class="ol-row ${state.part === p.id ? 'sel' : ''} ${on ? '' : 'off'}" style="--d:2" data-id="${p.id}"><span class="tw"></span><span class="ic">${I.mesh}</span><span class="ol-name">${esc(pname(p.id))}</span><span class="badges">${miniBadges(p.id)}</span></div>`);
+        pr.onclick = () => selectPart(p.id);
+        pr.ondblclick = () => selectPart(p.id, { focus: true });
+        list.append(pr);
+      }
+    }
+  };
+  $('.lp-q', el).oninput = draw;
+  $('#ol-exp', el).onclick = () => { LAYERS.forEach(l => state.olOpen.add(l.id)); store.set('olOpen', [...state.olOpen]); draw(); };
+  $('#ol-col', el).onclick = () => { state.olOpen.clear(); store.set('olOpen', []); draw(); };
+  draw();
+}
+
+function leftManual(el) {
+  el.innerHTML = `
+    <div class="lp-head"><input class="lp-q" placeholder="Find section by title…"></div>
+    <div class="lp-body"><div class="tree" id="mtree"></div></div>`;
+  const tree = $('#mtree', el);
+  const drawRoots = () => {
+    tree.innerHTML = manual.keys.length ? '' : `<div class="empty">No manuals linked to this car. Add one in <a href="#" id="go-car">Car settings › Manuals</a>.</div>`;
+    $('#go-car', tree)?.addEventListener('click', e => { e.preventDefault(); setProp('car', true); });
+    for (const m of manual.keys) {
+      tree.append(h(`<div class="grp-h">${mBadge(m)} ${esc(MANUAL_LABEL[m] || m)}</div>`));
+      for (const r of manual.data.manuals[m].roots) tree.append(treeNode(m, r, [r.t]));
+    }
+  };
+  const q = $('.lp-q', el);
+  q.oninput = debounce(() => {
+    if (!q.value.trim()) return drawRoots();
+    const res = manual.findNodes(q.value, 80);
+    tree.innerHTML = res.length ? '' : '<div class="empty">No section titles match. Try the Search tab for full text.</div>';
+    for (const e of res) {
+      const row = h(`<div class="li li-col"><span>${esc(e.t)} ${mBadge(e.m)}</span><span class="sub">${esc(e.path.slice(0, -1).join(' › '))}</span></div>`);
+      row.onclick = () => openNode(e.m, e.node, e.path);
+      tree.append(row);
+    }
+  }, 160);
+  drawRoots();
+}
+
+function treeNode(m, node, path) {
+  const kids = manual.children(m, node);
+  const isFolder = kids.length > 0;
+  const wrap = h(`<div></div>`);
+  const row = h(`<div class="tn ${isFolder ? 'folder' : 'leaf'}"><span class="tw"></span><span>${esc(node.t)}</span></div>`);
+  wrap.append(row);
+  let kidsEl = null;
+  row.onclick = (e) => {
+    e.stopPropagation();
+    if (!isFolder) return openPage(m, node.p, node.t);
+    if (kidsEl) { kidsEl.remove(); kidsEl = null; row.classList.remove('open'); return; }
+    kidsEl = h(`<div class="kids"></div>`);
+    for (const k of kids) kidsEl.append(treeNode(m, k, [...path, k.t]));
+    wrap.append(kidsEl);
+    row.classList.add('open');
+  };
+  return wrap;
+}
+function openNode(m, node, path) {
+  const kids = manual.children(m, node);
+  if (!kids.length && node.p != null) return openPage(m, node.p, node.t);
+  openTab({ id: `sec:${m}:${path.join('/')}`, type: 'section', m, path, title: node.t, node });
+}
+
+function leftSearch(el, q = '') {
+  el.innerHTML = `
+    <div class="lp-head"><input class="lp-q" placeholder="e.g. oil pressure, torque, DTC 24…" value="${esc(q)}">
+      <div class="lp-row"><select id="sm" class="field" style="width:auto"><option value="">All of this car's manuals</option>${manual.keys.map(k => `<option value="${k}">${esc(MANUAL_LABEL[k] || k)}</option>`).join('')}</select>
+      <span class="small" id="scount"></span></div></div>
+    <div class="lp-body" id="sres"></div>`;
+  const run = debounce(async () => {
+    const v = $('.lp-q', el).value.trim();
+    const out = $('#sres', el);
+    if (v.length < 2) { out.innerHTML = '<div class="empty">Searches the text of every page in this car\'s manuals. Words are prefix-matched (“torq” finds torque).</div>'; return; }
+    out.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+    const res = await manual.search(v, $('#sm', el).value);
+    $('#scount', el).textContent = res.length + ' results';
+    out.innerHTML = res.length ? '' : '<div class="empty">Nothing found.</div>';
+    for (const r of res) {
+      const row = h(`<div class="li li-col"><span>${esc(r.title)} ${mBadge(r.m)}</span><span class="sub">${esc(r.crumbs)}</span><span class="small">${r.snippet.replace(/<(?!\/?mark>)[^>]*>/g, '')}</span></div>`);
+      row.onclick = () => openPage(r.m, r.p, r.title);
+      out.append(row);
+    }
+  }, 220);
+  $('.lp-q', el).oninput = run;
+  $('#sm', el).onchange = run;
+  run();
+  setTimeout(() => $('.lp-q', el).focus(), 0);
+}
+
+function leftNotes(el, q = '') {
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><input class="lp-q" placeholder="Filter notes or #tag…" value="${esc(q)}"><button class="btn primary sm" id="nn">+ New</button></div></div>
+    <div class="lp-body" id="nlist"></div>`;
+  $('#nn', el).onclick = () => openNote(ws.addNote({ parts: state.part ? [state.part] : [] }).id, true);
+  const draw = () => {
+    const f = $('.lp-q', el).value.toLowerCase().trim();
+    const list = $('#nlist', el);
+    list.innerHTML = '';
+    const notes = ws.notes.filter(n => !f || (f.startsWith('#') ? n.tags.some(t => ('#' + t).toLowerCase().startsWith(f)) : (n.title + ' ' + n.body + ' ' + n.tags.join(' ')).toLowerCase().includes(f)))
+      .sort((a, b) => (b.pinned - a.pinned) || b.updated.localeCompare(a.updated));
+    if (!notes.length) list.innerHTML = '<div class="empty">No notes yet.</div>';
+    for (const n of notes) {
+      const parts = (n.parts || []).map(id => pname(id)).filter(Boolean);
+      const row = h(`<div class="li li-col ${state.active === 'note:' + n.id ? 'active' : ''}"><span>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</span>
+        <span class="sub">${timeAgo(n.updated)}${n.tags.length ? ' · ' + n.tags.map(t => '#' + esc(t)).join(' ') : ''}${parts.length ? ' · ' + esc(parts.join(', ')) : ''}</span></div>`);
+      row.onclick = () => openNote(n.id);
+      list.append(row);
+    }
+    const tags = [...new Set(ws.notes.flatMap(n => n.tags))].sort();
+    if (tags.length) {
+      list.append(h(`<div class="grp-h">Tags</div>`));
+      const tg = h(`<div class="chips" style="padding:0 8px"></div>`);
+      tags.forEach(t => { const c = h(`<span class="chip-x tag" style="cursor:pointer;padding-right:7px">#${esc(t)}</span>`); c.onclick = () => { $('.lp-q', el).value = '#' + t; draw(); }; tg.append(c); });
+      list.append(tg);
+    }
+  };
+  $('.lp-q', el).oninput = draw;
+  draw();
+}
+
+function leftChecklists(el) {
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><span class="small spacer">Job checklists for this car</span><button class="btn primary sm" id="nc">+ New</button></div></div>
+    <div class="lp-body" id="clist"></div>`;
+  $('#nc', el).onclick = () => openChecklist(ws.addChecklist({ part: state.part, title: state.part ? pname(state.part) + ' job' : 'New checklist' }).id);
+  const list = $('#clist', el);
+  if (!ws.checklists.length) list.innerHTML = '<div class="empty">No checklists yet. Open a manual procedure and press “Make checklist from steps”.</div>';
+  for (const c of ws.checklists) {
+    const done = c.items.filter(i => i.done).length;
+    const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${esc(c.title)}</span>
+      <span class="sub">${done}/${c.items.length} done${c.part ? ' · ' + esc(pname(c.part)) : ''}</span>
+      <div class="progress" style="width:100%;margin:3px 0 0;height:3px"><div style="width:${c.items.length ? done / c.items.length * 100 : 0}%"></div></div></div>`);
+    row.onclick = () => openChecklist(c.id);
+    list.append(row);
+  }
+}
+
+function leftShopping(el) {
+  const need = ws.shopping.filter(s => s.status === 'need');
+  const total = need.reduce((a, s) => a + money(s.price) * (s.qty || 1), 0);
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><span class="small spacer">${need.length} to buy · est. ${fmtMoney(total)}</span><button class="btn primary sm" id="os">Open list</button></div></div>
+    <div class="lp-body" id="slist"></div>`;
+  $('#os', el).onclick = () => openShopping();
+  const list = $('#slist', el);
+  if (!ws.shopping.length) list.innerHTML = '<div class="empty">Nothing on the list. Add parts from a part\'s properties, the parts finder, or the clipper.</div>';
+  for (const st of ['need', 'ordered', 'have']) {
+    const items = ws.shopping.filter(s => s.status === st);
+    if (!items.length) continue;
+    list.append(h(`<div class="grp-h status-${st}">${{ need: 'To buy', ordered: 'Ordered', have: 'Have it' }[st]}</div>`));
+    for (const s of items) {
+      const row = h(`<div class="li li-col"><span>${esc(s.name || '(unnamed)')}</span><span class="sub">${s.kind}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
+      row.onclick = () => openShopping();
+      list.append(row);
+    }
+  }
+}
+
+// ================================================================ viewport UI
+function bindViewportUI() {
+  $$('#presets button').forEach(b => b.onclick = () => {
+    viewer.preset(b.dataset.preset);
+    $$('#presets button').forEach(x => x.classList.toggle('on', x === b));
+    if (b.dataset.preset === 'engine') goView('engine');
+    if (state.left === 'outliner') renderLeft();
+    renderStickies();
+  });
+  $('#btn-xray').onclick = toggleX;
+  $('#btn-explode').onclick = toggleE;
+  $('#btn-isolate').onclick = toggleI;
+  $('#ov-stickies').onclick = () => setOverlay('stickies', !state.ov.stickies);
+  $('#ov-pins').onclick = () => setOverlay('pins', !state.ov.pins);
+  $('#ov-grid').onclick = () => setOverlay('grid', !state.ov.grid);
+  ['stickies', 'pins', 'grid'].forEach(k => $('#ov-' + k).classList.toggle('on', !!state.ov[k]));
+  $('#nav-home').onclick = () => goView('iso');
+  $('#nav-sel').onclick = () => state.part ? viewer.focusPart(state.part) : toast('Select a part first');
+  $('#nav-engine').onclick = () => goView('engine');
+  $('#sb-hint').innerHTML = `<span><i class="mouse l"></i>Select</span><span><i class="mouse l"></i>drag Orbit</span><span><i class="mouse r"></i>drag Pan</span><span><i class="mouse m"></i>Zoom</span>`;
+  buildGizmo();
+}
+function goView(v) { showTab('garage'); viewer.view(v); }
+function clearPresetHL() { $$('#presets button').forEach(b => b.classList.remove('on')); }
+function setOverlay(k, on) {
+  state.ov[k] = on;
+  store.set('overlays', state.ov);
+  $('#ov-' + k).classList.toggle('on', on);
+  if (k === 'grid') viewer.setFloor(on);
+  renderStickies();
+  renderPins();
+}
+const toggleX = () => { const on = !viewer.xray; viewer.setXray(on); $('#btn-xray').classList.toggle('on', on); };
+const toggleE = () => { const on = viewer.explodeTarget === 0; viewer.setExplode(on); $('#btn-explode').classList.toggle('on', on); };
+const toggleI = () => {
+  if (!state.part) return toast('Select a part first');
+  const on = !viewer.isolated; viewer.setIsolate(on); $('#btn-isolate').classList.toggle('on', on);
+};
+
+function onViewportHover(id, e, point) {
+  const tip = $('#hovertip');
+  if (!id) { tip.classList.add('hidden'); updateStatus(); return; }
+  const r = $('#view-garage').getBoundingClientRect();
+  tip.innerHTML = `${esc(pname(id))}<small>${esc(LAYER_BY_ID[PART_BY_ID[id].layer].name)}</small>`;
+  tip.style.left = (e.clientX - r.left) + 'px';
+  tip.style.top = (e.clientY - r.top) + 'px';
+  tip.classList.remove('hidden');
+  if (point) {
+    const inch = (v) => (v * 39.37).toFixed(1).padStart(6, ' ');
+    // Blender-style axes: X forward, Y driver side, Z up (inches from front-axle-centerline origin)
+    $('#sb-mid').innerHTML = `<b>${esc(pname(id))}</b>   X ${inch(point.x)}″  Y ${inch(-point.z)}″  Z ${inch(point.y)}″`;
+  }
+}
+function updateStatus() {
+  if (!car) return;
+  if (!viewer.hovered) $('#sb-mid').innerHTML = state.part ? `<b>${esc(pname(state.part))}</b> selected · ${linkedSummary(state.part)}` : '';
+  const pages = manual.keys.map(k => MANUAL_SHORT[k] || k).join(', ') || 'no manuals';
+  $('#sb-right').textContent = `${car.name}  |  Parts ${PARTS.length}  |  Notes ${ws?.notes.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
+}
+function linkedSummary(pid) {
+  const k = linkedCounts(pid);
+  return [k.n && `${k.n} note${k.n > 1 ? 's' : ''}`, k.c && `${k.c} checklist${k.c > 1 ? 's' : ''}`, k.s && `${k.s} to buy`].filter(Boolean).join(' · ') || 'nothing linked';
+}
+function updateVpInfo() {
+  if (!car) return;
+  $('#vp-info').innerHTML = `${esc(viewer.viewName)}<br>(${esc(car.nickname || car.model)}) | ${state.part ? `<span class="sel">${esc(pname(state.part))}</span>` : 'nothing selected'}`;
+}
+
+// navigation gizmo (Blender style: X red, Y green, Z blue; click an axis to look down it)
+const GZ = { X: '#e5494d', Y: '#8bc34a', Z: '#4a8fe7' };
+const GZ_VIEW = { X: 'front', '-X': 'rear', Y: 'left', '-Y': 'right', Z: 'top', '-Z': 'under' };
+function buildGizmo() {
+  const g = $('#gizmo');
+  g.innerHTML = `<circle class="bg" r="46"/><g id="gz"></g>`;
+  g.addEventListener('click', e => { const a = e.target.closest('[data-ax]'); if (a) goView(GZ_VIEW[a.dataset.ax]); });
+}
+function drawGizmo() {
+  const ax = viewer.gizmoAxes();
+  const items = [];
+  for (const [k, [x, y, z]] of Object.entries(ax)) {
+    items.push({ k, x: x * 34, y: y * 34, z, pos: true });
+    items.push({ k: '-' + k, x: -x * 34, y: -y * 34, z: -z, pos: false, base: k });
+  }
+  items.sort((a, b) => a.z - b.z);
+  let s = '';
+  for (const it of items.filter(i => i.pos)) s += `<line x1="0" y1="0" x2="${it.x.toFixed(1)}" y2="${it.y.toFixed(1)}" stroke="${GZ[it.k]}" stroke-width="2.2" opacity="${it.z < 0 ? .55 : 1}"/>`;
+  for (const it of items) {
+    const col = GZ[it.pos ? it.k : it.base];
+    s += it.pos
+      ? `<g class="ax" data-ax="${it.k}"><title>${GZ_VIEW[it.k]}</title><circle cx="${it.x.toFixed(1)}" cy="${it.y.toFixed(1)}" r="8" fill="${col}"/><text x="${it.x.toFixed(1)}" y="${it.y.toFixed(1)}">${it.k}</text></g>`
+      : `<g class="ax" data-ax="${it.k}"><title>${GZ_VIEW[it.k]}</title><circle cx="${it.x.toFixed(1)}" cy="${it.y.toFixed(1)}" r="7" fill="${col}" fill-opacity=".28" stroke="${col}" stroke-width="1.2"/></g>`;
+  }
+  $('#gz').innerHTML = s;
+}
+
+// per-frame overlay updates (gizmo, post-it leader lines, pins)
+let frameN = 0;
+function onFrame() {
+  if (!viewer || !car || state.active !== 'garage') return;
+  if ((frameN++ & 1) === 0) drawGizmo();
+  drawLeaders();
+  movePins();
+}
+
+// ================================================================ post-its
+function stripMd(s) { return (s || '').replace(/\[\[(?:part|page):[^|\]]+\|([^\]]+)\]\]/g, '$1').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a).replace(/[#*_`>]/g, '').replace(/^\s*[-+]\s+\[( |x)\]\s*/gm, '• ').replace(/\n{2,}/g, '\n').trim(); }
+
+function renderStickies() {
+  const box = $('#stickies');
+  box.innerHTML = '';
+  $('#leaders').innerHTML = '';
+  if (!state.ov.stickies || !state.part || !ws) return;
+  const pid = state.part;
+  const notes = ws.notesForPart(pid);
+  const cks = ws.checklists.filter(c => c.part === pid);
+  const shop = ws.shopping.filter(s => s.part === pid && s.status !== 'have');
+  const cards = [];
+  notes.forEach(n => cards.push(() => {
+    const body = stripMd(n.body.replace(/^#\s.*\n?/, ''));
+    const el = h(`<div class="sticky note"><span class="pin"></span><span class="kind">note</span><h4>${esc(n.title)}</h4><p>${esc(body.slice(0, 260))}</p><div class="foot"><span>${timeAgo(n.updated)}</span><span>open ›</span></div></div>`);
+    el.onclick = () => openNote(n.id);
+    return el;
+  }));
+  cks.forEach(c => cards.push(() => {
+    const done = c.items.filter(i => i.done).length;
+    const el = h(`<div class="sticky check"><span class="pin"></span><span class="kind">checklist</span><h4>${esc(c.title)}</h4><ul></ul><div class="foot"><span>${done}/${c.items.length} done</span><span>open ›</span></div></div>`);
+    const ul = $('ul', el);
+    const open = c.items.filter(i => !i.done);
+    [...open.slice(0, 5), ...(open.length < 3 ? c.items.filter(i => i.done).slice(0, 2) : [])].forEach(it => {
+      const li = h(`<li class="${it.done ? 'done' : ''}"><input type="checkbox" ${it.done ? 'checked' : ''}><span>${esc(it.text.replace(/^(Removal|Installation): /, '').slice(0, 70))}</span></li>`);
+      $('input', li).onclick = (e) => { e.stopPropagation(); it.done = e.target.checked; ws.updateChecklist(c.id, {}); };
+      ul.append(li);
+    });
+    el.onclick = (e) => { if (!e.target.closest('input')) openChecklist(c.id); };
+    return el;
+  }));
+  if (shop.length) cards.push(() => {
+    const total = shop.reduce((a, s) => a + money(s.price) * (s.qty || 1), 0);
+    const el = h(`<div class="sticky shop"><span class="pin"></span><span class="kind">shopping</span><h4>To buy</h4><ul>${shop.slice(0, 6).map(s => `<li><span>${s.status === 'ordered' ? '📦 ' : ''}${esc(s.name.slice(0, 46))}</span><span class="pr">${esc(s.price || '')}</span></li>`).join('')}</ul><div class="foot"><span>${shop.length} item${shop.length > 1 ? 's' : ''}${total ? ' · ' + fmtMoney(total) : ''}</span><span>list ›</span></div></div>`);
+    el.onclick = () => openShopping();
+    return el;
+  });
+  const max = 4;
+  cards.slice(0, max).forEach((mk, i) => { const el = mk(); el.style.setProperty('--rot', ['-1.6deg', '1.2deg', '-0.6deg', '1.8deg'][i % 4]); box.append(el); });
+  if (cards.length > max) { const m = h(`<div class="sticky more">+ ${cards.length - max} more in Properties › Notes & lists</div>`); m.onclick = () => setProp('part', true); box.append(m); }
+  const add = h(`<div class="sticky add">+ note for ${esc(pname(pid))}</div>`);
+  add.onclick = () => openNote(ws.addNote({ title: pname(pid) + ' – notes', parts: [pid], tags: [PART_BY_ID[pid].layer] }).id, true);
+  box.append(add);
+}
+function drawLeaders() {
+  const svg = $('#leaders');
+  const stickies = $$('#stickies .sticky:not(.add):not(.more)');
+  if (!stickies.length || !state.part) { if (svg.childElementCount) svg.innerHTML = ''; return; }
+  const p = viewer.partScreenPos(state.part, true);
+  if (!p) { svg.innerHTML = ''; return; }
+  const host = $('#view-garage').getBoundingClientRect();
+  const px = p[0], py = p[1] + 28;
+  let s = '';
+  for (const st of stickies.slice(0, 4)) {
+    const r = st.getBoundingClientRect();
+    const sx = r.left - host.left, sy = r.top - host.top + 18;
+    const mx = (sx + px) / 2;
+    s += `<path class="${st.classList.contains('shop') ? 's' : ''}" d="M${sx.toFixed(0)},${sy.toFixed(0)} C${mx.toFixed(0)},${sy.toFixed(0)} ${mx.toFixed(0)},${py.toFixed(0)} ${px.toFixed(0)},${py.toFixed(0)}"/>`;
+  }
+  s += `<circle cx="${px.toFixed(0)}" cy="${py.toFixed(0)}" r="4"/>`;
+  svg.innerHTML = s;
+}
+
+// pins: small markers on every part that has notes / lists
+function renderPins() {
+  const box = $('#pins');
+  box.innerHTML = '';
+  if (!state.ov.pins || !ws) return;
+  for (const p of PARTS) {
+    const b = miniBadges(p.id);
+    if (!b) continue;
+    const el = h(`<div class="pinmark" data-id="${p.id}" title="${esc(pname(p.id))}">${b}</div>`);
+    el.onclick = () => selectPart(p.id);
+    box.append(el);
+  }
+}
+function movePins() {
+  if (!state.ov.pins) return;
+  for (const el of $$('#pins .pinmark')) {
+    const p = viewer.partScreenPos(el.dataset.id);
+    el.style.display = p ? '' : 'none';
+    if (p) { el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px'; }
+  }
+}
+
+// ================================================================ selection + properties
+function selectPart(id, { focus = false, fromViewer = false } = {}) {
+  state.part = id;
+  if (!fromViewer && viewer.selected !== id) {
+    if (id) {
+      const layer = PART_BY_ID[id].layer;
+      if (!viewer.layerOn[layer]) viewer.setLayer(layer, true);
+      if (!OUTER_LAYERS.includes(layer) && viewer.layerOn.body && !viewer.xray) toggleX();
+    }
+    viewer.selected = id;
+    viewer._paint();
+  }
+  if (id && fromViewer) {
+    const layer = PART_BY_ID[id].layer;
+    if (!OUTER_LAYERS.includes(layer) && viewer.layerOn.body && !viewer.xray) toggleX();
+    viewer._paint();
+  }
+  if (!id && viewer.isolated) { viewer.setIsolate(false); $('#btn-isolate').classList.remove('on'); }
+  if (focus && id) { showTab('garage'); viewer.focusPart(id); }
+  if (state.left === 'outliner') {
+    if (id) state.olOpen.add(PART_BY_ID[id].layer);
+    renderLeft();
+    $('#ol .ol-row.sel')?.scrollIntoView({ block: 'nearest' });
+  }
+  if (id && document.body.classList.contains('right-off') === false) setProp('part');
+  else if (state.prop === 'part') renderProps();
+  updateVpInfo();
+  updateStatus();
+  renderStickies();
+}
+
+function setProp(tab, reveal = false) {
+  state.prop = tab;
+  $$('#proptabs button').forEach(b => b.classList.toggle('on', b.dataset.p === tab));
+  if (reveal && document.body.classList.contains('right-off')) togglePanel('right');
+  renderProps();
+}
+function renderProps() {
+  const el = $('#props');
+  el.innerHTML = '';
+  const sc = h(`<div class="props-scroll"></div>`);
+  el.append(sc);
+  ({ part: propsPart, car: propsCar, paint: propsPaint })[state.prop](sc);
+}
+/** collapsible Blender-style sub-panel; remembers open/closed */
+function panel(parent, key, title, badge = '') {
+  const openState = store.get('pp', {});
+  const d = h(`<details class="pp" ${openState[key] === false ? '' : 'open'}><summary>${esc(title)}${badge !== '' ? `<span class="badge" data-badge>${badge}</span>` : ''}</summary><div class="pp-b"></div></details>`);
+  d.addEventListener('toggle', () => { const s = store.get('pp', {}); s[key] = d.open; store.set('pp', s); });
+  parent.append(d);
+  return $('.pp-b', d);
+}
+
+function propsPart(sc) {
+  const id = state.part;
+  if (!id) {
+    sc.innerHTML = `<div class="insp-empty"><h3>No part selected</h3>
+      <p>Click something on the car, or pick it in the Outliner. You'll get the matching manual sections, labor times, OEM numbers, parts lookups and anything you've linked to it.</p>
+      <p>To reach hidden parts use <b>Body off</b>, <b>X-ray</b> <span class="kbd">X</span>, or the eye icons in the Outliner.</p>
+      <div class="grp-h" style="padding-left:0">Quick jobs</div>
+      <div class="mlist">${['oil-system', 'front-calipers', 'spark-plugs', 'water-pump', 'optispark', 'fuel-pump', 'transmission', 'alternator'].map(p => `<span class="chip" data-p="${p}">${esc(pname(p))}</span>`).join('')}</div></div>`;
+    $$('.chip[data-p]', sc).forEach(c => c.onclick = () => selectPart(c.dataset.p, { focus: true }));
+    return;
+  }
+  const p = PART_BY_ID[id];
+  const L = LAYER_BY_ID[p.layer];
+  const head = h(`<div class="pp-title">
+      <h2><span class="dot" style="background:${L.color}"></span>${esc(pname(id))}<span class="spacer"></span><button class="hbtn" id="insp-x" title="Deselect (Esc)">✕</button></h2>
+      <div class="small">${esc(L.name)}</div>
+      <div class="btnrow"><button class="btn" id="i-focus">Zoom to</button><button class="btn" id="i-iso">${viewer.isolated ? 'Un-isolate' : 'Isolate'}</button><button class="btn" id="i-note">+ Note</button><button class="btn" id="i-ck">+ Checklist</button></div>
+    </div>`);
+  sc.append(head);
+  $('#insp-x', head).onclick = () => viewer.select(null);
+  $('#i-focus', head).onclick = () => { showTab('garage'); viewer.focusPart(id); };
+  $('#i-iso', head).onclick = () => { showTab('garage'); toggleI(); renderProps(); };
+  $('#i-note', head).onclick = () => openNote(ws.addNote({ title: pname(id) + ' – notes', parts: [id], tags: [p.layer] }).id, true);
+  $('#i-ck', head).onclick = () => openChecklist(ws.addChecklist({ title: pname(id) + ' job', part: id }).id);
+
+  if ((viewer.meshesByPart[id] || []).some(m => m.userData.paint === 'body')) panelColor(sc, id);
+
+  const box = panel(sc, 'manual', 'Service manual', '…');
+  box.classList.add('mlist');
+  const linksBox = panel(sc, 'links', 'Notes & lists', '');
+  linksBox.id = 'i-links';
+  const laborBox = panel(sc, 'labor', 'Labor times & OEM parts', '…');
+  laborBox.innerHTML = '<span class="spinner"></span>';
+  const shopBox = panel(sc, 'shop', 'Parts & tools');
+
+  if (!manual.keys.length) {
+    box.innerHTML = `<div class="empty">No manuals linked to this car yet. <a href="#" id="go-car">Car settings › Manuals</a></div>`;
+    $('#go-car', box).onclick = (e) => { e.preventDefault(); setProp('car'); };
+    box.closest('details').querySelector('[data-badge]').textContent = 0;
+    laborBox.innerHTML = '<div class="empty">Needs a manual.</div>';
+  } else {
+    const matches = manual.matchPart(p);
+    const repair = matches.filter(m => !/^(Parts and Labor|Labor Times)$/.test(m.root));
+    const labor = matches.filter(m => /^(Parts and Labor|Labor Times)$/.test(m.root));
+    box.closest('details').querySelector('[data-badge]').textContent = repair.length;
+    if (!repair.length) box.innerHTML = `<div class="empty">No direct section match. Try full-text search.</div>`;
+    const groups = {};
+    repair.forEach(r => (groups[r.m] ||= []).push(r));
+    for (const m of manual.keys) {
+      if (!groups[m]) continue;
+      box.append(h(`<div class="grp-h" style="padding-left:2px">${mBadge(m)} ${esc(MANUAL_LABEL[m] || m)}</div>`));
+      const list = groups[m].slice(0, 14);
+      list.forEach(r => box.append(matchItem(r)));
+      if (groups[m].length > list.length) {
+        const more = h(`<div class="mi small">+ ${groups[m].length - list.length} more…</div>`);
+        more.onclick = () => { groups[m].slice(list.length).forEach(r => more.before(matchItem(r))); more.remove(); };
+        box.append(more);
+      }
+    }
+    const fts = h(`<div class="row" style="margin-top:6px"><button class="btn sm">Full-text search “${esc(p.terms[0] || p.kw[0] || p.name)}”</button></div>`);
+    $('button', fts).onclick = () => { if (document.body.classList.contains('left-off')) togglePanel('left'); setLeft('search'); const q = $('#leftpanel .lp-q'); q.value = (p.terms[0] || p.kw[0] || p.name); q.dispatchEvent(new Event('input')); };
+    box.append(fts);
+    renderLabor(p, labor, laborBox);
+  }
+  renderShop(p, shopBox);
+  renderLinks();
+}
+
+const PAINT_SWATCHES = ['#f2f1ec', '#d9d6cc', '#b9bcc0', '#6b6f74', '#2a2c30', '#121315', '#6d1a2a', '#a3161f', '#1d2c4d', '#4a6f9c', '#8aa9c9', '#1f3a2c', '#5c6b3f', '#c9b48a', '#8a6a3f', '#4a3326', '#8a8d8f'];
+function panelColor(sc, id) {
+  const b = panel(sc, 'pcolor', 'Panel color');
+  const ov = car.paint.overrides[id];
+  b.innerHTML = `
+    <div class="prop"><label>Color</label><div class="colorrow"><input type="color" id="pc" value="${esc(ov || car.paint.body)}"><button class="btn sm" id="pc-reset" ${ov ? '' : 'disabled'} title="Use the body color">Match body</button></div></div>
+    <div class="prop"><label>Finish</label><select class="field" id="pc-fin"><option value="paint">Same as body</option><option value="primer">Primer / flat</option></select></div>
+    <div class="swatches">${PAINT_SWATCHES.map(c => `<button style="background:${c}" data-c="${c}" title="${c}"></button>`).join('')}</div>
+    <div class="small" style="margin:4px 0 0 98px">${ov ? 'This panel has its own color.' : 'Follows the car\'s body paint.'} Set it to match a replacement or primered panel.</div>`;
+  car.paint.overrideFinish ||= {};
+  $('#pc-fin', b).value = car.paint.overrideFinish[id] || 'paint';
+  const apply = (col) => {
+    car.paint.overrides[id] = col;
+    car.paint.overrideFinish[id] = $('#pc-fin', b).value;
+    viewer.applyPaint(car.paint); carChanged();
+  };
+  $('#pc', b).oninput = (e) => apply(e.target.value);
+  $('#pc-fin', b).onchange = () => apply($('#pc', b).value);
+  $$('.swatches button', b).forEach(x => x.onclick = () => { $('#pc', b).value = x.dataset.c; apply(x.dataset.c); propsPartRefreshColor(); });
+  $('#pc-reset', b).onclick = () => { delete car.paint.overrides[id]; delete car.paint.overrideFinish[id]; viewer.applyPaint(car.paint); carChanged(); renderProps(); };
+}
+const propsPartRefreshColor = debounce(() => { if (state.prop === 'part') renderProps(); }, 50);
+
+function matchItem(r) {
+  const kids = manual.children(r.m, r.node);
+  const crumbs = r.path.slice(1, -1).join(' › ');
+  const el = h(`<div class="mi"><b>${esc(r.t)}</b><small>${esc(crumbs)}</small></div>`);
+  if (kids.length) {
+    const k = h(`<div></div>`);
+    kids.slice(0, 14).forEach(c => k.append(chip(r.m, c, [...r.path, c.t])));
+    if (kids.length > 14) k.append(h(`<span class="chip faint">+${kids.length - 14}</span>`));
+    el.append(k);
+    el.onclick = (e) => { if (e.target === el || e.target.tagName === 'B' || e.target.tagName === 'SMALL') openNode(r.m, r.node, r.path); };
+  } else el.onclick = () => openPage(r.m, r.node.p, r.t);
+  if (r.also?.length) {
+    const more = h(`<small class="faint" style="cursor:pointer">+ also in ${r.also.length} other section${r.also.length > 1 ? 's' : ''} ▸</small>`);
+    more.onclick = (e) => {
+      e.stopPropagation();
+      const bx = h(`<div></div>`);
+      r.also.forEach(a => { const c = h(`<span class="chip" title="${esc(a.path.join(' › '))}">${esc(a.path.slice(-3, -1).join(' › ') || a.t)}</span>`); c.onclick = (ev) => { ev.stopPropagation(); openNode(a.m, a.node, a.path); }; bx.append(c); });
+      more.replaceWith(bx);
+    };
+    el.append(more);
+  }
+  return el;
+}
+function chip(m, node, path) {
+  const kids = manual.children(m, node);
+  const c = h(`<span class="chip">${esc(node.t)}${kids.length ? ' ▸' : ''}</span>`);
+  c.onclick = (e) => { e.stopPropagation(); openNode(m, node, path); };
+  return c;
+}
+
+async function renderLabor(p, labor, box) {
+  const pid = p.id;
+  const pages = [];
+  for (const r of labor.slice(0, 10)) {
+    const kids = manual.children(r.m, r.node);
+    if (!kids.length && r.node.p != null) pages.push({ m: r.m, p: r.node.p, name: r.path.slice(-2).join(' – ') });
+    for (const k of kids) {
+      if (/Labor Times|Remove & Replace|Replace|Overhaul|R&R/i.test(k.t) && k.p != null) pages.push({ m: r.m, p: k.p, name: r.t });
+      for (const g of manual.children(r.m, k)) if (g.p != null && /Labor|Remove|Replace|Overhaul/i.test(g.t)) pages.push({ m: r.m, p: g.p, name: k.t });
+    }
+  }
+  const uniq = [...new Map(pages.map(x => [x.m + x.p, x])).values()].slice(0, 8);
+  const [oem, ...pgs] = await Promise.all([
+    Promise.all((p.terms.length ? p.terms.slice(0, 4) : [p.kw[0] || p.name]).map(t => manual.partsInfo(t))).then(a => a.flat()),
+    ...uniq.map(x => fetch(`/api/labor?m=${x.m}&p=${x.p}`).then(r => r.json()).then(l => ({ ...x, l })).catch(() => null)),
+  ]);
+  if (state.part !== pid || !box.isConnected) return;
+  const jobs = [];
+  for (const x of pgs.filter(Boolean)) {
+    const head = x.l.crumbs?.length > 2 && /Labor Times$/.test(x.l.title || '') ? (x.l.crumbs.slice(-2, -1)[0] || x.name) : (x.l.title || x.name);
+    for (const r of x.l.rows || []) jobs.push({ group: head, job: r.job, hrs: r.hrs, notes: r.notes, m: x.m, p: x.p });
+  }
+  const seen = new Set();
+  const oemU = oem.filter(o => { const k = o.oem + o.part; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+  box.closest('details').querySelector('[data-badge]').textContent = jobs.length + oemU.length;
+  box.innerHTML = '';
+  if (jobs.length) {
+    const t = h(`<table class="oem"></table>`);
+    let last = null, shown = 0;
+    for (const j of jobs) {
+      if (shown >= 24) break;
+      if (j.group !== last) {
+        const gr = h(`<tr class="g"><td colspan="2"><a href="#"><b>${esc(j.group)}</b></a> ${mBadge(j.m)}</td></tr>`);
+        $('a', gr).onclick = (e) => { e.preventDefault(); openPage(j.m, j.p, j.group + ' labor'); };
+        t.append(gr);
+        last = j.group;
+      }
+      t.append(h(`<tr><td title="${esc(j.notes || '')}">${esc(j.job)}</td><td class="pr">${esc(j.hrs)} h</td></tr>`));
+      shown++;
+    }
+    box.append(t);
+  }
+  if (oemU.length) {
+    box.append(h(`<div class="grp-h" style="padding-left:0">OEM part numbers</div>`));
+    const t = h(`<table class="oem"></table>`);
+    oemU.forEach(o => {
+      const tr = h(`<tr><td>${esc(o.component)}<div class="small">${esc(o.part)}</div></td><td class="pn">${esc(o.oem)}</td><td class="pr">${o.price ? '$' + esc(o.price) : ''}</td>
+        <td style="white-space:nowrap"><button class="hbtn" title="Look up this number on RockAuto" data-a="ra">RA</button><button class="hbtn" title="Add to shopping list" data-a="add">+</button></td></tr>`);
+      $('[data-a=ra]', tr).onclick = () => openFinder({ partnum: o.oem, part: pid, label: o.component });
+      $('[data-a=add]', tr).onclick = () => { ws.addShop({ name: `${o.component} – ${o.part} (OEM ${o.oem})`, kind: 'part', part: pid, pn: o.oem, price: o.price ? '$' + o.price : '', source: 'GM dealer', notes: 'OEM list price from manual' }); toast('Added to shopping list'); };
+      t.append(tr);
+    });
+    box.append(t);
+    box.append(h(`<div class="small" style="margin-top:4px">OEM prices are old dealer list prices from the manual.</div>`));
+  }
+  if (!jobs.length && !oemU.length) box.innerHTML = '<div class="empty">No labor or parts data for this one.</div>';
+}
+
+function carQuery(q) { return `${car.year} ${car.make} ${car.model} ${q}`.trim(); }
+function renderShop(p, box) {
+  box.innerHTML = `
+    <div class="btnrow" style="margin-bottom:6px">
+      <button class="btn primary" id="s-ra">RockAuto</button>
+      <a class="btn" target="_blank" rel="noopener" href="${amazonUrl(carQuery(p.ra || p.name))}">Amazon ↗</a>
+      <a class="btn" target="_blank" rel="noopener" href="${harborFreightUrl(p.tools[0] || p.ra || p.name)}">Harbor Freight ↗</a>
+      <button class="btn" id="s-add">+ Item</button>
+    </div>
+    ${p.tools.length ? `<div class="small" style="margin:6px 0 4px">Tools that help:</div><div class="toolchips">${p.tools.map(t => `<a href="${harborFreightUrl(t)}" target="_blank" rel="noopener" title="Search Harbor Freight">${esc(t)} ↗</a>`).join('')}</div>
+    <div class="row" style="margin-top:6px"><button class="btn sm" id="s-tools">+ Add these tools to list</button></div>` : ''}`;
+  $('#s-ra', box).onclick = () => openFinder({ q: p.ra || p.name, part: p.id });
+  $('#s-add', box).onclick = () => openShopping({ prefill: { part: p.id, name: pname(p.id) } });
+  const st = $('#s-tools', box);
+  if (st) st.onclick = () => {
+    p.tools.forEach(t => { if (!ws.shopping.some(s => s.kind === 'tool' && s.name.toLowerCase() === t.toLowerCase())) ws.addShop({ name: t, kind: 'tool', part: p.id, url: harborFreightUrl(t), source: 'Harbor Freight' }); });
+    toast('Tools added to shopping list');
+  };
+}
+
+function renderLinks() {
+  const box = $('#i-links');
+  if (!box || !state.part) return;
+  const id = state.part;
+  const notes = ws.notesForPart(id), cks = ws.checklists.filter(c => c.part === id), shop = ws.shopping.filter(s => s.part === id);
+  const badge = box.closest('details')?.querySelector('[data-badge]');
+  if (badge) badge.textContent = notes.length + cks.length + shop.length;
+  box.innerHTML = '';
+  if (!notes.length && !cks.length && !shop.length) box.innerHTML = '<div class="empty" style="padding:4px 2px">Nothing yet. Notes that link this part with [[…]], its checklists and its shopping items show here and as post-its in the 3D view.</div>';
+  const list = h(`<div class="mlist"></div>`);
+  notes.forEach(n => { const r = h(`<div class="mi">📝 ${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
+  cks.forEach(c => { const r = h(`<div class="mi">☑ ${esc(c.title)}<small>${c.items.filter(i => i.done).length}/${c.items.length} done</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
+  shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${s.status}">${s.status}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
+  box.append(list);
+}
+
+// ---------------------------------------------------------------- Car tab
+function propsCar(sc) {
+  const v = panel(sc, 'vehicle', 'Vehicle');
+  const fields = [['name', 'Name'], ['nickname', 'Nickname'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['trim', 'Trim'], ['engine', 'Engine'], ['trans', 'Transmission'], ['vin', 'VIN'], ['mileage', 'Mileage']];
+  v.innerHTML = fields.map(([k, l]) => `<div class="prop"><label>${l}</label><input class="field" data-k="${k}" value="${esc(car[k] ?? '')}" ${k === 'vin' ? 'style="font-family:var(--mono)"' : ''}></div>`).join('');
+  $$('input', v).forEach(inp => inp.oninput = debounce(() => {
+    const k = inp.dataset.k;
+    car[k] = k === 'year' ? (+inp.value || inp.value) : inp.value;
+    carChanged();
+    if (['engine', 'trans'].includes(k) && state.left === 'outliner') renderLeft();
+  }, 300));
+
+  const m = panel(sc, 'manuals', 'Manuals', (car.manuals || []).length);
+  m.innerHTML = `<div class="checklist-box">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}" ${(car.manuals || []).includes(k) ? 'checked' : ''}> ${esc(MANUAL_LABEL[k])} ${mBadge(k)}</label>`).join('')}</div>
+    <div class="small" style="margin-top:6px">Add another LEMON manual with <span class="kbd">tools/add_manual.py</span> (Help › Adding a manual).</div>`;
+  $$('input', m).forEach(cb => cb.onchange = () => {
+    car.manuals = $$('input:checked', m).map(x => x.value);
+    manual.use(car.manuals);
+    carChanged();
+    renderLeft();
+    m.closest('details').querySelector('[data-badge]').textContent = car.manuals.length;
+  });
+
+  const r = panel(sc, 'rockauto', 'RockAuto catalog');
+  r.innerHTML = `
+    <div class="prop"><label>Catalog link</label><input class="field" id="ra-url" value="${esc(car.rockauto || '')}" placeholder="https://www.rockauto.com/en/catalog/…"></div>
+    <div class="row" style="margin-left:98px"><button class="btn sm" id="ra-find">Find for ${esc(car.year)} ${esc(car.make)} ${esc(car.model)}</button>${car.rockauto ? `<a class="btn sm" href="${esc(car.rockauto)}" target="_blank" rel="noopener">Open ↗</a>` : ''}</div>
+    <div id="ra-opts" class="checklist-box" style="margin:6px 0 0 98px"></div>`;
+  $('#ra-url', r).onchange = (e) => { car.rockauto = e.target.value.trim(); carChanged(); };
+  $('#ra-find', r).onclick = async () => {
+    const o = $('#ra-opts', r);
+    o.innerHTML = '<span class="spinner"></span>';
+    try {
+      const res = await api(`/api/rockauto/vehicle?year=${car.year}&make=${encodeURIComponent(car.make)}&model=${encodeURIComponent(car.model)}`);
+      o.innerHTML = res.options.length ? res.options.map(x => `<label><input type="radio" name="raopt" value="${esc(x.url)}" ${x.url === car.rockauto ? 'checked' : ''}> ${esc(x.label)}</label>`).join('') : '<span class="small">No match on RockAuto.</span>';
+      $$('input', o).forEach(x => x.onchange = () => { car.rockauto = x.value; $('#ra-url', r).value = x.value; carChanged(); toast('RockAuto catalog linked'); });
+    } catch (e) { o.innerHTML = `<span class="small">${esc(e.message)}</span>`; }
+  };
+
+  const mo = panel(sc, 'model', '3D model');
+  mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${car.template === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+    <div class="small" style="margin-left:98px">${car.template === 'fleetwood94' && car.model !== 'Fleetwood' ? 'Stand-in body until this car gets its own model.' : 'Low-poly model with clickable parts.'}</div>`;
+  $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); };
+
+  const g = panel(sc, 'garage', 'Garage', garage.cars.length);
+  g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}</div>`).join('')}</div>
+    <div class="row" style="margin-top:6px"><button class="btn sm primary" id="g-add">+ Add car</button><span class="spacer"></span><button class="btn sm danger" id="g-rm">Remove this car</button></div>
+    <div class="small" style="margin-top:6px">Each car keeps its own notes, checklists, shopping list, paint and manuals. Data is stored per user (${esc(me.user)}) so friends can have their own garages once logins are added.</div>`;
+  $$('[data-c]', g).forEach(x => x.onclick = () => switchCar(x.dataset.c));
+  $('#g-add', g).onclick = openAddCar;
+  $('#g-rm', g).onclick = removeCar;
+}
+
+// ---------------------------------------------------------------- Paint tab
+function propsPaint(sc) {
+  const p = car.paint;
+  const b = panel(sc, 'paint-body', 'Body paint');
+  b.innerHTML = `
+    <div class="prop"><label>Color</label><input type="color" id="pb" value="${esc(p.body)}"></div>
+    <div class="swatches">${PAINT_SWATCHES.map(c => `<button style="background:${c}" data-c="${c}"></button>`).join('')}</div>
+    <div class="prop"><label>Finish</label><select class="field" id="pf">${['metallic', 'gloss', 'matte', 'primer'].map(f => `<option value="${f}" ${p.finish === f ? 'selected' : ''}>${f[0].toUpperCase() + f.slice(1)}</option>`).join('')}</select></div>`;
+  const setBody = (c) => { p.body = c; $('#pb', b).value = c; viewer.applyPaint(p); carChanged(); };
+  $('#pb', b).oninput = (e) => setBody(e.target.value);
+  $$('.swatches button', b).forEach(x => x.onclick = () => setBody(x.dataset.c));
+  $('#pf', b).onchange = (e) => { p.finish = e.target.value; viewer.applyPaint(p); carChanged(); };
+
+  const t = panel(sc, 'paint-trim', 'Roof & interior');
+  t.innerHTML = `
+    <div class="prop"><label>Vinyl top</label><div class="colorrow"><input type="color" id="pr" value="${esc(p.roof || p.body)}"><button class="btn sm" id="pr-m">Match body</button></div></div>
+    <div class="prop"><label>Interior</label><input type="color" id="pi" value="${esc(p.interior || '#8a6e57')}"></div>`;
+  $('#pr', t).oninput = (e) => { p.roof = e.target.value; viewer.applyPaint(p); carChanged(); };
+  $('#pr-m', t).onclick = () => { p.roof = p.body; $('#pr', t).value = p.body; viewer.applyPaint(p); carChanged(); };
+  $('#pi', t).oninput = (e) => { p.interior = e.target.value; viewer.applyPaint(p); carChanged(); };
+
+  const ovs = Object.entries(p.overrides || {});
+  const o = panel(sc, 'paint-ov', 'Panel overrides', ovs.length);
+  const paintable = PARTS.filter(x => (viewer.meshesByPart[x.id] || []).some(m => m.userData.paint === 'body'));
+  o.innerHTML = `${ovs.length ? '' : '<div class="small" style="margin-bottom:6px">Every panel uses the body color. Give one panel its own color, e.g. a replacement fender in primer.</div>'}
+    <div id="ovl"></div>
+    <div class="row" style="margin-top:6px"><select class="field" id="ov-add" style="flex:1"><option value="">+ Override a panel…</option>${paintable.filter(x => !p.overrides[x.id]).map(x => `<option value="${x.id}">${esc(pname(x.id))}</option>`).join('')}</select></div>`;
+  const ovl = $('#ovl', o);
+  for (const [pid, col] of ovs) {
+    const row = h(`<div class="prop"><label title="${esc(pname(pid))}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pname(pid))}</label><div class="colorrow"><input type="color" value="${esc(col)}"><button class="hbtn" title="Select">⌖</button><button class="hbtn" title="Remove override">✕</button></div></div>`);
+    $('input', row).oninput = (e) => { p.overrides[pid] = e.target.value; viewer.applyPaint(p); carChanged(); };
+    $$('.hbtn', row)[0].onclick = () => selectPart(pid, { focus: true });
+    $$('.hbtn', row)[1].onclick = () => { delete p.overrides[pid]; delete p.overrideFinish?.[pid]; viewer.applyPaint(p); carChanged(); renderProps(); };
+    ovl.append(row);
+  }
+  $('#ov-add', o).onchange = (e) => { if (!e.target.value) return; p.overrides[e.target.value] = '#8a8d8f'; p.overrideFinish ||= {}; p.overrideFinish[e.target.value] = 'primer'; viewer.applyPaint(p); carChanged(); renderProps(); };
+}
+
+// ================================================================ tabs
+function openTab(t) {
+  if (!state.tabs.some(x => x.id === t.id)) {
+    const idx = state.tabs.findIndex(x => x.id === state.active);
+    state.tabs.splice(idx + 1, 0, t);
+  }
+  showTab(t.id);
+}
+function closeTab(id) {
+  const i = state.tabs.findIndex(t => t.id === id);
+  if (i <= 0) return;
+  state.tabs.splice(i, 1);
+  if (state.active === id) showTab(state.tabs[Math.max(0, i - 1)].id);
+  else renderTabs();
+}
+function persistTabs() { if (car) store.set('tabs:' + car.id, { tabs: state.tabs.filter(t => t.type !== 'section').map(({ node, ...t }) => t), active: state.active }); }
+function tabInfo(t) {
+  if (t.type === 'note') return [I.notes, ws.note(t.nid)?.title || 'Note'];
+  if (t.type === 'checklist') return [I.checklists, ws.checklist(t.cid)?.title || 'Checklist'];
+  if (t.type === 'shopping') return [I.shopping, 'Shopping list'];
+  if (t.type === 'garage') return [I.garage, '3D Viewport'];
+  if (t.type === 'section') return [I.folder, t.title];
+  return [I.page, t.title];
+}
+function renderTabs() {
+  const bar = $('#tabs');
+  bar.innerHTML = '';
+  for (const t of state.tabs) {
+    const [icon, title] = tabInfo(t);
+    const el = h(`<div class="tab ${t.id === state.active ? 'active' : ''}" title="${esc(title)}">${icon}<span>${esc(title)}</span>${t.type !== 'garage' ? '<button class="x">✕</button>' : ''}</div>`);
+    el.onclick = () => showTab(t.id);
+    el.onauxclick = (e) => { if (e.button === 1) closeTab(t.id); };
+    const x = $('.x', el);
+    if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
+    bar.append(el);
+  }
+  persistTabs();
+}
+function showTab(id) {
+  const t = state.tabs.find(x => x.id === id) || state.tabs[0];
+  state.active = t.id;
+  $('#view-garage').classList.toggle('active', t.type === 'garage');
+  $('#view-doc').classList.toggle('active', t.type !== 'garage');
+  if (t.type === 'garage') setTimeout(() => viewer.resize(), 0);
+  else renderDoc(t);
+  renderTabs();
+  if (['notes', 'checklists'].includes(state.left)) renderLeft();
+}
+function renderDoc(t) {
+  const el = $('#view-doc');
+  el.scrollTop = 0;
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping })[t.type](el, t);
+}
+
+// ================================================================ manual pages
+function openPage(m, p, title) {
+  if (p == null) return;
+  state.recentPages = [{ m, p, title }, ...state.recentPages.filter(r => !(r.m === m && r.p === p))].slice(0, 30);
+  store.set('recentPages', state.recentPages);
+  openTab({ id: `page:${m}:${p}`, type: 'page', m, p, title: title || 'Manual page' });
+}
+function renderSection(el, t) {
+  const node = t.node || manual.flat.find(f => f.m === t.m && f.path.join('/') === t.path.join('/'))?.node;
+  el.innerHTML = `<div class="doc"><div class="doc-crumbs">${mBadge(t.m)} ${t.path.slice(0, -1).map(c => `<span>${esc(c)}</span>`).join('')}</div><h1>${esc(t.title)}</h1><div class="tree" id="sectree"></div></div>`;
+  if (!node) return;
+  const tr = $('#sectree', el);
+  manual.children(t.m, node).forEach(k => tr.append(treeNode(t.m, k, [...t.path, k.t])));
+  $$('#sectree > div > .tn.folder', el).slice(0, 6).forEach(r => r.click());
+}
+async function renderPage(el, t) {
+  el.innerHTML = `<div class="doc"><span class="spinner"></span></div>`;
+  let pg;
+  try { pg = await manual.page(t.m, t.p); } catch { el.innerHTML = '<div class="doc"><h1>Page not found</h1></div>'; return; }
+  if (state.active !== t.id) return;
+  t.title = pg.title; renderTabs();
+  el.innerHTML = `<div class="doc">
+    <div class="doc-crumbs">${mBadge(t.m)} ${pg.crumbs.slice(0, -1).map(c => `<span>${esc(c)}</span>`).join('')}</div>
+    <h1>${esc(pg.title)}</h1>
+    <div class="doc-actions">
+      <button class="btn" id="pa-note">+ Add to note</button>
+      <button class="btn" id="pa-ck">Make checklist from steps</button>
+      ${state.part ? `<button class="btn" id="pa-part">↩ ${esc(pname(state.part))}</button>` : ''}
+      <span class="spacer"></span>
+      <button class="btn" id="pa-print">Print</button>
+      <a class="btn" href="/m/${t.m}/pages/${t.p}.html" target="_blank" rel="noopener">Original ↗</a>
+    </div>
+    <div class="manual-body" id="mbody">${pg.html}</div></div>`;
+  const body = $('#mbody', el);
+  body.addEventListener('click', e => {
+    const a = e.target.closest('a[data-page]');
+    if (a) { e.preventDefault(); const [m, p] = a.dataset.page.split(':'); openPage(m, +p, a.textContent.trim()); return; }
+    if (e.target.closest('a[data-dead]')) { e.preventDefault(); return; }
+    const img = e.target.closest('img.big-img');
+    if (img) { const lb = h(`<div class="lightbox"><img src="${img.src}"></div>`); lb.onclick = () => lb.remove(); document.body.append(lb); }
+  });
+  $('#pa-note', el).onclick = () => pickNote(`[[page:${t.m}:${t.p}|${pg.title}]]`);
+  $('#pa-ck', el).onclick = () => {
+    const steps = extractSteps(body);
+    const c = ws.addChecklist({ title: pg.title, part: state.part, items: steps.length ? steps : [`Read: ${pg.title}`], src: { m: t.m, p: t.p } });
+    toast(steps.length ? `Checklist created with ${steps.length} steps` : 'No numbered steps found; created an empty checklist');
+    openChecklist(c.id);
+  };
+  const back = $('#pa-part', el);
+  if (back) back.onclick = () => { showTab('garage'); viewer.focusPart(state.part); };
+  $('#pa-print', el).onclick = () => {
+    const w = window.open('', '_blank');
+    w.document.write(`<title>${esc(pg.title)}</title><style>body{font-family:sans-serif;max-width:800px;margin:20px auto}img{max-width:100%}td{border:1px solid #999;padding:4px}table{border-collapse:collapse}</style><h2>${esc(pg.title)}</h2><p style="color:#666">${esc(car.name)} · ${esc(pg.crumbs.join(' › '))}</p>${body.innerHTML}`);
+    w.document.close(); setTimeout(() => w.print(), 400);
+  };
+}
+function pickNote(linkText) {
+  openModal('Add to note', `<div class="mlist" id="pn"></div>`, true);
+  const box = $('#pn');
+  const nn = h(`<div class="mi"><b>+ New note</b><small>Creates a note with this link</small></div>`);
+  nn.onclick = () => { const n = ws.addNote({ title: linkText.replace(/^\[\[[^|]*\||\]\]$/g, ''), body: `- ${linkText}\n`, parts: state.part ? [state.part] : [] }); closeModal(); openNote(n.id); };
+  box.append(nn);
+  ws.notes.forEach(n => {
+    const r = h(`<div class="mi">${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`);
+    r.onclick = () => { ws.updateNote(n.id, { body: (n.body.trimEnd() + `\n- ${linkText}\n`) }); closeModal(); toast('Link added to “' + n.title + '”'); };
+    box.append(r);
+  });
+}
+
+// ================================================================ notes
+function openNote(id, edit = false) { openTab({ id: 'note:' + id, type: 'note', nid: id, mode: edit ? 'edit' : undefined }); }
+function renderMarkdown(src) {
+  let s = src || '';
+  s = s.replace(/\[\[part:([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => `<a class="wl" data-part="${id}" href="#">${esc(label || pname(id) || id)}</a>`);
+  s = s.replace(/\[\[page:([a-z0-9_-]+):(\d+)(?:\|([^\]]+))?\]\]/g, (_, m, p, label) => `<a class="wl page" data-page="${m}:${p}" href="#">${esc(label || 'Manual page ' + p)}</a>`);
+  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (all, name, label) => {
+    const part = PARTS.find(p => pname(p.id).toLowerCase() === name.toLowerCase().trim());
+    if (part) return `<a class="wl" data-part="${part.id}" href="#">${esc(label || pname(part.id))}</a>`;
+    const note = ws.notes.find(n => n.title.toLowerCase() === name.toLowerCase().trim());
+    if (note) return `<a class="wl" data-note="${note.id}" href="#">${esc(label || note.title)}</a>`;
+    return `<a class="wl" data-newnote="${esc(name)}" href="#" style="opacity:.6">${esc(label || name)}</a>`;
+  });
+  s = s.replace(/(^|\s)#([A-Za-z][\w-]*)/g, (_, pre, tag) => `${pre}<a class="tag" data-tag="${tag}" href="#">#${tag}</a>`);
+  const html = window.marked ? window.marked.parse(s, { gfm: true, breaks: true }) : esc(s).replace(/\n/g, '<br>');
+  return window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+}
+function bindWikiLinks(root) {
+  root.addEventListener('click', e => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    if (a.dataset.part) { e.preventDefault(); selectPart(a.dataset.part, { focus: true }); }
+    else if (a.dataset.page) { e.preventDefault(); const [m, p] = a.dataset.page.split(':'); openPage(m, +p, a.textContent); }
+    else if (a.dataset.note) { e.preventDefault(); openNote(a.dataset.note); }
+    else if (a.dataset.newnote) { e.preventDefault(); openNote(ws.addNote({ title: a.dataset.newnote }).id, true); }
+    else if (a.dataset.tag) { e.preventDefault(); if (document.body.classList.contains('left-off')) togglePanel('left'); setLeft('notes'); const q = $('#leftpanel .lp-q'); q.value = '#' + a.dataset.tag; q.dispatchEvent(new Event('input')); }
+    else if (a.href) { a.target = '_blank'; a.rel = 'noopener'; }
+  });
+}
+function renderNote(el, t) {
+  const n = ws.note(t.nid);
+  if (!n) { el.innerHTML = '<div class="doc"><h1>Note deleted</h1></div>'; return; }
+  const mode = t.mode || store.get('noteMode', 'split');
+  el.innerHTML = `<div class="editor">
+    <div class="editor-head">
+      <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(n.title)}" placeholder="Title">
+        <div class="grp" id="nmode"><button data-m="edit">Edit</button><button data-m="split">Split</button><button data-m="read">Read</button></div>
+        <button class="hbtn" id="npin" title="Pin to top">${n.pinned ? '📌' : '📍'}</button>
+        <button class="hbtn" id="ndel" title="Delete note">🗑</button></div>
+      <div class="chips" id="nchips"></div>
+    </div>
+    <div class="editor-split mode-${mode}">
+      <textarea id="nbody" spellcheck="true" placeholder="Write anything… Markdown works. Type [[ to link a part, manual page or note. - [ ] makes a checkbox.">${esc(n.body)}</textarea>
+      <div class="md" id="nprev"></div>
+    </div></div>`;
+  const ta = $('#nbody', el), prev = $('#nprev', el);
+  const draw = () => { prev.innerHTML = renderMarkdown(ta.value) + backlinksHtml(n); };
+  draw();
+  bindWikiLinks(prev);
+  prev.addEventListener('change', e => {
+    if (e.target.type !== 'checkbox') return;
+    const idx = $$('input[type=checkbox]', prev).indexOf(e.target);
+    let k = -1;
+    ta.value = ta.value.replace(/^(\s*[-*] )\[( |x|X)\]/gm, (all, pre) => (++k === idx ? `${pre}[${e.target.checked ? 'x' : ' '}]` : all));
+    ws.updateNote(n.id, { body: ta.value });
+  });
+  $$('#nmode button', el).forEach(b => {
+    b.classList.toggle('on', b.dataset.m === mode);
+    b.onclick = () => { t.mode = b.dataset.m; store.set('noteMode', b.dataset.m); renderNote(el, t); };
+  });
+  $('.title', el).oninput = debounce(e => { ws.updateNote(n.id, { title: e.target.value }); }, 300);
+  ta.addEventListener('input', debounce(() => { ws.updateNote(n.id, { body: ta.value }); draw(); }, 250));
+  ta.addEventListener('input', () => wikiAutocomplete(ta));
+  ta.addEventListener('keydown', e => acKeys(e, ta));
+  ta.addEventListener('blur', () => setTimeout(closeAc, 150));
+  $('#npin', el).onclick = () => { ws.updateNote(n.id, { pinned: !n.pinned }); renderNote(el, t); };
+  $('#ndel', el).onclick = () => { if (confirm(`Delete note “${n.title}”? This can't be undone.`)) { ws.deleteNote(n.id); closeTab(t.id); } };
+  drawNoteChips(n, $('#nchips', el));
+  if (t.mode === 'edit') setTimeout(() => ta.focus(), 0);
+}
+function backlinksHtml(n) {
+  const refs = ws.notes.filter(o => o.id !== n.id && (o.body || '').toLowerCase().includes('[[' + n.title.toLowerCase()));
+  if (!refs.length) return '';
+  return `<hr><div class="small">Linked from: ${refs.map(r => `<a class="wl" data-note="${r.id}" href="#">${esc(r.title)}</a>`).join(', ')}</div>`;
+}
+function drawNoteChips(n, box) {
+  box.innerHTML = '';
+  (n.parts || []).forEach(pid => {
+    const c = h(`<span class="chip-x part">${esc(pname(pid) || pid)}<button title="Unlink">✕</button></span>`);
+    c.onclick = () => selectPart(pid, { focus: true });
+    $('button', c).onclick = (e) => { e.stopPropagation(); ws.updateNote(n.id, { parts: n.parts.filter(x => x !== pid) }); drawNoteChips(n, box); };
+    box.append(c);
+  });
+  n.tags.forEach(tg => {
+    const c = h(`<span class="chip-x tag">#${esc(tg)}<button>✕</button></span>`);
+    $('button', c).onclick = () => { ws.updateNote(n.id, { tags: n.tags.filter(x => x !== tg) }); drawNoteChips(n, box); };
+    box.append(c);
+  });
+  const ti = h(`<input class="chip-input" placeholder="+ tag">`);
+  ti.onkeydown = (e) => { if (e.key === 'Enter' && ti.value.trim()) { ws.updateNote(n.id, { tags: [...new Set([...n.tags, ti.value.trim().replace(/^#/, '')])] }); drawNoteChips(n, box); box.querySelector('.chip-input')?.focus(); } };
+  box.append(ti);
+  const pi = h(`<select class="chip-input" style="width:auto"><option value="">+ link part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
+  pi.onchange = () => { if (pi.value) { ws.updateNote(n.id, { parts: [...new Set([...(n.parts || []), pi.value])] }); drawNoteChips(n, box); } };
+  box.append(pi);
+}
+let ac = null;
+function closeAc() { ac?.el.remove(); ac = null; }
+function wikiAutocomplete(ta) {
+  const before = ta.value.slice(0, ta.selectionStart);
+  const m = before.match(/\[\[([^\]\n]*)$/);
+  if (!m) return closeAc();
+  const q = m[1].toLowerCase();
+  const opts = [
+    ...PARTS.filter(p => pname(p.id).toLowerCase().includes(q)).slice(0, 8).map(p => ({ label: '🔧 ' + pname(p.id), ins: `[[part:${p.id}|${pname(p.id)}]]` })),
+    ...ws.notes.filter(n => n.title.toLowerCase().includes(q)).slice(0, 4).map(n => ({ label: '📝 ' + n.title, ins: `[[${n.title}]]` })),
+    ...state.recentPages.filter(r => manual.keys.includes(r.m) && (r.title || '').toLowerCase().includes(q)).slice(0, 5).map(r => ({ label: '📄 ' + r.title, ins: `[[page:${r.m}:${r.p}|${r.title}]]` })),
+  ];
+  if (!opts.length) return closeAc();
+  closeAc();
+  const r = ta.getBoundingClientRect();
+  const lines = before.split('\n').length;
+  const el = h(`<div class="ac"></div>`);
+  el.style.left = (r.left + 24) + 'px';
+  el.style.top = Math.min(window.innerHeight - 280, r.top + 18 + lines * 21 - ta.scrollTop) + 'px';
+  ac = { el, opts, i: 0, start: before.length - m[0].length, ta };
+  opts.forEach((o, i) => {
+    const it = h(`<div class="dd-item ${i === 0 ? 'kb' : ''}">${esc(o.label)}</div>`);
+    it.onmousedown = (e) => { e.preventDefault(); ac.i = i; acPick(); };
+    el.append(it);
+  });
+  document.body.append(el);
+}
+function acKeys(e) {
+  if (!ac) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    ac.i = (ac.i + (e.key === 'ArrowDown' ? 1 : -1) + ac.opts.length) % ac.opts.length;
+    $$('.dd-item', ac.el).forEach((x, i) => x.classList.toggle('kb', i === ac.i));
+  } else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acPick(); }
+  else if (e.key === 'Escape') closeAc();
+}
+function acPick() {
+  const { ta, start, opts, i } = ac;
+  const after = ta.value.slice(ta.selectionStart).replace(/^[^\]\n]*\]\]/, '');
+  ta.value = ta.value.slice(0, start) + opts[i].ins + after;
+  const pos = start + opts[i].ins.length;
+  ta.setSelectionRange(pos, pos);
+  closeAc();
+  ta.dispatchEvent(new Event('input'));
+}
+
+// ================================================================ checklists
+function openChecklist(id) { openTab({ id: 'ck:' + id, type: 'checklist', cid: id }); }
+function renderChecklist(el, t) {
+  const c = ws.checklist(t.cid);
+  if (!c) { el.innerHTML = '<div class="doc"><h1>Checklist deleted</h1></div>'; return; }
+  const done = c.items.filter(i => i.done).length;
+  el.innerHTML = `<div class="ck">
+    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn danger" id="cdel">Delete</button></div>
+    <div class="row small" style="margin-top:6px">
+      <span>Part</span><select id="cpart" class="field" style="width:auto"><option value="">— none —</option>${PARTS.map(p => `<option value="${p.id}" ${c.part === p.id ? 'selected' : ''}>${esc(pname(p.id))}</option>`).join('')}</select>
+      ${c.src ? `<a href="#" id="csrc">source procedure</a>` : ''}
+      <span class="spacer"></span><span>${done}/${c.items.length} done</span><button class="hbtn" id="cclear">Uncheck all</button>
+    </div>
+    <div class="progress"><div style="width:${c.items.length ? done / c.items.length * 100 : 0}%"></div></div>
+    <div id="citems"></div>
+    <div class="ck-add"><input class="field" id="cnew" placeholder="Add a step and press Enter…" style="height:24px"><button class="btn primary" id="cadd" style="height:24px">Add</button></div>
+    <div class="small" style="margin-top:12px">Click a step to edit it. Paste several lines to add several steps.</div></div>`;
+  $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
+  $('#cpart', el).onchange = (e) => ws.updateChecklist(c.id, { part: e.target.value || null });
+  $('#cdel', el).onclick = () => { if (confirm(`Delete checklist “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
+  $('#cclear', el).onclick = () => { c.items.forEach(i => (i.done = false)); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+  const src = $('#csrc', el);
+  if (src) src.onclick = (e) => { e.preventDefault(); openPage(c.src.m, c.src.p, c.title); };
+  const list = $('#citems', el);
+  c.items.forEach((it, i) => {
+    const row = h(`<div class="ck-item ${it.done ? 'done' : ''}"><input type="checkbox" ${it.done ? 'checked' : ''}><div class="txt" contenteditable="true">${esc(it.text)}</div>
+      <div class="tools"><button class="hbtn" data-a="up">↑</button><button class="hbtn" data-a="down">↓</button><button class="hbtn" data-a="del">✕</button></div></div>`);
+    $('input', row).onchange = (e) => { it.done = e.target.checked; ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+    $('.txt', row).oninput = debounce(e => { it.text = e.target.innerText; ws.updateChecklist(c.id, {}); }, 300);
+    $('[data-a=up]', row).onclick = () => { if (i > 0) { [c.items[i - 1], c.items[i]] = [c.items[i], c.items[i - 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
+    $('[data-a=down]', row).onclick = () => { if (i < c.items.length - 1) { [c.items[i + 1], c.items[i]] = [c.items[i], c.items[i + 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
+    $('[data-a=del]', row).onclick = () => { c.items.splice(i, 1); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+    list.append(row);
+  });
+  const add = () => {
+    $('#cnew', el).value.split('\n').map(s => s.replace(/^\s*(?:[-*]|\d+\.)\s*/, '').trim()).filter(Boolean).forEach(s => c.items.push({ id: Math.random().toString(36).slice(2), text: s, done: false }));
+    ws.updateChecklist(c.id, {});
+    renderChecklist(el, t);
+    setTimeout(() => $('#cnew', el)?.focus(), 0);
+  };
+  $('#cadd', el).onclick = add;
+  $('#cnew', el).onkeydown = (e) => { if (e.key === 'Enter') add(); };
+  $('#cnew', el).onpaste = (e) => { const tx = e.clipboardData.getData('text'); if (tx.includes('\n')) { e.preventDefault(); $('#cnew', el).value = tx; add(); } };
+}
+
+// ================================================================ shopping
+function clipperCode() {
+  const origin = location.origin;
+  const js = `(()=>{const q=s=>document.querySelector(s),m=n=>(q('meta[property="'+n+'"]')||q('meta[name="'+n+'"]')||{}).content;let d={};try{for(const s of document.querySelectorAll('script[type="application/ld+json"]')){const j=JSON.parse(s.textContent);for(const o of [].concat(j['@graph']||j)){if(o&&/Product/i.test([].concat(o['@type']).join())){d.name=o.name;const f=[].concat(o.offers||[])[0]||{};d.price=f.price||f.lowPrice||'';const im=[].concat(o.image||[])[0];d.img=im&&(im.url||im);d.pn=o.sku||o.mpn||''}}}}catch(e){}const t=q('#productTitle');d.name=(t&&t.innerText.trim())||d.name||m('og:title')||document.title;const p=q('#corePrice_feature_div .a-offscreen,.a-price .a-offscreen,#priceblock_ourprice,[data-testid=price]');d.price=(p&&p.innerText.trim())||d.price||m('product:price:amount')||'';if(d.price&&/^[0-9.]+$/.test(d.price))d.price='$'+d.price;const li=q('#landingImage');d.img=(li&&li.src)||d.img||m('og:image')||'';d.url=location.href;window.open('${origin}/clip.html#'+encodeURIComponent(JSON.stringify(d)),'garageclip','width=460,height=660')})()`;
+  return 'javascript:' + encodeURIComponent(js);
+}
+function clipperBlock() {
+  return `<div><a class="bookmarklet" href="${clipperCode()}" onclick="event.preventDefault();alert('Drag this button to your bookmarks bar, then click it on a product page.')">＋ Send to Garage</a></div>
+    <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
+      <li>Drag the orange button to your browser's bookmarks bar (Ctrl+Shift+B shows the bar).</li>
+      <li>On any Amazon, Harbor Freight, AutoZone… product page, click the bookmark.</li>
+      <li>Pick the car and part in the little window; the item lands on that car's shopping list with its name, price, picture and link.</li></ol>`;
+}
+function openShopping(opts = {}) {
+  openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list' });
+  if (opts.prefill) setTimeout(() => {
+    const f = $('#shopadd');
+    if (!f) return;
+    f.name.value = opts.prefill.name || '';
+    f.part.value = opts.prefill.part || '';
+    f.name.focus();
+  }, 30);
+}
+function renderShopping(el, t) {
+  const filter = t.filter || 'all';
+  const items = ws.shopping.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
+  const need = ws.shopping.filter(s => s.status === 'need');
+  const sum = (a) => a.reduce((x, s) => x + money(s.price) * (s.qty || 1), 0);
+  el.innerHTML = `<div class="shop">
+    <h1>Shopping list · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat"><b>${need.length}</b><span>to buy</span></div>
+      <div class="stat"><b>${fmtMoney(sum(need))}</b><span>est. to buy</span></div>
+      <div class="stat"><b>${ws.shopping.filter(s => s.status === 'ordered').length}</b><span>ordered</span></div>
+      <div class="stat"><b>${fmtMoney(sum(ws.shopping.filter(s => s.status !== 'need')))}</b><span>spent / ordered</span></div>
+    </div>
+    <div class="shop-tools">
+      <div><h4>Find parts & tools</h4>
+        <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench" style="flex:1"></div>
+        <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">RockAuto (live)</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button></div>
+        <div class="small" style="margin-top:5px">RockAuto results load here for this exact car. Amazon and Harbor Freight open their site; clip the item back with the button on the right.</div></div>
+      <div><h4>Clip from any store</h4>${clipperBlock()}</div>
+    </div>
+    <form class="shop-add" id="shopadd" autocomplete="off">
+      <input name="name" placeholder="Item (e.g. front brake pads)" required>
+      <select name="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply / fluid</option></select>
+      <input name="url" placeholder="Paste a link (Amazon, HF, RockAuto…)">
+      <input name="price" placeholder="Price">
+      <input name="qty" type="number" min="1" value="1">
+      <select name="part"><option value="">— for part —</option>${PARTS.map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</select>
+      <button class="btn primary">Add</button>
+    </form>
+    <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
+      <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
+    <table class="stable"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status</th><th></th></tr></thead><tbody id="sbody"></tbody></table>
+    ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
+  const fq = () => $('#fq', el).value.trim();
+  $('#f-ra', el).onclick = () => openFinder({ q: fq() });
+  $('#f-az', el).onclick = () => window.open(amazonUrl(fq() ? carQuery(fq()) : carQuery('parts')), '_blank', 'noopener');
+  $('#f-hf', el).onclick = () => window.open(harborFreightUrl(fq() || 'automotive tools'), '_blank', 'noopener');
+  $('#fq', el).onkeydown = (e) => { if (e.key === 'Enter') $('#f-ra', el).click(); };
+  $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; renderShopping(el, t); });
+  $('#copylist', el).onclick = () => {
+    const txt = need.map(s => `- ${s.name}${s.pn ? ' [' + s.pn + ']' : ''}${s.qty > 1 ? ' x' + s.qty : ''}${s.price ? ' – ' + s.price : ''}${s.url ? ' ' + s.url : ''}`).join('\n');
+    navigator.clipboard.writeText(txt).then(() => toast('Copied'));
+  };
+  $('#shopadd', el).onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: f.url.value.trim(), price: f.price.value.trim(), qty: +f.qty.value || 1, part: f.part.value || null });
+    renderShopping(el, t);
+  };
+  const tb = $('#sbody', el);
+  for (const s of items) {
+    const tr = h(`<tr class="${s.status}">
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}</td>
+      <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
+      <td>${s.part ? `<a href="#" data-part="${s.part}">${esc(pname(s.part))}</a>` : '<span class="faint">—</span>'}</td>
+      <td>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
+      <td><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
+      <td><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
+      <td><select data-k="status"><option value="need">To buy</option><option value="ordered">Ordered</option><option value="have">Have it</option></select></td>
+      <td style="white-space:nowrap">
+        ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
+        <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>
+        ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">✎</button>` : ''}
+        <button class="hbtn" data-a="del" title="Remove">✕</button></td></tr>`);
+    $('[data-k=kind]', tr).value = s.kind;
+    $('[data-k=status]', tr).value = s.status;
+    $('td.name input', tr).onchange = (e) => ws.updateShop(s.id, { name: e.target.value });
+    $$('[data-k]', tr).forEach(inp => inp.onchange = () => { ws.updateShop(s.id, { [inp.dataset.k]: inp.dataset.k === 'qty' ? +inp.value : inp.value }); if (['status', 'url', 'kind'].includes(inp.dataset.k)) renderShopping(el, t); });
+    const pl = $('[data-part]', tr);
+    if (pl) pl.onclick = (e) => { e.preventDefault(); selectPart(s.part, { focus: true }); };
+    const ra = $('[data-a=ra]', tr);
+    if (ra) ra.onclick = () => openFinder(s.pn && s.source !== 'Amazon' ? { partnum: s.pn, part: s.part, replace: s.id } : { q: s.name, part: s.part, replace: s.id });
+    const ul = $('[data-a=unlink]', tr);
+    if (ul) ul.onclick = () => { const v = prompt('Product link', s.url); if (v !== null) { ws.updateShop(s.id, { url: v.trim(), source: '' }); renderShopping(el, t); } };
+    $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); };
+    tb.append(tr);
+  }
+}
+
+// ---------------------------------------------------------------- parts finder (RockAuto live + Amazon / HF)
+function openFinder({ q = '', partnum = '', part = null, replace = null, label = '', source = 'ra' } = {}) {
+  const partLabel = part ? pname(part) : '';
+  openModal(`Find parts · ${car.name}${partLabel ? ' · ' + partLabel : ''}`, `
+    <div class="grp srctabs" id="srct"><button data-s="ra">RockAuto (live catalog)</button><button data-s="az">Amazon</button><button data-s="hf">Harbor Freight</button></div>
+    <div id="srcbody"></div>`);
+  const body = $('#srcbody');
+  const tabs = $$('#srct button');
+  const show = (s) => {
+    tabs.forEach(b => b.classList.toggle('on', b.dataset.s === s));
+    if (s === 'ra') return raPane(body, { q, partnum, part, replace, label });
+    storePane(body, s, { q: q || label || partLabel, part, replace });
+  };
+  tabs.forEach(b => b.onclick = () => show(b.dataset.s));
+  show(source);
+}
+function storePane(body, s, { q, part, replace }) {
+  const isAz = s === 'az';
+  const name = isAz ? 'Amazon' : 'Harbor Freight';
+  const url = (v) => isAz ? amazonUrl(v) : harborFreightUrl(v);
+  body.innerHTML = `
+    <div class="row"><input class="field" id="sq" value="${esc(isAz ? carQuery(q) : q)}" style="flex:1"><button class="btn primary" id="sgo">Search ${name} ↗</button></div>
+    <div class="small" style="margin:6px 0 12px">${name} blocks automated lookups, so the search opens on their site. Found it? Paste the link below, or use the clipper.</div>
+    <div class="pp"><div class="pp-b">
+      <div class="prop"><label>Product link</label><input class="field" id="sl" placeholder="https://www.${isAz ? 'amazon.com/dp/…' : 'harborfreight.com/…'}"></div>
+      <div class="prop"><label>Name</label><input class="field" id="sn" value="${esc(q)}"></div>
+      <div class="prop"><label>Price</label><input class="field" id="sp" placeholder="$"></div>
+      <div class="prop"><label>Type</label><select class="field" id="sk"><option value="part" ${isAz ? 'selected' : ''}>Part</option><option value="tool" ${!isAz ? 'selected' : ''}>Tool</option><option value="supply">Supply / fluid</option></select></div>
+      <div class="row" style="margin-left:98px"><button class="btn primary" id="sadd">${replace ? 'Use for this item' : 'Add to shopping list'}</button></div>
+    </div></div>
+    <div class="pp" style="margin-top:8px"><div class="pp-b"><b>Clipper</b>${clipperBlock()}</div></div>`;
+  $('#sgo', body).onclick = () => window.open(url($('#sq', body).value), '_blank', 'noopener');
+  $('#sq', body).onkeydown = (e) => { if (e.key === 'Enter') $('#sgo', body).click(); };
+  $('#sadd', body).onclick = () => {
+    const link = $('#sl', body).value.trim();
+    if (!link && !$('#sn', body).value.trim()) return toast('Paste a link or enter a name');
+    const fields = { name: $('#sn', body).value.trim() || link, url: cleanUrl(link), price: $('#sp', body).value.trim(), kind: $('#sk', body).value, part, source: link ? sourceOf(link) : name };
+    if (replace) ws.updateShop(replace, fields); else ws.addShop(fields);
+    toast(replace ? 'Item updated' : 'Added to shopping list');
+    closeModal();
+    refreshShoppingTab();
+  };
+}
+function refreshShoppingTab() { const t = state.tabs.find(x => x.id === 'shopping'); if (t && state.active === 'shopping') renderDoc(t); }
+function raPane(body, { q, partnum, part, replace, label }) {
+  if (!car.rockauto) {
+    body.innerHTML = `<div class="empty">This car isn't linked to a RockAuto catalog yet. <a href="#" id="go-ra">Car settings › RockAuto catalog › Find</a></div>
+      <div class="row"><input class="field" id="rapn" placeholder="…or search by part number" value="${esc(partnum)}" style="width:240px"><button class="btn" id="rapngo">Search #</button></div><div id="rares"></div>`;
+    $('#go-ra', body).onclick = (e) => { e.preventDefault(); closeModal(); setProp('car', true); };
+  } else {
+    body.innerHTML = `
+      <div class="row">
+        <input class="field" id="raq" placeholder="Part type (e.g. brake pad, water pump)" value="${esc(q)}" style="flex:2">
+        <button class="btn primary" id="rago">Find part types</button>
+        <span class="faint">or</span>
+        <input class="field" id="rapn" placeholder="Part number" value="${esc(partnum)}" style="flex:1">
+        <button class="btn" id="rapngo">Search #</button>
+      </div>
+      <div class="ra-types" id="ratypes"></div>
+      <div id="rares"></div>
+      <div class="small" style="margin-top:10px">Read live from rockauto.com for this car and cached for 6 hours. Prices and stock change; buying happens on their site.</div>`;
+  }
+  const types = $('#ratypes', body), res = $('#rares', body);
+  const show = (data, sourceUrl, typeName) => {
+    if (data.error) { res.innerHTML = `<div class="empty">RockAuto lookup failed: ${esc(data.error)}</div>`; return; }
+    const items = data.items || [];
+    if (!items.length) { res.innerHTML = `<div class="empty">No listings. <a href="${esc(sourceUrl)}" target="_blank" rel="noopener">Open on RockAuto ↗</a></div>`; return; }
+    res.innerHTML = `<div class="row" style="margin-bottom:6px"><b>${items.length} listings</b><span class="spacer"></span><a class="btn sm" href="${esc(sourceUrl)}" target="_blank" rel="noopener">Open on RockAuto ↗</a></div><div class="ra-grid"></div>`;
+    const grid = $('.ra-grid', res);
+    items.forEach(it => {
+      const card = h(`<div class="ra-card">${it.img ? `<img src="${esc(it.img)}" loading="lazy" referrerpolicy="no-referrer" alt="">` : ''}
+        <div><b>${esc(it.mfr)}</b> <span class="mono">${esc(it.pn)}</span></div>
+        <div class="n">${esc([it.desc, it.notes].filter(Boolean).join(' · '))}</div>
+        <div class="row"><span class="p">${esc(it.price || '')}</span><span class="spacer"></span>
+          ${it.info ? `<a class="hbtn" href="${esc(it.info)}" target="_blank" rel="noopener">info ↗</a>` : ''}
+          <button class="btn sm primary">${replace ? 'Use this' : '+ List'}</button></div></div>`);
+      $('button', card).onclick = () => {
+        const fields = { name: `${typeName || label || q || 'Part'} – ${it.mfr} ${it.pn}`.trim(), kind: 'part', part, pn: it.pn, price: it.price.startsWith('$') ? it.price : '', url: sourceUrl, source: 'RockAuto', img: it.img, notes: [it.desc, it.notes].filter(Boolean).join(' · ') };
+        if (replace) ws.updateShop(replace, fields); else ws.addShop(fields);
+        toast(replace ? 'Shopping item updated' : 'Added to shopping list');
+        refreshShoppingTab();
+      };
+      grid.append(card);
+    });
+  };
+  const loadType = async (tp, btn) => {
+    $$('button', types).forEach(b => b.classList.toggle('on', b === btn));
+    res.innerHTML = '<div class="empty"><span class="spinner"></span> Loading listings from RockAuto…</div>';
+    const r = await fetch(`/api/rockauto/list?car=${car.id}&url=${encodeURIComponent(tp.url)}`).then(r => r.json()).catch(e => ({ error: String(e) }));
+    show(r, tp.url, tp.name);
+  };
+  const findTypes = async () => {
+    const v = $('#raq', body)?.value.trim();
+    if (!v) return;
+    types.innerHTML = '<span class="spinner"></span> <span class="small">Finding part types (the first lookup for a car reads its whole catalog, ~20 s)…</span>';
+    res.innerHTML = '';
+    const r = await fetch(`/api/rockauto/types?car=${car.id}&q=${encodeURIComponent(v)}`).then(r => r.json()).catch(e => ({ error: String(e) }));
+    if (!Array.isArray(r)) { types.innerHTML = `<div class="empty">Couldn't reach RockAuto: ${esc(r.error || '')}</div>`; return; }
+    types.innerHTML = r.length ? '' : '<div class="empty">No matching part types for this car. Try a simpler word.</div>';
+    r.forEach((tp, i) => {
+      const b = h(`<button title="${esc(tp.cat)}">${esc(tp.name)}</button>`);
+      b.onclick = () => loadType(tp, b);
+      types.append(b);
+      if (i === 0) loadType(tp, b);
+    });
+  };
+  const findPn = async () => {
+    const v = $('#rapn', body).value.trim();
+    if (!v) return;
+    if (types) types.innerHTML = '';
+    res.innerHTML = '<div class="empty"><span class="spinner"></span> Searching RockAuto for part number…</div>';
+    const r = await fetch('/api/rockauto/partnum?q=' + encodeURIComponent(v)).then(r => r.json()).catch(e => ({ error: String(e) }));
+    show(r, r.url || 'https://www.rockauto.com', label || ('#' + v));
+  };
+  $('#rago', body) && ($('#rago', body).onclick = findTypes);
+  $('#raq', body) && ($('#raq', body).onkeydown = (e) => { if (e.key === 'Enter') findTypes(); });
+  $('#rapngo', body).onclick = findPn;
+  $('#rapn', body).onkeydown = (e) => { if (e.key === 'Enter') findPn(); };
+  if (partnum) findPn(); else if (q && car.rockauto) findTypes();
+}
+
+// ================================================================ modal
+function openModal(title, html, narrow = false) {
+  $('#modal-title').textContent = title;
+  $('#modal-body').innerHTML = html;
+  $('.modal-card').classList.toggle('narrow', narrow);
+  $('#modal').classList.remove('hidden');
+}
+function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
+
+// ================================================================ global search
+function bindGlobalSearch() {
+  const inp = $('#gsearch'), dd = $('#gresults');
+  let items = [], kb = 0, seq = 0;
+  const pick = (i) => { const it = items[i]; if (!it) return; dd.classList.add('hidden'); inp.blur(); it.go(); };
+  const draw = (groups) => {
+    items = [];
+    dd.innerHTML = '';
+    for (const [name, list] of groups) {
+      if (!list.length) continue;
+      dd.append(h(`<div class="dd-group">${esc(name)}</div>`));
+      for (const it of list) {
+        const idx = items.length;
+        items.push(it);
+        const el = h(`<div class="dd-item ${idx === kb ? 'kb' : ''}">${it.html}</div>`);
+        el.onmousedown = (e) => { e.preventDefault(); pick(idx); };
+        dd.append(el);
+      }
+    }
+    dd.classList.toggle('hidden', !items.length);
+  };
+  const run = debounce(async () => {
+    const q = inp.value.trim();
+    const my = ++seq;
+    kb = 0;
+    if (q.length < 2) { dd.classList.add('hidden'); return; }
+    const ql = q.toLowerCase();
+    const parts = PARTS.filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6)
+      .map(p => ({ html: `${esc(pname(p.id))}<small>Part · ${esc(LAYER_BY_ID[p.layer].name)}</small>`, go: () => selectPart(p.id, { focus: true }) }));
+    const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4)
+      .map(n => ({ html: `${esc(n.title)}<small>Note · ${esc(stripMd(n.body).slice(0, 80))}</small>`, go: () => openNote(n.id) }));
+    const secs = manual.findNodes(q, 6).map(e => ({ html: `${esc(e.t)} ${mBadge(e.m)}<small>${esc(e.path.slice(0, -1).join(' › '))}</small>`, go: () => openNode(e.m, e.node, e.path) }));
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes]]);
+    const fts = await manual.search(q).catch(() => []);
+    if (my !== seq) return;
+    const ft = fts.slice(0, 8).map(r => ({ html: `${esc(r.title)} ${mBadge(r.m)}<small>${r.snippet.replace(/<(?!\/?mark>)[^>]*>/g, '')}</small>`, go: () => openPage(r.m, r.p, r.title) }));
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Manual text', ft]]);
+  }, 180);
+  inp.oninput = run;
+  inp.onfocus = run;
+  inp.onblur = () => setTimeout(() => dd.classList.add('hidden'), 150);
+  inp.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      kb = (kb + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length);
+      $$('.dd-item', dd).forEach((x, i) => x.classList.toggle('kb', i === kb));
+    } else if (e.key === 'Enter') pick(kb);
+    else if (e.key === 'Escape') { dd.classList.add('hidden'); inp.blur(); }
+  };
+}
+
+function bindKeys() {
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#gsearch').focus(); $('#gsearch').select(); return; }
+    const tag = document.activeElement?.tagName;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement?.isContentEditable) return;
+    if (e.key === 'Escape') {
+      if (!$('#menupop').classList.contains('hidden')) return closeMenu();
+      if (!$('#modal').classList.contains('hidden')) return closeModal();
+      return viewer.select(null);
+    }
+    const k = e.key.toLowerCase();
+    if (k === 't' && !e.ctrlKey) return togglePanel('left');
+    if (k === 'n' && !e.ctrlKey) return togglePanel('right');
+    if (state.active !== 'garage') return;
+    if (k === 'x') toggleX();
+    if (k === 'e') toggleE();
+    if (k === 'i' || e.key === '/' || e.code === 'NumpadDivide') toggleI();
+    if (k === 'f' || e.code === 'NumpadDecimal') { if (state.part) viewer.focusPart(state.part); }
+    if (e.key === 'Home') goView('iso');
+    const num = e.code.replace(/^(Numpad|Digit)/, '');
+    if (num === '1') { e.preventDefault(); goView(e.ctrlKey ? 'rear' : 'front'); }
+    if (num === '3') { e.preventDefault(); goView(e.ctrlKey ? 'left' : 'right'); }
+    if (num === '7') { e.preventDefault(); goView(e.ctrlKey ? 'under' : 'top'); }
+  });
+}
+
+boot().catch(err => {
+  console.error(err);
+  $('#props').innerHTML = `<div class="insp-empty"><h3>Couldn't start</h3><p>${esc(err.message)}</p><p>Make sure <code>server.py</code> is running and you opened <b>http://localhost:8765</b>.</p></div>`;
+});

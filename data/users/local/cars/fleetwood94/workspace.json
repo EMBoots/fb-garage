@@ -1,0 +1,107 @@
+{
+ "notes": [
+  {
+   "id": "wdhfn3ryaqvl",
+   "title": "Tires & wheels \u2013 notes",
+   "body": "-Tires after brake lines",
+   "tags": [
+    "wheels"
+   ],
+   "parts": [
+    "tires"
+   ],
+   "created": "2026-12-01T19:28:18.321Z",
+   "updated": "2026-12-01T19:28:25.281Z"
+  },
+  {
+   "id": "hznoz6zqw3u9",
+   "title": "Rear drum brakes \u2013 notes",
+   "body": "This is a test.",
+   "tags": [
+    "brakes"
+   ],
+   "parts": [
+    "rear-drums"
+   ],
+   "created": "2026-12-01T18:48:55.665Z",
+   "updated": "2026-12-01T18:49:11.827Z",
+   "pinned": false
+  },
+  {
+   "id": "g7qnx9ei8jq0",
+   "title": "Welcome to the garage",
+   "tags": [
+    "start"
+   ],
+   "parts": [],
+   "created": "2026-12-01T18:30:36.504Z",
+   "updated": "2026-12-01T18:30:36.504Z",
+   "pinned": true,
+   "body": "# 1994 Fleetwood \u2013 working notes\n\nThis is your notebook. It saves to `data/workspace.json` automatically.\n\n- Click any part on the 3D car to pull up its **manual pages, OEM part numbers, labor times** and parts.\n- Link a part in a note with `[[` (e.g. [[part:front-calipers|Front calipers & pads]]); the part then shows this note in its *Linked notes*.\n- Use **#tags** in the tags box to organize.\n- Manual pages can be dropped in as links, e.g. [[page:v8:9341|Brake pad service & repair]].\n\n## Car info\n- VIN:\n- Mileage:\n- Engine: 5.7L LT1 V8 (VIN P), 4L60-E automatic\n"
+  }
+ ],
+ "checklists": [],
+ "shopping": [
+  {
+   "id": "uvt43855ag2t",
+   "name": "Tires",
+   "kind": "part",
+   "part": "tires",
+   "url": "https://www.carid.com/bfgoodrich-tires/adventure-touring-t-a-235-70r15-6935534320.html?offerid=6935534320",
+   "price": "102.99",
+   "qty": 4,
+   "status": "need",
+   "source": "carid.com",
+   "pn": "",
+   "notes": "",
+   "img": "",
+   "created": "2026-12-01T19:28:04.325Z"
+  },
+  {
+   "id": "dtxwrsp86u5f",
+   "name": "brake fluid \u2013 PRESTONE AS400Y",
+   "kind": "part",
+   "part": null,
+   "url": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381,brake+%26+wheel+hub,brake+fluid,11389",
+   "price": "$3.14",
+   "qty": 1,
+   "status": "need",
+   "source": "RockAuto",
+   "pn": "AS400Y",
+   "notes": "DOT 3; 12 Fluid Ounce; Synthetic",
+   "img": "https://www.rockauto.com/info/692/AS400Y_P04_FRO__ra_m.jpg",
+   "created": "2026-12-01T19:25:15.939Z"
+  },
+  {
+   "id": "q8ol4t916hq3",
+   "name": "Flare nuts",
+   "kind": "part",
+   "part": null,
+   "url": "https://www.amazon.com/dp/B01MZIWITZ",
+   "price": "12.99",
+   "qty": 1,
+   "status": "ordered",
+   "source": "Amazon",
+   "pn": "",
+   "notes": "",
+   "img": "",
+   "created": "2026-12-01T19:24:59.835Z"
+  },
+  {
+   "id": "x8j5pq0155hb",
+   "name": "Brake lines",
+   "kind": "part",
+   "part": null,
+   "url": "https://www.amazon.com/dp/B0786PHGQ6",
+   "price": "69.99",
+   "qty": 1,
+   "status": "ordered",
+   "source": "Amazon",
+   "pn": "",
+   "notes": "",
+   "img": "",
+   "created": "2026-12-01T19:23:57.311Z"
+  }
+ ],
+ "version": 1
+}

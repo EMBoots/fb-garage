@@ -1,0 +1,27 @@
+# Extracted LEMON manuals (~260 MB, ~26k files). Re-create with tools/add_manual.py (see docs/HANDOFF.md).
+/manuals/
+
+# Generated search index + manual trees. Rebuild with: python tools/build_index.py
+/data/manual.db
+/data/manual.db-*
+/data/tree.json
+
+# Save backups / temp files written by the server
+*.bak
+*.tmp
+*.pre-migrate
+*.old-layout.json
+/data/users/*/removed-cars/
+
+# Python / OS / editor noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Local Claude Code settings (machine-specific permissions)
+.claude/settings.local.json
+.claude/worktrees/
