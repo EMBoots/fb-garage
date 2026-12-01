@@ -42,6 +42,10 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
    - Summit (and most stores) block automated lookups → added **PartsGeek** (readable) and a **price compare** view instead.
    - A desktop wrapper with a built-in store browser pane (pywebview/WebView2) was started and then **dropped at the owner's request:
      the app must stay browser-based because the plan is to host it as a website.** Don't reintroduce a desktop app.
+6. A service-history post-it under the shopping one (done). Asked about Harbor Freight / Summit API keys (none exist; see §9).
+7. **Local logins + Docker**: run the server via Portainer on the owner's NAS, reachable at **garage.frankbrown.it** (owner owns
+   frankbrown.it); accounts (names + passwords) stored on the NAS; share cars with other accounts. → login/sharing/sync, Dockerfile,
+   compose with a Cloudflare Tunnel container, GHCR image workflow, and `docs/HOSTING.md` (step-by-step owner guide).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -77,7 +81,10 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
 | Collapsible (T / N) + resizable side panels | done |
 | Post-its in viewport with leader lines (notes & checklists yellow, shopping green) + Pins overlay | done |
-| Per-user data layout (`data/users/<user>/…`); only user `local` for now | done (login not built) |
+| **Accounts**: sign-in page, first-run setup with a one-time code from the server log (or `GARAGE_ADMIN_USER/PASSWORD`), scrypt hashes, 30-day sessions, login throttling, admin "Manage accounts", change password | done |
+| **Car sharing**: owner + shares (edit / view); shared cars in the Garage menu; view-only enforced server-side; leave a shared car | done |
+| **Multi-user sync**: workspace revisions, server-side merge (union by id, newest wins, tombstones), tabs poll every 8 s | done |
+| **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image build not yet run (needs a push), not deployed |
 | `tools/add_manual.py` to add any LEMON zip | done (tested on detection; full run not needed yet) |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Dedicated 3D models for other cars | **not done** – other cars use the Fleetwood body as a stand-in |
@@ -114,6 +121,14 @@ jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAu
 
 Port: 8765 by default; override with env `GARAGE_PORT` (or `PORT`). The server refuses to start if the port is
 taken (prints a message) – this is intentional, see §11.
+
+Environment variables: `GARAGE_PORT`, `GARAGE_HOST` (default 127.0.0.1; Docker 0.0.0.0), `GARAGE_DATA` (default ./data),
+`GARAGE_MANUALS` (default ./manuals), `GARAGE_ADMIN_USER` + `GARAGE_ADMIN_PASSWORD` (create the admin on first start),
+`GARAGE_SECURE_COOKIE=1` (force Secure cookies; normally automatic via `X-Forwarded-Proto: https`).
+
+**First start / sign-in:** with no accounts the server prints `First-time setup: … setup code: XXXX-XXXX`. The setup page
+(`/login.html`) needs that code; the first account is admin and the old single-user garage (`data/users/local/…`) is moved into it
+(`store.claim_legacy`). Deployment on the NAS: follow `docs/HOSTING.md`.
 
 ---
 
@@ -166,6 +181,22 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 - `meta` – `(m, p, title, crumbs, kind)`; kind = `doc` | `img` | `tree`.
 `crumbs` = breadcrumb path without the first 4 crumbs (Home › Make › Year › Model), joined by " > ".
 
+### Accounts & sessions (`store.py`)
+- `data/accounts.json`: `{ "users": { "<name>": { "password": {algo:"scrypt", n, r, p, salt, hash}, "admin": bool, "display", "created" } } }`
+  User names: `^[a-z0-9][a-z0-9_.-]{1,31}$` (lower-cased). Passwords ≥ 8 chars.
+- `data/sessions.json`: `{ sha256(token): { user, created, expires, seen, info } }`; the cookie `garage_session` holds the raw token
+  (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
+
+### Cars (current layout – one folder per car, shared between accounts)
+- `data/cars/<carId>/car.json`: the car fields below **plus** `"owner": "<user>"`, `"shares": [{ "user", "role": "edit"|"view" }]`, `"created"`.
+- `data/cars/<carId>/workspace.json`, `inbox.json` (formats below; workspace also has `"rev"` and `"deleted": { id: ISO time }` tombstones).
+- `data/users/<user>/garage.json`: just `{ "active": carId, "order": [carIds] }`.
+- `data/removed-cars/<carId>-<time>/`: removed cars (kept).
+- Access: `store.access(user, car)` → owner / edit / view / None; `store.require(user, carId, need)` raises `Denied`.
+  View-only users can read everything but every write is refused (403). Only the owner can share, un-share or remove.
+- Car ids are global (`new_car_id`: make+model+yy, `-2`, `-3`…).
+
+### Legacy single-user layout (still read once, by `claim_legacy` at first setup)
 ### `data/users/<user>/garage.json`
 ```json
 { "active": "fleetwood94",
@@ -231,7 +262,26 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 
-`current_user(handler)` returns `"local"`; **every user-data path goes through it** – that's the hook for login.
+**Auth model:** everything except `/login.html`, `/css/*`, `/js/*`, `/api/health` and `/api/auth/*` requires a signed-in session
+(pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
+front end's `window.fetch` wrapper in main.js adds it). Directory listings are disabled; manual files under `/m/` are protected.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/auth/status` | public: `{ setup, user, admin, legacyCars }` |
+| POST | `/api/auth/setup` | public, only while there are no accounts: `{ code, user, password }` → first admin, claims legacy garage |
+| POST | `/api/auth/login` / `/api/auth/logout` | `{ user, password }`; throttled per IP and per name |
+| POST | `/api/auth/password` | `{ old, new }` (signs out other sessions) |
+| GET/POST | `/api/admin/users` | admin: list / create `{ user, password, admin }` |
+| PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
+| GET | `/api/users` | names of all accounts (for the Share picker) |
+| GET | `/api/garage` | `{ active, cars: [car + role] }` (own + shared) |
+| PUT | `/api/garage` | `{ active, order }` |
+| GET/PUT | `/api/cars/<id>` | car (+ role) / update fields (edit+; owner/shares/id ignored) |
+| PUT | `/api/cars/<id>/shares` | owner: `{ shares: [{ user, role }] }` |
+| POST | `/api/cars/<id>/leave` | stop seeing a car shared with you |
+| GET | `/api/cars/<id>/rev` | current workspace revision (polled every 8 s) |
+| PUT | `/api/cars/<id>/workspace` | `{ rev, doc }` → `{ rev, merged }`; `merged` is the merged doc when someone else saved since `rev` |
 
 ---
 
@@ -267,6 +317,11 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 - Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
+- Accounts/sharing (main.js): `firstCar()` (new account with no cars), `saveCar` (debounced PUT /api/cars/<id>), `saveGarage` (order + active),
+  `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts`, `propsSharing` (Car tab › Sharing), `refreshAfterChange(remote)`
+  (re-render after a local change or a remote save/merge), account menu (`openMenu('account')` from the user chip).
+- workspace.js: `rev`, `readOnly`, `startSync()/stopSync()` (poll `/rev`), `_adopt(doc)`, `_tomb(id)` (deletes record tombstones), `save()` handles `merged`.
+- `app/login.html`: sign-in + first-run setup page (plain script, no modules).
 
 ### viewer.js
 - `new Viewer(el, { onSelect, onHover(id, event, point), onFrame, onView })`; `loadCar(car)` rebuilds the model.
@@ -390,20 +445,25 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   if an old server writes that old file again, the newer copy wins and the previous one is kept as `.pre-migrate`.
 - `tree.json` entries built before the registry change lack `short`; labels come from `/api/manuals` instead, so it doesn't matter.
 - Bash heredocs with Python triple-quoted strings sometimes broke the agent's shell tool; writing patch scripts to a file and running them worked.
+  Use raw strings (`r'''…'''`) in such scripts: a `'\n'` inside a normal triple-quoted Python string becomes a real newline and breaks JS.
+- Git Bash `/tmp` ≠ Windows Python's `/tmp`; use the scratchpad path (cygpath -m) when both touch a file.
+- The old server process keeps running old code while serving new front-end files from disk. After server-side API changes,
+  stop any running instance before the owner uses the new pages (a stale server could save the new `{rev, doc}` body verbatim).
+- No Docker on the owner's work laptop: the image can't be built locally; GitHub Actions builds it.
 
 ---
 
 ## 12. Roadmap / ideas (not started unless noted)
-0. **Hosting it as a website (owner's stated goal; keep everything browser-based).** Things to handle when that happens:
-   - logins first (below), HTTPS, bind to a public interface behind a reverse proxy (Caddy/nginx);
+0. **Hosting it as a website** – logins, sharing and Docker are built; deploying is the owner's step (`docs/HOSTING.md`:
+   Cloudflare Tunnel → garage.frankbrown.it, Portainer stack, GHCR image). Remaining considerations:
+   - the image build only runs after a push to GitHub; nobody has watched it succeed yet;
    - the manuals are copyrighted LEMON content – keep them private to logged-in users, don't make them publicly crawlable;
    - RockAuto/PartsGeek may treat a datacenter IP differently from a home PC – keep request volume low, keep caching, and be ready
      for them to block; never work around a block;
    - the clipper bookmarklet uses the site's origin, so it works the same once hosted (users re-drag it from the hosted site);
    - move the per-user JSON files to SQLite if several people edit at once (the whole-document PUT is last-write-wins).
-1. **Local login for friends**: cookie session + password hash (e.g. `hashlib.scrypt`) in `data/users/<user>/auth.json`;
-   set the user in `current_user()`; a tiny login page; maybe per-user admin. Bind to `0.0.0.0` only if friends connect over the LAN
-   (then add CSRF/same-site cookies and don't expose without auth).
+1. ~~Local login for friends~~ (done). Ideas: self-service invite links, "last seen" in Manage accounts, per-car activity log
+   ("Bob added a note"), email/password reset (needs a mail service).
 2. **More cars**: owner has 3. For each: get its LEMON zip → `tools/add_manual.py`; Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: add `TEMPLATES` entries and a builder per body style (or a parametric builder: wheelbase, track,
    overhangs, roof profile, FWD/RWD, engine layout, drum/disc). Parts catalog may need per-template variants
@@ -438,4 +498,10 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Compare: select Front calipers & pads → Parts & tools › Compare prices → ~94 listings (RockAuto 44 + PartsGeek 50), lowest marked; Front/Rear filter; switch PartsGeek type.
 - Service history: History tab › + Log → add a previous-owner entry and an in-progress project → add a progress update → Mark done; the part's Properties
   shows "Last done"; a checklist's **Log in history** prefills the done steps. Logging a mileage higher than the car's raises `car.mileage` – reset it after tests.
-- Clean up any test cars/items afterwards (owner's real data lives in `data/users/local`).
+- Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
+  never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without
+  `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the
+  friend (curl with a cookie jar) view-only writes → 403; two saves from the same rev → second one comes back `merged` with both
+  edits and tombstoned deletes; an open tab shows the other user's change within ~10 s.
+- Clean up any test cars/items afterwards. The owner's real data: `data/users/local` (legacy, until they sign in) on the laptop,
+  and on the NAS once deployed.

@@ -3,7 +3,7 @@ Add a LEMON manual (zip or extracted folder) to the garage.
 
     python tools/add_manual.py "C:/Users/me/Downloads/LEMON 2006 Honda Civic EX.zip" --key civic06 --label "2006 Civic EX" --short Civic
 
-It extracts into manuals/<key>/, finds the manual's sections from its index.html,
+It extracts into <manuals folder>/<key>/ (GARAGE_MANUALS, default ./manuals), finds the manual's sections from its index.html,
 registers it in data/manuals.json and indexes it for search. Then pick it in the
 car's settings (Car > Manuals) in the app.
 """
@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build_index  # noqa: E402
 
-REGISTRY = os.path.join(ROOT, "data", "manuals.json")
+REGISTRY = os.path.join(build_index.DATA, "manuals.json")
 
 
 def find_manual_dir(base):
@@ -56,7 +56,7 @@ def main():
     if not re.fullmatch(r"[a-z0-9_-]{2,24}", a.key):
         sys.exit("key must be 2-24 chars of a-z 0-9 _ -")
 
-    dest = os.path.join(ROOT, "manuals", a.key)
+    dest = os.path.join(build_index.MANUALS, a.key)
     if a.source.lower().endswith(".zip"):
         os.makedirs(dest, exist_ok=True)
         with zipfile.ZipFile(a.source) as z:
@@ -75,9 +75,13 @@ def main():
     if not roots:
         sys.exit("couldn't read the manual's sections from index.html")
 
-    with open(REGISTRY, encoding="utf-8") as f:
-        reg = json.load(f)
-    reg[a.key] = {"dir": os.path.relpath(mdir, ROOT).replace("\\", "/"), "label": a.label,
+    reg = {}
+    if os.path.exists(REGISTRY):
+        with open(REGISTRY, encoding="utf-8") as f:
+            reg = json.load(f)
+    inside = os.path.normpath(os.path.abspath(mdir)).startswith(os.path.normpath(build_index.MANUALS) + os.sep)
+    rel = os.path.relpath(mdir, build_index.MANUALS).replace("\\", "/") if inside else os.path.abspath(mdir)
+    reg[a.key] = {"dir": rel, "label": a.label,
                   "short": a.short or a.key, "roots": roots}
     with open(REGISTRY, "w", encoding="utf-8") as f:
         json.dump(reg, f, indent=2)

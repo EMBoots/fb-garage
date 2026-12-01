@@ -28,6 +28,15 @@ const timeAgo = (iso) => {
   if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago';
   if (s < 86400) return Math.floor(s / 3600) + 'h ago'; return Math.floor(s / 86400) + 'd ago';
 };
+const _fetch = window.fetch.bind(window);
+window.fetch = async (url, opts = {}) => {
+  const same = typeof url === 'string' && url.startsWith('/');
+  const r = await _fetch(url, same ? { ...opts, headers: { 'X-Garage': '1', ...(opts.headers || {}) } } : opts);
+  if (same && r.status === 401 && !url.startsWith('/api/auth/')) {
+    location.href = '/login.html?next=' + encodeURIComponent(location.pathname + location.hash);
+  }
+  return r;
+};
 const api = async (url, opts = {}) => {
   const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json' }, body: opts.body && JSON.stringify(opts.body) });
   const j = await r.json();
@@ -80,7 +89,7 @@ const mBadge = (m) => `<span class="badge ${mClass(m)}">${esc(MANUAL_SHORT[m] ||
 async function boot() {
   $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
   [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load()]);
-  $('#username').textContent = me.user;
+  $('#username').textContent = me.user + (me.admin ? ' · admin' : '');
 
   viewer = new Viewer($('#viewport'), {
     onSelect: (id) => selectPart(id, { fromViewer: true }),
@@ -94,13 +103,15 @@ async function boot() {
   bindGlobalSearch();
   bindKeys();
   renderVtabs();
+  $('#userchip').onclick = (e) => { e.stopPropagation(); openMenu('account', $('#userchip')); };
+  if (!garage.cars.length) return firstCar();
   await switchCar(garage.active || garage.cars[0].id, { initial: true });
   setInterval(pullInbox, 5000);
   window.addEventListener('focus', pullInbox);
 }
 
 async function pullInbox() {
-  if (!ws || document.hidden) return;
+  if (!ws || document.hidden || ws.readOnly) return;
   const n = await ws.pullInbox();
   if (n) {
     toast(`${n} item${n > 1 ? 's' : ''} arrived from the clipper`);
@@ -110,10 +121,30 @@ async function pullInbox() {
 }
 
 // ================================================================ garage / cars
-const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: garage }).catch(e => toast('Garage save failed: ' + e.message)), 500);
+// the user's car order + last open car
+const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: { active: garage.active, order: garage.cars.map(c => c.id) } }).catch(e => toast('Garage save failed: ' + e.message)), 500);
+// the car itself (details, paint, manuals…) – shared by everyone who has access to it
+const CAR_LOCAL = ['role', 'owner', 'shares', 'id'];
+const saveCar = debounce((c) => {
+  const body = Object.fromEntries(Object.entries(c).filter(([k]) => !CAR_LOCAL.includes(k)));
+  api('/api/cars/' + c.id, { method: 'PUT', body }).catch(e => toast('Car save failed: ' + e.message));
+}, 500);
+const canEdit = () => car && car.role !== 'view';
+const isOwner = () => car && car.role === 'owner';
+const ownerLabel = (c) => c.role === 'owner' ? '' : ` · shared by ${c.owner}${c.role === 'view' ? ' (view only)' : ''}`;
+
+/** brand-new account with no cars yet */
+function firstCar() {
+  $('#carname').textContent = 'No cars yet';
+  $('#props').innerHTML = `<div class="insp-empty"><h3>Welcome, ${esc(me.user)}</h3><p>Add your first car to get started, or ask someone to share theirs with you.</p><button class="btn primary" id="fc-add">+ Add a car</button></div>`;
+  $('#fc-add').onclick = openAddCar;
+  $('#leftpanel').innerHTML = '';
+  openAddCar();
+}
 
 async function switchCar(id, { initial = false } = {}) {
   if (ws && ws.status === 'unsaved') await ws.save();
+  ws?.stopSync();
   car = garage.cars.find(c => c.id === id) || garage.cars[0];
   car.paint ||= { body: '#6d1a2a', roof: '#2b1418', interior: '#8a6e57', finish: 'metallic', overrides: {} };
   car.paint.overrides ||= {};
@@ -123,23 +154,18 @@ async function switchCar(id, { initial = false } = {}) {
   ws.addEventListener('status', e => {
     const el = $('#savestate');
     el.className = 'savestate ' + e.detail;
-    el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: 'Server offline', loading: '…' }[e.detail];
+    el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: 'Server offline', loading: '…', readonly: 'View only' }[e.detail];
+    el.title = e.detail === 'error' ? (ws.lastError || '') : e.detail === 'readonly' ? `${car.owner} shared this car with you as view-only` : '';
   });
-  ws.addEventListener('change', () => {
-    if (['notes', 'checklists', 'shopping', 'outliner', 'history'].includes(state.left)) renderLeft();
-    const ht = state.tabs.find(x => x.type === 'history');
-    if (ht && state.active === ht.id && !document.activeElement?.closest?.('#view-doc')) renderDoc(ht);
-    if (state.part && state.prop === 'part') {
-      renderLinks();
-      const hb = $('#i-hist');
-      if (hb) { partHistory(hb, state.part); const bd = hb.closest('details')?.querySelector('[data-badge]'); if (bd) bd.textContent = ws.historyForPart(state.part).length; }
-    }
-    renderStickies();
-    renderPins();
-    renderTabs();
-    updateStatus();
+  ws.addEventListener('readonly', async () => {
+    toast(`View only: ${car.owner} shared this car without edit rights, so changes aren't saved`);
+    await ws.load();
+    refreshAfterChange(true, true);
   });
+  ws.addEventListener('remote', () => refreshAfterChange(true));
+  ws.addEventListener('change', () => refreshAfterChange(false));
   await ws.load();
+  ws.startSync();
   viewer.loadCar(car);
   viewer.preset('all');
   $$('#presets button').forEach(b => b.classList.toggle('on', b.dataset.preset === 'all'));
@@ -167,6 +193,25 @@ async function switchCar(id, { initial = false } = {}) {
   renderStickies();
   renderPins();
 }
+
+/** re-draw what depends on the workspace; remote = someone else's save arrived (or a merge) */
+function refreshAfterChange(remote, quiet = false) {
+  if (['notes', 'checklists', 'shopping', 'outliner', 'history'].includes(state.left)) renderLeft();
+  const ae = document.activeElement;
+  const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
+  const cur = state.tabs.find(x => x.id === state.active);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || cur.type === 'history') && !editing) renderDoc(cur);
+  if (state.part && state.prop === 'part') {
+    renderLinks();
+    const hb = $('#i-hist');
+    if (hb) { partHistory(hb, state.part); const bd = hb.closest('details')?.querySelector('[data-badge]'); if (bd) bd.textContent = ws.historyForPart(state.part).length; }
+  }
+  renderStickies();
+  renderPins();
+  renderTabs();
+  updateStatus();
+  if (remote && !editing && !quiet) toast('Updated with changes from another session');
+}
 function validTab(t) {
   if (t.type === 'note') return !!ws.note(t.nid);
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
@@ -174,7 +219,8 @@ function validTab(t) {
   return t.type === 'shopping' || t.type === 'history';
 }
 function carChanged({ model = false } = {}) {
-  saveGarage();
+  if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
+  saveCar(car);
   $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
   $('#carswatch').style.background = car.paint.body;
   if (model) { viewer.loadCar(car); viewer.preset('all'); }
@@ -230,6 +276,7 @@ function openAddCar() {
     try {
       const c = await api('/api/cars', { method: 'POST', body });
       garage.cars.push(c);
+      garage.active = c.id;
       closeModal();
       await switchCar(c.id);
       setProp('car');
@@ -239,11 +286,16 @@ function openAddCar() {
 }
 
 async function removeCar() {
-  if (garage.cars.length < 2) return toast('The garage needs at least one car');
-  if (!confirm(`Remove ${car.name} from the garage? Its notes and lists are moved to data/users/${me.user}/removed-cars, not deleted.`)) return;
   try {
-    garage = await api('/api/cars/' + car.id, { method: 'DELETE' });
-    await switchCar(garage.active);
+    if (isOwner()) {
+      if (!confirm(`Remove ${car.name} from the garage?${car.shares?.length ? ' It will disappear for the people you shared it with too.' : ''} Its notes and lists are moved to the server's removed-cars folder, not deleted.`)) return;
+      garage = await api('/api/cars/' + car.id, { method: 'DELETE' });
+    } else {
+      if (!confirm(`Stop seeing ${car.name}? ${car.owner} can share it with you again later.`)) return;
+      garage = await api(`/api/cars/${car.id}/leave`, { method: 'POST', body: {} });
+    }
+    if (!garage.cars.length) { ws?.stopSync(); car = null; return firstCar(); }
+    await switchCar(garage.active || garage.cars[0].id);
   } catch (e) { toast(e.message); }
 }
 
@@ -282,7 +334,7 @@ function bindChrome() {
   // menus
   $$('.menu').forEach(b => b.onclick = (e) => { e.stopPropagation(); openMenu(b.dataset.menu, b); });
   $('#carbtn').onclick = (e) => { e.stopPropagation(); openMenu('garage', $('#carbtn')); };
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('#menupop') && !e.target.closest('.menu') && !e.target.closest('#carbtn')) closeMenu(); });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#menupop') && !e.target.closest('.menu') && !e.target.closest('#carbtn') && !e.target.closest('#userchip')) closeMenu(); });
   $('#modal-close').onclick = closeModal;
   $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
 }
@@ -305,13 +357,20 @@ function openMenu(name, anchor) {
   const items = {
     garage: () => [
       { h: 'Cars in garage' },
-      ...garage.cars.map(c => ({ label: `<span class="swatch" style="background:${esc(c.paint?.body || '#888')}"></span>${esc(c.name)}${c.nickname ? ` <span class="faint">“${esc(c.nickname)}”</span>` : ''}`, check: c.id === car.id, go: () => switchCar(c.id) })),
+      ...garage.cars.map(c => ({ label: `<span class="swatch" style="background:${esc(c.paint?.body || '#888')}"></span>${esc(c.name)}${c.nickname ? ` <span class="faint">“${esc(c.nickname)}”</span>` : ''}${c.role !== 'owner' ? ` <span class="faint">${esc(ownerLabel(c).slice(3))}</span>` : ''}`, check: c.id === car?.id, go: () => switchCar(c.id) })),
       { sep: 1 },
       { label: 'Add car…', go: openAddCar },
       { label: 'Car settings', go: () => setProp('car', true) },
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { sep: 1 },
-      { label: 'Remove this car…', go: removeCar },
+      ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
+    ],
+    account: () => [
+      { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
+      { label: 'Change password…', go: changePassword },
+      ...(me.admin ? [{ label: 'Manage accounts…', go: manageAccounts }] : []),
+      { sep: 1 },
+      { label: 'Sign out', go: signOut },
     ],
     view: () => [
       { label: 'Left panel', check: !document.body.classList.contains('left-off'), sc: 'T', go: () => togglePanel('left') },
@@ -369,6 +428,60 @@ function showAddManualHelp() {
 }
 function showClipperHelp() {
   openModal('Browser clipper', `${clipperBlock()}<p class="small" style="margin-top:10px">Amazon and Harbor Freight block automated lookups, so the app can't fetch their catalogs the way it does RockAuto. The clipper works from <b>your</b> browser while you shop: it reads the product name, price, picture and link from the page you're on and sends it to this garage.</p>`, true);
+}
+
+// ================================================================ accounts
+async function signOut() {
+  await ws?.save();
+  await fetch('/api/auth/logout', { method: 'POST' });
+  location.href = '/login.html';
+}
+function changePassword() {
+  openModal('Change password', `<form id="cp" class="form-grid">
+      <label>Current</label><input class="field" type="password" name="old" required autocomplete="current-password">
+      <label>New</label><input class="field" type="password" name="new" required minlength="8" autocomplete="new-password">
+      <label>New again</label><input class="field" type="password" name="new2" required minlength="8" autocomplete="new-password">
+      <label></label><div class="row"><button class="btn primary">Change password</button><span class="small" id="cp-msg"></span></div>
+    </form><p class="small">Changing it signs you out everywhere else.</p>`, true);
+  $('#cp').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.new.value !== f.new2.value) return ($('#cp-msg').textContent = "New passwords don't match");
+    try { await api('/api/auth/password', { method: 'POST', body: { old: f.old.value, new: f.new.value } }); closeModal(); toast('Password changed'); }
+    catch (er) { $('#cp-msg').textContent = er.message; }
+  };
+}
+async function manageAccounts() {
+  openModal('Accounts', `<div id="acc"><span class="spinner"></span></div>`);
+  const draw = async () => {
+    const users = await api('/api/admin/users');
+    const box = $('#acc');
+    if (!box) return;
+    box.innerHTML = `<table class="stable"><thead><tr><th>User</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${esc(u.user)}">
+        <td><b style="font-weight:500">${esc(u.user)}</b>${u.user === me.user ? ' <span class="faint">(you)</span>' : ''}</td>
+        <td><label class="row"><input type="checkbox" data-a="admin" ${u.admin ? 'checked' : ''} ${u.user === me.user ? 'disabled' : ''}> admin</label></td>
+        <td class="small">${esc((u.created || '').slice(0, 10))}</td>
+        <td style="text-align:right"><button class="btn sm" data-a="pw">Set password…</button> ${u.user === me.user ? '' : '<button class="btn sm danger" data-a="del">Delete</button>'}</td></tr>`).join('')}</tbody></table>
+      <form id="acc-add" class="row" style="margin-top:12px" autocomplete="off">
+        <b>Add account</b><input class="field" name="user" placeholder="user name" required style="width:140px">
+        <input class="field" name="password" type="text" placeholder="temporary password (8+)" required minlength="8" style="width:190px">
+        <label class="row small"><input type="checkbox" name="admin"> admin</label><button class="btn primary">Add</button><span class="small" id="acc-msg"></span></form>
+      <p class="small" style="margin-top:10px">Accounts and password hashes are stored on this server (data/accounts.json). Give people their temporary password; they can change it under their name (top right) › Change password. Deleting an account hands its cars to you.</p>`;
+    $$('[data-u]', box).forEach(tr => {
+      const u = tr.dataset.u;
+      $('[data-a=admin]', tr).onchange = async (e) => { try { await api('/api/admin/users/' + u, { method: 'PUT', body: { admin: e.target.checked } }); } catch (er) { toast(er.message); draw(); } };
+      $('[data-a=pw]', tr).onclick = async () => { const pw = prompt(`New password for ${u} (8+ characters). They'll be signed out everywhere.`); if (!pw) return; try { await api('/api/admin/users/' + u, { method: 'PUT', body: { password: pw } }); toast('Password set'); } catch (er) { toast(er.message); } };
+      const del = $('[data-a=del]', tr);
+      if (del) del.onclick = async () => { if (!confirm(`Delete account ${u}? Cars they own move to you; their shares are removed.`)) return; try { await api('/api/admin/users/' + u, { method: 'DELETE' }); garage = await api('/api/garage'); draw(); } catch (er) { toast(er.message); } };
+    });
+    $('#acc-add').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try { await api('/api/admin/users', { method: 'POST', body: { user: f.user.value, password: f.password.value, admin: f.admin.checked } }); toast('Account added'); draw(); }
+      catch (er) { $('#acc-msg').textContent = er.message; }
+    };
+  };
+  draw().catch(e => toast(e.message));
 }
 
 // ================================================================ vertical tabs + left panel
@@ -668,7 +781,7 @@ function linkedSummary(pid) {
 }
 function updateVpInfo() {
   if (!car) return;
-  $('#vp-info').innerHTML = `${esc(viewer.viewName)}<br>(${esc(car.nickname || car.model)}) | ${state.part ? `<span class="sel">${esc(pname(state.part))}</span>` : 'nothing selected'}`;
+  $('#vp-info').innerHTML = `${esc(viewer.viewName)}${car.role !== 'owner' ? ` · <span style="color:#8cc8ff">shared by ${esc(car.owner)}${car.role === 'view' ? ', view only' : ''}</span>` : ''}<br>(${esc(car.nickname || car.model)}) | ${state.part ? `<span class="sel">${esc(pname(state.part))}</span>` : 'nothing selected'}`;
 }
 
 // navigation gizmo (Blender style: X red, Y green, Z blue; click an axis to look down it)
@@ -1128,12 +1241,47 @@ function propsCar(sc) {
   $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); };
 
   const g = panel(sc, 'garage', 'Garage', garage.cars.length);
-  g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}</div>`).join('')}</div>
-    <div class="row" style="margin-top:6px"><button class="btn sm primary" id="g-add">+ Add car</button><span class="spacer"></span><button class="btn sm danger" id="g-rm">Remove this car</button></div>
-    <div class="small" style="margin-top:6px">Each car keeps its own notes, checklists, shopping list, paint and manuals. Data is stored per user (${esc(me.user)}) so friends can have their own garages once logins are added.</div>`;
+  g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}<small>${c.role === 'owner' ? (c.shares?.length ? 'shared with ' + esc(c.shares.map(s => s.user).join(', ')) : 'yours') : esc(ownerLabel(c).slice(3))}</small></div>`).join('')}</div>
+    <div class="row" style="margin-top:6px"><button class="btn sm primary" id="g-add">+ Add car</button><span class="spacer"></span><button class="btn sm danger" id="g-rm">${isOwner() ? 'Remove this car' : 'Leave this car'}</button></div>
+    <div class="small" style="margin-top:6px">Each car keeps its own notes, checklists, shopping list, paint and manuals. Cars live on the server; share one with other accounts under Sharing below.</div>`;
   $$('[data-c]', g).forEach(x => x.onclick = () => switchCar(x.dataset.c));
   $('#g-add', g).onclick = openAddCar;
   $('#g-rm', g).onclick = removeCar;
+  propsSharing(sc);
+  if (!canEdit()) $$('input, select', sc).forEach(x => { if (!x.closest('#share-panel')) x.disabled = true; });
+}
+
+async function propsSharing(sc) {
+  const b = panel(sc, 'sharing', 'Sharing', (car.shares || []).length);
+  b.id = 'share-panel';
+  if (!isOwner()) {
+    b.innerHTML = `<div class="small">${esc(car.owner)} shared this car with you as <b>${car.role === 'view' ? 'view only' : 'can edit'}</b>.${car.role === 'view' ? ' You can look at everything but changes aren\'t saved.' : ' You can edit notes, lists, history and car details; only the owner can share or remove it.'}</div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="sh-leave">Leave this car</button></div>`;
+    $('#sh-leave', b).onclick = removeCar;
+    return;
+  }
+  const users = await api('/api/users').catch(() => []);
+  const draw = () => {
+    const shares = car.shares || [];
+    const others = users.filter(u => u.user !== me.user && !shares.some(s => s.user === u.user));
+    b.innerHTML = `${shares.length ? '' : '<div class="small" style="margin-bottom:6px">Only you can see this car.</div>'}
+      ${shares.map(s => `<div class="prop" data-s="${esc(s.user)}"><label>${esc(s.user)}</label><div class="row" style="flex-wrap:nowrap"><select class="field" style="flex:1"><option value="edit" ${s.role === 'edit' ? 'selected' : ''}>Can edit</option><option value="view" ${s.role === 'view' ? 'selected' : ''}>View only</option></select><button class="hbtn" title="Stop sharing">✕</button></div></div>`).join('')}
+      ${others.length ? `<div class="prop"><label>Share with</label><div class="row" style="flex-wrap:nowrap"><select class="field" id="sh-u" style="flex:1">${others.map(u => `<option value="${esc(u.user)}">${esc(u.user)}</option>`).join('')}</select><select class="field" id="sh-r" style="width:auto"><option value="edit">Can edit</option><option value="view">View only</option></select><button class="btn sm primary" id="sh-add">Share</button></div></div>`
+        : `<div class="small">${users.length > 1 ? 'Shared with everyone who has an account.' : 'No other accounts yet. An admin can add them under your name › Manage accounts.'}</div>`}
+      <div class="small" style="margin-top:6px">People you share with see it in their Garage menu. "Can edit" lets them change notes, lists, history and details; only you can share or remove the car.</div>`;
+    const save = async (shares) => {
+      try { const c = await api(`/api/cars/${car.id}/shares`, { method: 'PUT', body: { shares } }); car.shares = c.shares; draw(); b.closest('details').querySelector('[data-badge]').textContent = car.shares.length; }
+      catch (e) { toast(e.message); }
+    };
+    $$('[data-s]', b).forEach(row => {
+      const u = row.dataset.s;
+      $('select', row).onchange = (e) => save(car.shares.map(s => s.user === u ? { ...s, role: e.target.value } : s));
+      $('button', row).onclick = () => save(car.shares.filter(s => s.user !== u));
+    });
+    const add = $('#sh-add', b);
+    if (add) add.onclick = () => save([...(car.shares || []), { user: $('#sh-u', b).value, role: $('#sh-r', b).value }]);
+  };
+  draw();
 }
 
 // ---------------------------------------------------------------- Paint tab

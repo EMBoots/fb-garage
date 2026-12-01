@@ -1,0 +1,36 @@
+# Garage stack for Portainer (Stacks > Add stack > Web editor: paste this file).
+# Set these under "Environment variables" in Portainer (see docs/HOSTING.md):
+#   TUNNEL_TOKEN        token of your Cloudflare Tunnel (Zero Trust > Networks > Tunnels)
+#   GARAGE_DATA_DIR     NAS folder for accounts, cars and the search index   e.g. /volume1/docker/garage/data
+#   GARAGE_MANUALS_DIR  NAS folder holding the extracted LEMON manuals        e.g. /volume1/docker/garage/manuals
+#   GARAGE_LAN_PORT     optional: port for http://<NAS-IP>:<port> on your home network (default 8765)
+
+services:
+  garage:
+    image: ghcr.io/emboots/fb-garage:latest
+    container_name: garage
+    restart: unless-stopped
+    environment:
+      TZ: America/New_York
+      # Optional: create the admin account on first start instead of using the setup code from the log.
+      # Remove these two lines again after the first start.
+      # GARAGE_ADMIN_USER: frank
+      # GARAGE_ADMIN_PASSWORD: change-this-now
+    volumes:
+      - ${GARAGE_DATA_DIR:-/volume1/docker/garage/data}:/data
+      - ${GARAGE_MANUALS_DIR:-/volume1/docker/garage/manuals}:/manuals:ro
+    ports:
+      - "${GARAGE_LAN_PORT:-8765}:8765"
+    # The app runs as user id 1000 inside the container. If the log says the data folder isn't
+    # writable, either give that folder to uid 1000 or set this to the folder owner's uid:gid:
+    # user: "1026:100"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: garage-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      - garage

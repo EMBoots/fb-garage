@@ -1,14 +1,32 @@
 {
   "v8": {
-    "dir": "manuals/v8/1994 Cadillac Fleetwood V8-5.7L VIN P",
+    "dir": "v8/1994 Cadillac Fleetwood V8-5.7L VIN P",
     "label": "1994 Fleetwood V8-5.7L (LT1)",
     "short": "LT1",
-    "roots": [["2", "Repair and Diagnosis"], ["3", "Parts and Labor"]]
+    "roots": [
+      [
+        "2",
+        "Repair and Diagnosis"
+      ],
+      [
+        "3",
+        "Parts and Labor"
+      ]
+    ]
   },
   "base": {
-    "dir": "manuals/base/1994 Cadillac Fleetwood Base",
+    "dir": "base/1994 Cadillac Fleetwood Base",
     "label": "1994 Fleetwood Base",
     "short": "Base",
-    "roots": [["3", "Repair and Diagnosis"], ["4", "Labor Times"]]
+    "roots": [
+      [
+        "3",
+        "Repair and Diagnosis"
+      ],
+      [
+        "4",
+        "Labor Times"
+      ]
+    ]
   }
 }

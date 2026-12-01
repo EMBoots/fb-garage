@@ -17,16 +17,27 @@ import time
 from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
+DATA = os.path.abspath(os.environ.get("GARAGE_DATA") or os.path.join(ROOT, "data"))
+MANUALS = os.path.abspath(os.environ.get("GARAGE_MANUALS") or os.path.join(ROOT, "manuals"))
 
 REGISTRY = os.path.join(DATA, "manuals.json")
+
+
+def manual_dir(d):
+    """Registry paths are relative to the manuals folder (older entries start with 'manuals/')."""
+    if os.path.isabs(d):
+        return d
+    d = d.replace("\\", "/")
+    if d.startswith("manuals/"):
+        d = d[len("manuals/"):]
+    return os.path.join(MANUALS, d)
 
 
 def load_registry():
     with open(REGISTRY, encoding="utf-8") as f:
         reg = json.load(f)
     for k, v in reg.items():
-        v["dir"] = os.path.join(ROOT, v["dir"]) if not os.path.isabs(v["dir"]) else v["dir"]
+        v["dir"] = manual_dir(v["dir"])
     return reg
 
 

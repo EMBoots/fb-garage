@@ -1,28 +1,64 @@
-// Workspace: one car's notes, checklists and shopping list, saved by the local server under data/users/<user>/cars/<car>/.
+// Workspace: one car's notes, checklists, shopping list and service history, saved by the server
+// (data/cars/<car>/workspace.json). Saves carry the revision they started from; if someone else saved
+// in between, the server merges the two versions and sends the result back.
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history'];
 
 export class Workspace extends EventTarget {
   constructor(car) {
     super();
     this.car = car;
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], deleted: {}, version: 1 };
+    this.rev = 0;
+    this.readOnly = car.role === 'view';
     this.saveTimer = null;
     this.status = 'loading';
+    this.pollTimer = null;
   }
   async load() {
     try {
       const r = await fetch(this.base + '/workspace');
-      this.data = await r.json();
-      ['notes', 'checklists', 'shopping'].forEach(k => (this.data[k] ||= []));
-      if (!this.data.notes.length && !this.data.checklists.length && !this.data.shopping.length && !this.data.seeded) this._seed();
-      this._setStatus('saved');
+      if (!r.ok) throw new Error((await r.json()).error);
+      const d = await r.json();
+      this.readOnly = d.role === 'view';
+      delete d.role;
+      this._adopt(d);
+      if (!this.readOnly && !this.data.notes.length && !this.data.checklists.length && !this.data.shopping.length && !this.data.history.length && !this.data.seeded) this._seed();
+      this._setStatus(this.readOnly ? 'readonly' : 'saved');
     } catch (e) {
       this._setStatus('offline');
     }
     return this;
   }
+  _adopt(d) {
+    this.rev = d.rev || 0;
+    delete d.rev;
+    COLLECTIONS.forEach(k => (d[k] ||= []));
+    d.deleted ||= {};
+    this.data = d;
+  }
+  /** check every few seconds whether someone else saved this car; reload if so */
+  startSync(ms = 8000) {
+    clearInterval(this.pollTimer);
+    this.pollTimer = setInterval(async () => {
+      if (document.hidden || ['unsaved', 'saving'].includes(this.status)) return;
+      try {
+        const { rev } = await fetch(this.base + '/rev').then(r => r.json());
+        if (rev > this.rev) {
+          const d = await fetch(this.base + '/workspace').then(r => r.json());
+          if (['unsaved', 'saving'].includes(this.status)) return;
+          this.readOnly = d.role === 'view';
+          delete d.role;
+          this._adopt(d);
+          this.dispatchEvent(new CustomEvent('remote'));
+        }
+      } catch { /* offline for a moment */ }
+    }, ms);
+  }
+  stopSync() { clearInterval(this.pollTimer); clearTimeout(this.saveTimer); }
+  _tomb(id) { this.data.deleted ||= {}; this.data.deleted[id] = now(); }
   _seed() {
     const c = this.car;
     this.data.seeded = true;
@@ -58,19 +94,32 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.dispatchEvent(new CustomEvent('status', { detail: s }));
   }
   changed(kind) {
+    if (this.readOnly) {
+      this.dispatchEvent(new CustomEvent('readonly', { detail: kind }));
+      return;
+    }
     this.dispatchEvent(new CustomEvent('change', { detail: kind }));
     this._setStatus('unsaved');
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 600);
   }
   async save() {
+    if (this.readOnly) return;
     try {
       this._setStatus('saving');
-      const r = await fetch(this.base + '/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.data) });
-      if (!r.ok) throw new Error();
-      this._setStatus('saved');
-    } catch {
+      const r = await fetch(this.base + '/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: this.rev, doc: this.data }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      if (j.merged) {
+        // someone else saved in between: take the merged version (it includes our edits)
+        this._adopt(j.merged);
+        this.dispatchEvent(new CustomEvent('remote'));
+      } else this.rev = j.rev;
+      this._setStatus(this.status === 'saving' ? 'saved' : this.status);
+      if (this.status === 'unsaved') { clearTimeout(this.saveTimer); this.saveTimer = setTimeout(() => this.save(), 600); }
+    } catch (e) {
       this._setStatus('error');
+      this.lastError = e.message;
     }
   }
 
@@ -90,6 +139,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.changed('notes');
   }
   deleteNote(id) {
+    this._tomb(id);
     this.data.notes = this.data.notes.filter(n => n.id !== id);
     this.changed('notes');
   }
@@ -119,6 +169,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateChecklist(cid, {});
   }
   deleteChecklist(id) {
+    this._tomb(id);
     this.data.checklists = this.data.checklists.filter(c => c.id !== id);
     this.changed('checklists');
   }
@@ -148,6 +199,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateHistory(id, {});
   }
   deleteHistory(id) {
+    this._tomb(id);
     this.data.history = this.history.filter(x => x.id !== id);
     this.changed('history');
   }
@@ -160,7 +212,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   // ---- shopping
   get shopping() { return this.data.shopping; }
   addShop(fields = {}) {
-    const s = { id: uid(), name: '', kind: 'part', part: null, url: '', price: '', qty: 1, status: 'need', source: '', pn: '', notes: '', img: '', created: now(), ...fields };
+    const s = { id: uid(), name: '', kind: 'part', part: null, url: '', price: '', qty: 1, status: 'need', source: '', pn: '', notes: '', img: '', created: now(), updated: now(), ...fields };
     if (s.url) s.url = cleanUrl(s.url);
     if (!s.source && s.url) s.source = sourceOf(s.url);
     if (!s.pn && s.source === 'Amazon') s.pn = asin(s.url);
@@ -171,11 +223,12 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   updateShop(id, fields) {
     const s = this.data.shopping.find(x => x.id === id);
     if (!s) return;
-    Object.assign(s, fields);
+    Object.assign(s, fields, { updated: now() });
     if ('url' in fields && fields.url) { s.url = cleanUrl(fields.url); if (!fields.source) s.source = sourceOf(s.url); }
     this.changed('shopping');
   }
   deleteShop(id) {
+    this._tomb(id);
     this.data.shopping = this.data.shopping.filter(s => s.id !== id);
     this.changed('shopping');
   }
