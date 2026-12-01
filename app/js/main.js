@@ -745,8 +745,21 @@ function renderStickies() {
     el.onclick = () => openShopping();
     return el;
   });
-  const max = 4;
-  cards.slice(0, max).forEach((mk, i) => { const el = mk(); el.style.setProperty('--rot', ['-1.6deg', '1.2deg', '-0.6deg', '1.8deg'][i % 4]); box.append(el); });
+  // service history for this part: jobs done (by me, shops, previous owners) and projects in progress
+  const hist = ws.historySorted().filter(e => e.parts?.includes(pid));
+  const histCard = hist.length ? () => {
+    const last = hist.find(e => e.status === 'done');
+    const el = h(`<div class="sticky hist"><span class="pin"></span><span class="kind">service history</span><h4>Work done</h4>
+      <ul>${hist.slice(0, 5).map(e => `<li><span><b>${esc(e.date ? fmtDate(e.date) : 'undated')}</b> ${esc(e.title.slice(0, 48))}${e.status !== 'done' ? ` <i>(${esc(STATUS[e.status].toLowerCase())})</i>` : ''}<br><small>${e.mileage ? esc(fmtMiles(e.mileage)) + ' · ' : ''}${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who.slice(0, 30)) : ''}</small></span></li>`).join('')}</ul>
+      <div class="foot"><span>${hist.length} job${hist.length > 1 ? 's' : ''}${last ? ' · last ' + esc(fmtDate(last.date)) : ''}</span><span>history ›</span></div></div>`);
+    el.onclick = () => openHistory({ focus: hist[0].id });
+    return el;
+  } : null;
+  // shopping + history always show; notes / checklists fill the remaining slots
+  const fixed = [cards.length && shop.length ? cards.pop() : null, histCard].filter(Boolean);
+  const max = Math.max(1, 5 - fixed.length);
+  const shown = [...cards.slice(0, max), ...fixed];
+  shown.forEach((mk, i) => { const el = mk(); el.style.setProperty('--rot', ['-1.6deg', '1.2deg', '-0.6deg', '1.8deg', '-1deg'][i % 5]); box.append(el); });
   if (cards.length > max) { const m = h(`<div class="sticky more">+ ${cards.length - max} more in Properties › Notes & lists</div>`); m.onclick = () => setProp('part', true); box.append(m); }
   const add = h(`<div class="sticky add">+ note for ${esc(pname(pid))}</div>`);
   add.onclick = () => openNote(ws.addNote({ title: pname(pid) + ' – notes', parts: [pid], tags: [PART_BY_ID[pid].layer] }).id, true);
@@ -761,11 +774,11 @@ function drawLeaders() {
   const host = $('#view-garage').getBoundingClientRect();
   const px = p[0], py = p[1] + 28;
   let s = '';
-  for (const st of stickies.slice(0, 4)) {
+  for (const st of stickies.slice(0, 6)) {
     const r = st.getBoundingClientRect();
     const sx = r.left - host.left, sy = r.top - host.top + 18;
     const mx = (sx + px) / 2;
-    s += `<path class="${st.classList.contains('shop') ? 's' : ''}" d="M${sx.toFixed(0)},${sy.toFixed(0)} C${mx.toFixed(0)},${sy.toFixed(0)} ${mx.toFixed(0)},${py.toFixed(0)} ${px.toFixed(0)},${py.toFixed(0)}"/>`;
+    s += `<path class="${st.classList.contains('shop') ? 's' : st.classList.contains('hist') ? 'h' : ''}" d="M${sx.toFixed(0)},${sy.toFixed(0)} C${mx.toFixed(0)},${sy.toFixed(0)} ${mx.toFixed(0)},${py.toFixed(0)} ${px.toFixed(0)},${py.toFixed(0)}"/>`;
   }
   s += `<circle cx="${px.toFixed(0)}" cy="${py.toFixed(0)}" r="4"/>`;
   svg.innerHTML = s;

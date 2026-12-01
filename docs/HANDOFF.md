@@ -248,7 +248,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 - Viewport UI: `bindViewportUI`, `toggleX/E/I`, `setOverlay(k,on)`, `goView(v)`, `onViewportHover`, `updateStatus`, `updateVpInfo`.
 - Gizmo: `buildGizmo`, `drawGizmo` (Blender convention: **X = car forward (our +x), Y = driver side (our −z), Z = up (our +y)**; click axis → view).
 - Per-frame: `onFrame()` → gizmo (every 2nd frame), `drawLeaders()`, `movePins()`.
-- Post-its: `renderStickies()` (max 4 + "+N more" + "+ note" card), `drawLeaders()` (SVG cubic curves from each sticky to the part's
+- Post-its: `renderStickies()` (notes + checklists fill up to 5 slots; the shopping card (green) and the service-history card (pale blue, "Work done": last 5 jobs on the part) always show, in that order; then "+N more" and "+ note"), `drawLeaders()` (SVG cubic curves from each sticky to the part's
   near-side screen position), `renderPins()`/`movePins()`.
 - Tabs (document tabs over the center area): `openTab`, `closeTab`, `showTab`, `renderTabs`, `renderDoc`; types `garage | page | section | note | checklist | shopping`.
   Open tabs persist per car in localStorage `garage:tabs:<carId>`.
@@ -343,7 +343,9 @@ Store probe results (plain server request with a browser User-Agent, Dec 2026):
 
 Never bypass these protections (no headless browsers, captcha solvers or scraping proxies).
 Legit future options: Amazon Product Advertising API (needs Amazon Associates keys), eBay Browse API (free developer key),
-store affiliate product feeds.
+store affiliate product feeds. Checked Dec 2026: **neither Harbor Freight nor Summit Racing has a public developer API.** Both run affiliate
+programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that may include product feeds after approval. Third-party
+"Summit/HF scraper APIs" (Bright Data, Apify, parse.bot) exist but scrape the sites; don't use them.
 
 - **PartsGeek**: vehicle page `https://www.partsgeek.com/ymm/<year>/<make>/<model>.html` (slugs: lowercase, non-alphanumerics → `_`, e.g. `town_car`)
   links ~950–1200 part types `…/catalog/<year>/<make>/<model>/<category>/<type>.html[?rp=<subtype>]`. Listing pages have ~50 products,
@@ -372,7 +374,7 @@ store affiliate product feeds.
 ## 10. Owner's look & feel decisions
 - Blender/CAD styling (see §7). Dense 12px UI, grey neutrals, blue active state, orange selection, outliner + properties editor,
   viewport header, navigation gizmo, status bar with mouse hints and hit coordinates in inches.
-- Post-its are intentionally skeuomorphic (owner's mockup): yellow paper + red push-pin for notes/checklists, **green paper + blue pin for shopping**.
+- Post-its are intentionally skeuomorphic (owner's mockup): yellow paper + red push-pin for notes/checklists, **green paper + blue pin for shopping**, **pale-blue index card + silver pin for service history** (below shopping).
 - 3D model: low-poly, flat-shaded, CAD-style edge lines, deep cabernet paint by default, chrome bumpers/grille, whitewalls, wire-style wheel covers, rear skirts.
 
 ---
