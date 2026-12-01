@@ -26,18 +26,6 @@
    "created": "2026-12-01T18:48:55.665Z",
    "updated": "2026-12-01T18:49:11.827Z",
    "pinned": false
-  },
-  {
-   "id": "g7qnx9ei8jq0",
-   "title": "Welcome to the garage",
-   "tags": [
-    "start"
-   ],
-   "parts": [],
-   "created": "2026-12-01T18:30:36.504Z",
-   "updated": "2026-12-01T18:30:36.504Z",
-   "pinned": true,
-   "body": "# 1994 Fleetwood \u2013 working notes\n\nThis is your notebook. It saves to `data/workspace.json` automatically.\n\n- Click any part on the 3D car to pull up its **manual pages, OEM part numbers, labor times** and parts.\n- Link a part in a note with `[[` (e.g. [[part:front-calipers|Front calipers & pads]]); the part then shows this note in its *Linked notes*.\n- Use **#tags** in the tags box to organize.\n- Manual pages can be dropped in as links, e.g. [[page:v8:9341|Brake pad service & repair]].\n\n## Car info\n- VIN:\n- Mileage:\n- Engine: 5.7L LT1 V8 (VIN P), 4L60-E automatic\n"
   }
  ],
  "checklists": [],
@@ -104,5 +92,27 @@
   }
  ],
  "version": 1,
- "history": []
+ "history": [
+  {
+   "id": "967h2t91yfxj",
+   "date": "2007-08-14",
+   "time": "",
+   "end": "",
+   "mileage": "51000",
+   "title": "LeBron James Replaced",
+   "by": "me",
+   "who": "",
+   "status": "done",
+   "kind": "repair",
+   "cost": "$40",
+   "parts": [
+    "hood"
+   ],
+   "notes": "Torqued to 5ft/lb\nUsed 3/8 flat washer",
+   "log": [],
+   "refs": {},
+   "created": "2026-12-01T20:14:43.495Z",
+   "updated": "2026-12-01T20:15:26.314Z"
+  }
+ ]
 }
