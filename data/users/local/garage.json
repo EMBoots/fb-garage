@@ -1,0 +1,32 @@
+{
+ "cars": [
+  {
+   "id": "fleetwood94",
+   "name": "1994 Cadillac Fleetwood",
+   "nickname": "",
+   "year": 1994,
+   "make": "Cadillac",
+   "model": "Fleetwood",
+   "trim": "Base",
+   "engine": "5.7L LT1",
+   "trans": "4L60-E",
+   "vin": "",
+   "mileage": "",
+   "manuals": [
+    "v8",
+    "base"
+   ],
+   "rockauto": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381",
+   "template": "fleetwood94",
+   "paint": {
+    "body": "#121315",
+    "roof": "#2b1418",
+    "interior": "#8a6e57",
+    "finish": "metallic",
+    "overrides": {},
+    "overrideFinish": {}
+   }
+  }
+ ],
+ "active": "fleetwood94"
+}

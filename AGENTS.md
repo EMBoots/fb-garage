@@ -1,0 +1,25 @@
+# Agent guide – Garage
+
+**Read `docs/HANDOFF.md` first.** It has the owner's requests, architecture, data model, API, decisions and roadmap.
+
+## What it is
+A local car-repair workspace. You click parts on a low-poly 3D car and get service-manual sections (LEMON manuals), labor times, OEM part numbers, RockAuto parts, notes, checklists and a shopping list. It supports multiple cars, with data stored per user. It was built around a 1994 Cadillac Fleetwood (5.7L LT1).
+
+## Run
+```powershell
+python server.py                      # http://localhost:8765 (owner's normal instance, via start_test.bat)
+$env:GARAGE_PORT=8766; python server.py   # use another port for your own testing so you don't clash with the owner
+```
+After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips with `tools/add_manual.py` (HANDOFF §3).
+
+## Ground rules
+- **Stack:** Python stdlib only on the server. Vanilla ES modules + Three.js 0.160 from CDN in the browser. No build step, and Node isn't installed. Keep it that way unless the owner asks.
+- **Platform:** Windows 11, PowerShell + Git Bash, Python 3.13 (`python`). `gh` CLI isn't installed; git uses Git Credential Manager.
+- **Owner's data:** don't touch the real data in `data/users/local/` except through the app. Clean up test cars and test items you create.
+- **Shopping sites:** Amazon and Harbor Freight block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto is fine to fetch politely: keep the 0.6 s delay and the caching.
+- **Manuals:** don't automate bulk downloads from the LEMON manual site. The owner provides the zips.
+- **Design:** Blender/CAD look (tokens in `app/css/style.css` `:root`). Post-its stay yellow for notes/checklists and green for shopping.
+- **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.
+- **Login:** every user-data path goes through `current_user()` in `server.py`. That's the hook for adding logins.
+- **Testing:** there are no automated tests. Verify in a browser (HANDOFF §13). After JS changes, hard-reload (Ctrl+F5).
+- **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

@@ -1,0 +1,56 @@
+# Garage
+
+A local repair workspace for your cars. Each car keeps its own manuals, 3D model, paint, notes, checklists and shopping list.
+
+Picking this up in a new Claude / Codex session or on another machine? Read **[docs/HANDOFF.md](docs/HANDOFF.md)** for the full picture, and **[AGENTS.md](AGENTS.md)** for the working rules. After cloning, the manuals have to be rebuilt from the LEMON zips (HANDOFF §3).
+
+## Start it
+Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Only one copy can run at a time. If a second copy finds the port taken, it says so and exits.
+
+## Layout (Blender-style)
+- **Top bar**:
+  - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car.
+  - **View** menu: panels, X-ray, explode, overlays and camera views.
+  - Search (`Ctrl+K`).
+- **Left panel** (hide with `T`), with tabs for:
+  - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.
+  - **Manual browser**, **Search**, **Notes**, **Checklists**, **Shopping**.
+- **Viewport**:
+  - Presets, X-ray, Explode and Isolate buttons.
+  - Overlays: **Post-its**, **Pins**, **Grid**.
+  - Navigation gizmo: click an axis to look down it.
+  - Hit coordinates show in the status bar.
+- **Post-its**: when you select a part, its notes (yellow), checklists (yellow, tickable) and shopping items (green) appear as pinned post-its next to the car, with leader lines to the part.
+- **Properties** (hide with `N`):
+  - **Part**: manual sections, labor times, OEM numbers, parts and tools, linked notes, and that panel's own color.
+  - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
+  - **Paint**: body color and finish, vinyl top, interior, and per-panel overrides (e.g. a primered fender).
+- Drag the thin bars between panels to resize them.
+
+## Adding a car
+In the **Garage** menu, choose **Add car…**:
+1. Fill in year, make and model.
+2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
+3. Tick the manuals the car uses.
+
+A new manual comes from a LEMON zip:
+```
+python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
+```
+Only the Fleetwood body exists as a 3D model so far. Other cars use it as a stand-in until they get their own template (`app/js/car.js`, `TEMPLATES`).
+
+## Shopping
+- **RockAuto** results load inside the app for the selected car.
+- **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
+  - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
+  - Use the **＋ Send to Garage** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
+
+## Data
+```
+data/manuals.json                       installed manuals
+data/manual.db, data/tree.json          search index (python tools/build_index.py [key])
+data/rockauto/<carcode>.json            cached RockAuto part types per vehicle
+data/users/<user>/garage.json           a user's cars
+data/users/<user>/cars/<car>/workspace.json   notes, checklists, shopping list
+```
+Everything is stored per user. For now there is one user, `local`. A login only has to set the user in `current_user()` in `server.py`.

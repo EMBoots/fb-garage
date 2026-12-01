@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send to Garage</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { display: block; overflow: auto; background: var(--area); padding: 0; }
+    .wrap { padding: 12px 14px 18px; }
+    .hdr { height: 28px; background: var(--hdr); display: flex; align-items: center; padding: 0 10px; font-weight: 500; gap: 8px; }
+    .hdr svg { color: var(--orange); width: 16px; height: 16px; }
+    .pic { width: 100%; height: 150px; object-fit: contain; background: #fff; border-radius: 4px; margin-bottom: 10px; }
+    .prop { grid-template-columns: 70px 1fr; }
+    .prop > .src { justify-self: start; }
+    textarea.field { height: 46px; padding: 4px 6px; resize: vertical; }
+    .done { text-align: center; padding: 40px 10px; font-size: 14px; }
+    .done b { color: var(--green); font-size: 18px; display: block; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="hdr"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg>Send to Garage</div>
+  <div class="wrap" id="app"><span class="spinner"></span></div>
+  <script type="module">
+    import { PARTS, LAYERS, partName } from '/js/parts.js';
+    import { sourceOf, cleanUrl, asin } from '/js/workspace.js';
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let d = {};
+    try { d = JSON.parse(decodeURIComponent(location.hash.slice(1) || '{}')); } catch { /* opened directly */ }
+    const app = document.getElementById('app');
+    const garage = await fetch('/api/garage').then(r => r.json());
+    const src = d.url ? sourceOf(d.url) : '';
+    const isTool = /harbor freight/i.test(src);
+    const partOptions = (car) => `<option value="">— any part —</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(partName(p, car))}</option>`).join('')}</optgroup>`).join('')}`;
+    app.innerHTML = `
+      ${d.img ? `<img class="pic" src="${esc(d.img)}" referrerpolicy="no-referrer" alt="">` : ''}
+      <div class="prop"><label>Item</label><textarea class="field" id="name">${esc((d.name || '').slice(0, 300))}</textarea></div>
+      <div class="prop"><label>Price</label><input class="field" id="price" value="${esc(d.price || '')}"></div>
+      <div class="prop"><label>From</label><span class="src ${esc(src.split(' ')[0])}">${esc(src || 'unknown site')}</span></div>
+      <div class="prop"><label>Car</label><select class="field" id="car">${garage.cars.map(c => `<option value="${c.id}" ${c.id === garage.active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="prop"><label>For part</label><select class="field" id="part"></select></div>
+      <div class="prop"><label>Type</label><select class="field" id="kind"><option value="part">Part</option><option value="tool" ${isTool ? 'selected' : ''}>Tool</option><option value="supply">Supply / fluid</option></select></div>
+      <div class="row" style="margin:12px 0 0 76px"><button class="btn primary" id="go">Add to shopping list</button><button class="btn" onclick="window.close()">Cancel</button></div>
+      <div class="small" style="margin:10px 0 0 76px">It shows up in the Garage within a few seconds.</div>`;
+    const carSel = document.getElementById('car');
+    const fillParts = () => { document.getElementById('part').innerHTML = partOptions(garage.cars.find(c => c.id === carSel.value)); };
+    carSel.onchange = fillParts;
+    fillParts();
+    document.getElementById('go').onclick = async () => {
+      const url = d.url ? cleanUrl(d.url) : '';
+      const body = {
+        name: document.getElementById('name').value.trim(), price: document.getElementById('price').value.trim(),
+        url, img: d.img || '', source: src, kind: document.getElementById('kind').value,
+        part: document.getElementById('part').value, pn: (src === 'Amazon' ? asin(url) : '') || d.pn || '',
+      };
+      const r = await fetch(`/api/cars/${carSel.value}/inbox`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!r.ok) { alert('Could not add: ' + (await r.text())); return; }
+      app.innerHTML = `<div class="done"><b>✓ Added</b>${esc(garage.cars.find(c => c.id === carSel.value).name)} · shopping list</div>`;
+      setTimeout(() => window.close(), 1200);
+    };
+  </script>
+</body>
+</html>

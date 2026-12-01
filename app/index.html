@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Garage</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23303030'/><path d='M5 20h22l-2-5-5-1-3-4h-7l-3 4-2 1z' fill='%23ffa033'/><circle cx='10' cy='21' r='3' fill='%23111'/><circle cx='22' cy='21' r='3' fill='%23111'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+</head>
+<body>
+  <header id="topbar">
+    <div class="tb-logo" title="Garage"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg></div>
+    <nav class="menus">
+      <button class="menu" data-menu="garage">Garage</button>
+      <button class="menu" data-menu="view">View</button>
+      <button class="menu" data-menu="help">Help</button>
+    </nav>
+    <div class="tb-sep"></div>
+    <button id="carbtn" class="carbtn" title="Switch car"><span class="swatch" id="carswatch"></span><span id="carname">…</span><span class="caret">▾</span></button>
+    <div class="tb-search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="gsearch" placeholder="Search parts, manual, notes   Ctrl+K" autocomplete="off" spellcheck="false">
+      <div id="gresults" class="dropdown hidden"></div>
+    </div>
+    <div class="tb-right">
+      <span id="savestate" class="savestate">…</span>
+      <span class="userchip" id="userchip" title="Signed-in user (local only for now)"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span id="username">local</span></span>
+    </div>
+  </header>
+
+  <div id="workspace">
+    <section class="area" id="left">
+      <div class="area-h">
+        <span class="area-icon" id="left-icon"></span><span class="area-title" id="left-title">Outliner</span>
+        <span class="spacer"></span>
+        <button class="hbtn" data-collapse="left" title="Hide panel (T)">«</button>
+      </div>
+      <div class="area-b">
+        <nav class="vtabs" id="lefttabs"></nav>
+        <div id="leftpanel" class="panelcol"></div>
+      </div>
+    </section>
+    <div class="split" data-split="left"></div>
+
+    <section class="area" id="center">
+      <div class="area-h doc-tabs" id="tabs"></div>
+      <div id="views">
+        <section id="view-garage" class="view active">
+          <div class="vp-header">
+            <div class="grp" id="presets">
+              <button data-preset="all" class="on">Full car</button><button data-preset="no-body">Body off</button><button data-preset="engine">Engine bay</button><button data-preset="chassis">Chassis</button><button data-preset="interior">Interior</button>
+            </div>
+            <div class="grp">
+              <button id="btn-xray" title="See through body panels (X)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="11" height="11" rx="1"/><rect x="9" y="9" width="11" height="11" rx="1" stroke-dasharray="2 2"/></svg>X-ray</button>
+              <button id="btn-explode" title="Pull panels apart (E)"><svg viewBox="0 0 24 24"><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/><rect x="9" y="9" width="6" height="6"/></svg>Explode</button>
+              <button id="btn-isolate" title="Show only the selected part (I)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/></svg>Isolate</button>
+            </div>
+            <span class="spacer"></span>
+            <div class="grp" title="Viewport overlays">
+              <button id="ov-stickies" class="on" title="Post-it notes for the selected part">Post-its</button>
+              <button id="ov-pins" title="Show which parts have notes or lists">Pins</button>
+              <button id="ov-grid" class="on" title="Floor grid">Grid</button>
+            </div>
+          </div>
+          <div id="viewport"></div>
+          <div id="vp-info" class="vp-info"></div>
+          <div class="gizmo-wrap">
+            <svg id="gizmo" viewBox="-50 -50 100 100" width="92" height="92"></svg>
+            <div class="navbtns">
+              <button id="nav-home" title="Frame whole car (Home)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+              <button id="nav-sel" title="Frame selected part (F / numpad .)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+              <button id="nav-engine" title="Engine bay view"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="12" height="9" rx="1"/><path d="M8 8V5h6v3M17 11h3v4h-3M5 12H3"/></svg></button>
+            </div>
+          </div>
+          <svg id="leaders" class="leaders"></svg>
+          <div id="stickies" class="stickies"></div>
+          <div id="pins" class="pins"></div>
+          <div id="hovertip" class="hovertip hidden"></div>
+        </section>
+        <section id="view-doc" class="view"></section>
+      </div>
+    </section>
+
+    <div class="split" data-split="right"></div>
+    <section class="area" id="right">
+      <div class="area-h">
+        <button class="hbtn" data-collapse="right" title="Hide panel (N)">»</button>
+        <span class="area-icon"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="area-title">Properties</span>
+      </div>
+      <div class="area-b">
+        <div id="props" class="panelcol"></div>
+        <nav class="vtabs right" id="proptabs"></nav>
+      </div>
+    </section>
+    <button class="reopen left hidden" data-reopen="left" title="Show panel (T)">›</button>
+    <button class="reopen right hidden" data-reopen="right" title="Show panel (N)">‹</button>
+  </div>
+
+  <footer id="statusbar">
+    <span id="sb-hint" class="sb-hint"></span>
+    <span id="sb-mid" class="sb-mid"></span>
+    <span id="sb-right" class="sb-right"></span>
+  </footer>
+
+  <div id="menupop" class="menupop hidden"></div>
+  <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-h"><b id="modal-title"></b><button class="hbtn" id="modal-close">✕</button></div><div id="modal-body"></div></div></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

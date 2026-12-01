@@ -1,0 +1,380 @@
+# Garage – full handoff
+
+This file is meant to let a new Claude / Codex / human session pick the project up cold.
+It covers what the owner asked for, what exists, how every piece works, the decisions made (and why),
+known gotchas, and what's next. Keep it updated when you change something important.
+
+---
+
+## 1. What this is
+
+A **local web app ("Garage") for organizing car repair information**, built for the owner's
+**1994 Cadillac Fleetwood (5.7L LT1 V8, VIN code P, 4L60-E auto)**, designed to grow to
+**multiple cars (owner has 3)** and eventually **a few friends with their own garages (local logins)**.
+
+Core idea: a stylized **low-poly 3D model of the car** where you click a part (or peel away layers like
+body panels) and get everything about that part: service-manual sections, labor times, OEM part numbers,
+parts lookups, and your own notes / checklists / shopping items.
+
+Runs entirely on the owner's Windows PC: `python server.py` → http://localhost:8765.
+Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the browser. No build step, no Node.
+
+### Owner's requests so far (chronological)
+1. Turn two LEMON manual zips into an Obsidian-like app; 3D low-poly Fleetwood with clickable parts and
+   selectable layers (remove body panels to reach hidden parts); notes section, checklists, shopping list
+   with links, and pull tools/parts from **Harbor Freight** or **RockAuto**.
+2. Make the design less "vibe-coded": **Blender / AutoCAD style UI**.
+   - **Multiple cars** in a garage; later **local login** so buddies can store their own garages.
+   - **Body panel color changes** to match real cars.
+   - **Amazon support** on the shopping page.
+   - Asked whether a **Harbor Freight catalog view like RockAuto** is possible (answer: no, see §9).
+   - **Collapsible side panels.**
+   - **Post-it notes next to the 3D view** when a clicked part has notes/lists (owner supplied a mockup:
+     a yellow sticky with a red push-pin reading "Fix brake lines" in the viewport's top-right);
+     **shopping list post-it in a different color**.
+   - Hypothetical (no change requested): could a prompt like "make a page for a 2006 Honda Civic" build the
+     model, pull manuals from lemon-manuals.la and match RockAuto? (answer in §12).
+3. Restart the server for them. (Done.)
+4. Put it on GitHub (`EMBoots/fb-garage`, private) and write this handoff.
+
+### Owner preferences observed
+- Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
+- Practical, hands-on: notes like "Tires after brake lines", checklists for jobs.
+- Windows 11 work laptop, PowerShell + Git Bash, Python 3.13 (`python`), **no Node/npm**, no `gh` CLI.
+  Git Credential Manager is set up for github.com.
+- Starts the app with **`start_test.bat`** (their renamed copy of the original launcher).
+
+---
+
+## 2. Current status (all verified in a browser at the end of the last session)
+
+| Feature | State |
+|---|---|
+| Manual indexing (both LEMON manuals, ~21.6k pages, FTS5 search) | done |
+| 3D low-poly Fleetwood, ~90 clickable parts in 14 layers | done |
+| Layers: outliner eye toggles, presets (Full / Body off / Engine bay / Chassis / Interior), X-ray, Explode, Isolate | done |
+| Part → manual sections matching, labor times (both table formats), OEM GM part numbers | done |
+| Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
+| Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
+| Checklists (per part, progress, reorder, paste many lines) | done |
+| Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
+| RockAuto live lookup per car (part types → listings with price/brand/image; part-number search) | done |
+| Amazon: search links, pasted-link cleanup (→ `/dp/ASIN`), clipper | done |
+| Harbor Freight: search links, clipper | done |
+| Browser clipper bookmarklet → `clip.html` → per-car inbox → merged into shopping list | done |
+| Multi-car garage (add/switch/remove), per-car manuals/RockAuto/template/paint/workspace | done |
+| Paint: body color+finish, vinyl top, interior, per-panel overrides (incl. primer finish) | done |
+| Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
+| Collapsible (T / N) + resizable side panels | done |
+| Post-its in viewport with leader lines (notes & checklists yellow, shopping green) + Pins overlay | done |
+| Per-user data layout (`data/users/<user>/…`); only user `local` for now | done (login not built) |
+| `tools/add_manual.py` to add any LEMON zip | done (tested on detection; full run not needed yet) |
+| RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
+| Dedicated 3D models for other cars | **not done** – other cars use the Fleetwood body as a stand-in |
+| Local login for friends | **not done** (structure ready) |
+| Automated tests | none (manual browser testing only) |
+
+---
+
+## 3. Setup on a new machine / after cloning
+
+The repo deliberately does **not** contain the extracted manuals (≈260 MB, ~26k files) or the generated
+index (61 MB). Rebuild them from the two LEMON zips (the owner had them in `Downloads`):
+
+- `LEMON 1994 Cadillac Fleetwood V8-5.7L VIN P.zip` (≈56 MB) → manual key **`v8`**
+- `LEMON 1994 Cadillac Fleetwood Base.zip` (≈81 MB) → manual key **`base`**
+
+```powershell
+cd <repo>
+python tools/add_manual.py "$HOME\Downloads\LEMON 1994 Cadillac Fleetwood V8-5.7L VIN P.zip" --key v8 --label "1994 Fleetwood V8-5.7L (LT1)" --short LT1
+python tools/add_manual.py "$HOME\Downloads\LEMON 1994 Cadillac Fleetwood Base.zip" --key base --label "1994 Fleetwood Base" --short Base
+python server.py      # or start_test.bat
+```
+`add_manual.py` extracts to `manuals/<key>/`, detects the manual's sections from its `index.html`,
+writes the entry into `data/manuals.json` (already committed with the same keys/paths, so it just
+re-confirms them) and indexes that manual into `data/manual.db` + `data/tree.json`.
+If the extracted folders already exist, just run `python tools/build_index.py` (≈30 s for both).
+`server.py` also auto-runs the indexer on start if `data/manual.db` is missing (needs `manuals/` present).
+
+Without manuals the app still runs: the 3D model, notes, lists, paint and RockAuto all work; manual panels say
+"No manuals linked".
+
+Internet is needed in the browser for CDN libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6 via
+jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
+
+Port: 8765 by default; override with env `GARAGE_PORT` (or `PORT`). The server refuses to start if the port is
+taken (prints a message) – this is intentional, see §11.
+
+---
+
+## 4. Repository layout
+
+```
+server.py                 HTTP server + all API endpoints (stdlib only)
+start_test.bat            owner's launcher: opens browser, runs server.py, pauses
+tools/build_index.py      indexes registered manuals -> data/manual.db (FTS5) + data/tree.json
+tools/add_manual.py       extract + register + index a LEMON zip
+app/index.html            app shell (top bar, 3 areas, viewport overlays, status bar)
+app/clip.html             landing page for the "Send to Garage" bookmarklet
+app/css/style.css         Blender-like theme (all styling)
+app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, shopping, finder, post-its, gizmo
+app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
+app/js/car.js             procedural low-poly model ("fleetwood94" template) + shared edge materials + TEMPLATES
+app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
+app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
+app/js/workspace.js       per-car notes/checklists/shopping store, autosave, clipper inbox, URL helpers
+data/manuals.json         registry of installed manuals (committed)
+data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for the Fleetwood: 1027381)
+data/users/local/garage.json                    the cars (committed)
+data/users/local/cars/fleetwood94/workspace.json the owner's notes etc. (committed; private repo)
+data/manual.db, data/tree.json                  generated, git-ignored
+manuals/                                        extracted LEMON sites, git-ignored
+.claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
+```
+
+---
+
+## 5. Data model
+
+### `data/manuals.json` (registry)
+```json
+{ "v8": { "dir": "manuals/v8/1994 Cadillac Fleetwood V8-5.7L VIN P", "label": "1994 Fleetwood V8-5.7L (LT1)",
+          "short": "LT1", "roots": [["2", "Repair and Diagnosis"], ["3", "Parts and Labor"]] },
+  "base": { "dir": "manuals/base/1994 Cadillac Fleetwood Base", "label": "1994 Fleetwood Base",
+            "short": "Base", "roots": [["3", "Repair and Diagnosis"], ["4", "Labor Times"]] } }
+```
+`roots` = `[page number, label]` of the top-level tree pages. Server reloads this file when its mtime changes.
+
+### `data/tree.json` (generated)
+`{ "manuals": { key: { label, short, roots: [Node] } }, "sub": { key: { "<page>": [Node] } } }`
+Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` may still be a folder: if
+`sub[key][p]` exists, that page is itself a tree page ("split tree") and those are its children.
+`Manual.children(m, node)` handles both.
+
+### `data/manual.db` (generated, SQLite)
+- `pages` – FTS5 virtual table `(m UNINDEXED, p UNINDEXED, title, crumbs, body)`, porter tokenizer. Content pages only.
+- `meta` – `(m, p, title, crumbs, kind)`; kind = `doc` | `img` | `tree`.
+`crumbs` = breadcrumb path without the first 4 crumbs (Home › Make › Year › Model), joined by " > ".
+
+### `data/users/<user>/garage.json`
+```json
+{ "active": "fleetwood94",
+  "cars": [{
+    "id": "fleetwood94", "name": "1994 Cadillac Fleetwood", "nickname": "",
+    "year": 1994, "make": "Cadillac", "model": "Fleetwood", "trim": "Base",
+    "engine": "5.7L LT1", "trans": "4L60-E", "vin": "", "mileage": "",
+    "manuals": ["v8", "base"],
+    "rockauto": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381",
+    "template": "fleetwood94",
+    "paint": { "body": "#6d1a2a", "roof": "#2b1418", "interior": "#8a6e57", "finish": "metallic",
+               "overrides": { "<partId>": "#hex" }, "overrideFinish": { "<partId>": "paint|primer" } }
+  }] }
+```
+Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g. `hondacivic06`).
+Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timestamp>` (not deleted).
+
+### `data/users/<user>/cars/<carId>/workspace.json`
+```json
+{ "version": 1, "seeded": true,
+  "notes": [{ "id", "title", "body" (markdown), "tags": [], "parts": [partId], "pinned": bool, "created", "updated" }],
+  "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "created", "updated" }],
+  "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
+                 "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }] }
+```
+The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
+A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
+
+### `…/<carId>/inbox.json`
+Array of items POSTed by the clipper. The app polls every 5 s (and on window focus), adds them to `shopping`,
+then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-document save can't overwrite clips.)
+
+---
+
+## 6. HTTP API (`server.py`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/` , `/js/*`, `/css/*`, `/clip.html` | static from `app/` (sent with `Cache-Control: no-cache`) |
+| GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
+| GET | `/data/tree.json` | manual trees |
+| GET | `/api/me` | `{ user, login:false }` |
+| GET | `/api/manuals` | registry labels `{ key: { label, short } }` |
+| GET/PUT | `/api/garage` | the user's garage.json |
+| POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active |
+| DELETE | `/api/cars/<id>` | remove car (≥1 must remain) |
+| GET/PUT | `/api/cars/<id>/workspace` | per-car workspace |
+| GET/POST/DELETE | `/api/cars/<id>/inbox` | clipper inbox |
+| GET | `/api/search?q=&ms=v8,base&limit=` | FTS search; prefix-matched AND of words; dedupes by (m,title,snippet) |
+| GET | `/api/page?m=&p=` | `{ title, crumbs, html, tree }` – main content with links rewritten (`data-page="m:p"`, assets → `/m/…`) |
+| GET | `/api/labor?m=&p=` | parsed labor rows `{ job, hrs, skill, notes }` (handles both manual formats) |
+| GET | `/api/partsinfo?q=&ms=` | OEM rows from "Parts Information" pages `{ component, part, mfr, oem, price, notes, m, p }` |
+| GET | `/api/rockauto/types?car=<id>&q=` | matching part types for that car's catalog (builds + caches catalog on first use, ~20 s) |
+| GET | `/api/rockauto/list?car=<id>&url=` | listings for a part-type URL (must start with the car's catalog URL) |
+| GET | `/api/rockauto/partnum?q=` | RockAuto part-number search |
+| GET | `/api/rockauto/vehicle?year=&make=&model=` | engine options → catalog URLs (used by Add car / Car settings) |
+
+`current_user(handler)` returns `"local"`; **every user-data path goes through it** – that's the hook for login.
+
+---
+
+## 7. Frontend internals
+
+### main.js structure (search these function names)
+- Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
+- Garage: `switchCar(id)`, `carChanged({model})`, `saveGarage` (debounced PUT), `openAddCar()`, `removeCar()`.
+- Chrome: `bindChrome()` (splitters, collapse, menus), `togglePanel('left'|'right')`, `openMenu(name, anchor)`.
+- Left panel modes (`LEFT_TABS`): `leftOutliner`, `leftManual`, `leftSearch`, `leftNotes`, `leftChecklists`, `leftShopping`; `setLeft(mode)`.
+- Properties tabs (`PROP_TABS`): `propsPart`, `propsCar`, `propsPaint`; `setProp(tab)`; `panel(parent, key, title, badge)` makes a
+  collapsible sub-panel whose open state persists in localStorage key `garage:pp`.
+- Part properties helpers: `matchItem`, `chip`, `renderLabor`, `renderShop`, `renderLinks`, `panelColor`.
+- Viewport UI: `bindViewportUI`, `toggleX/E/I`, `setOverlay(k,on)`, `goView(v)`, `onViewportHover`, `updateStatus`, `updateVpInfo`.
+- Gizmo: `buildGizmo`, `drawGizmo` (Blender convention: **X = car forward (our +x), Y = driver side (our −z), Z = up (our +y)**; click axis → view).
+- Per-frame: `onFrame()` → gizmo (every 2nd frame), `drawLeaders()`, `movePins()`.
+- Post-its: `renderStickies()` (max 4 + "+N more" + "+ note" card), `drawLeaders()` (SVG cubic curves from each sticky to the part's
+  near-side screen position), `renderPins()`/`movePins()`.
+- Tabs (document tabs over the center area): `openTab`, `closeTab`, `showTab`, `renderTabs`, `renderDoc`; types `garage | page | section | note | checklist | shopping`.
+  Open tabs persist per car in localStorage `garage:tabs:<carId>`.
+- Reader: `openPage(m,p,title)`, `renderPage`, `renderSection`, `pickNote(linkText)`.
+- Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
+  `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
+- Checklists: `openChecklist`, `renderChecklist`.
+- Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` with panes `raPane` (RockAuto live) and
+  `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
+- Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
+- Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
+- `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
+
+### viewer.js
+- `new Viewer(el, { onSelect, onHover(id, event, point), onFrame, onView })`; `loadCar(car)` rebuilds the model.
+- Picking: raycast against visible, non-ghosted meshes (`_pickables`, `_ghosted`). Selection = orange edges (`EDGE.sel`) + small orange emissive; hover = white edges.
+- X-ray ghosts body/glass/lights (opacity 0.1, no depth write); if the selected part is brakes/suspension/drivetrain, tires ghost too.
+- **Changing `material.transparent` requires `material.needsUpdate = true`** (three r160 compiles an OPAQUE define) – already handled in `_paint`.
+- `applyPaint(paint)`: meshes with `userData.paint` = `body|roof|interior` take colors; finish → metalness/roughness (`FINISH` table).
+- `preset(name)`, `setLayer`, `setXray`, `setExplode` (animated; per-mesh `explodeDir` computed from layer), `setIsolate`, `setFloor`.
+- Camera: `view(name)` (iso, front, rear, left, right, top, under, engine; distance scaled for narrow aspect), `focusPart(id)`, `partScreenPos(id, nearSide)`, `gizmoAxes()`.
+- Scene: hemisphere + key (shadows) + fill lights; shadow-catcher plane; Blender-like grid with red X axis / green axis line.
+
+### car.js – the model ("fleetwood94" template)
+- Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**. Front axle x=1.52, rear axle x=−1.57,
+  track ±0.80, wheel radius 0.36, body length ≈ −2.98…2.84, roof y≈1.40.
+- Helpers: `box`, `cylX/Y/Z`, `tube(points)`, `slab(x1,y1,x2,y2,width)` (tilted plate), `beam(a,b)` (3D bar),
+  `sidePanel(shape, zInner, t, side)` (extruded side profile), `panelShape(... arch)` (wheel-arch cutouts), `polyShape`, `helix` (springs), `both(fn)` (mirror L/R).
+- `add(partId, geometry, opts)` registers a mesh: material per mesh (flat shaded), optional edge lines (`EDGE.normal`), `paintRole`, `glassy`, `opacity`.
+- Exports: `buildCar(car)`, `EDGE` (shared edge materials), `TEMPLATES` (`{ fleetwood94: 'Full-size RWD sedan (1993-96 Fleetwood)' }`).
+- Component placement follows the manual's location data where known: PCM LH forward engine compartment, underhood electrical
+  center RH rear, IP fuse block behind LH dash, EBCM LH side of trunk, rear **drum** brakes (front discs), 4L60-E, rear wheel skirts.
+  Battery placement (LH front) is a guess. It's a stylized map, not an exact replica.
+
+### parts.js
+- `LAYERS` (14): body, glass, lights, interior, engine, cooling, fuel, electrical, drivetrain, suspension, brakes, exhaust, frame, wheels.
+- `PARTS` (~90): `{ id, name, layer, terms: [exact manual component titles], kw: [looser "title contains" keywords], ra: 'RockAuto query', tools: ['Harbor Freight queries'] }`.
+  `terms` were taken from the V8 manual's actual component folder names (e.g. "Brake Rotor/Disc", "Air Flow Meter/Sensor").
+- Names may contain `{engine}` / `{trans}`; use `partName(part, car)`.
+- Adding a part = add an entry here **and** geometry in car.js with the same id.
+
+### manual.js – part → manual matching (`matchPart`)
+Scores every flattened tree node: exact `terms` match (100 − index) > exact kw (70) > kw prefix (50) > kw contained (30);
++8 if it has children (component folder), −1.5 × depth, +4 for the car's first manual, −25 for "Quick Lookups"/"General Information" unless strong.
+Then collapses duplicates (same manual + root + title) into one entry with `also[]` locations, and drops matches nested inside an already-listed one.
+Roots named "Parts and Labor"/"Labor Times" feed the labor/OEM panel; others feed "Service manual".
+
+### Styling (style.css)
+Blender-ish tokens in `:root`: `--hdr #262626`, `--area #2b2b2b`, `--panel #333`, `--widget #4a4a4a`, `--field #1f1f1f`,
+`--blue #4772b3` (active), `--sel-row #334d80`, `--orange #ffa033` (selection/accent), `--viewport #393939`. 12px Inter, mono = JetBrains Mono.
+Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner rows, `.sticky` post-its (`.shop` = green, default yellow, pin = red, shop pin = blue).
+**Gotcha:** global `svg { width:14px; height:14px }` – any larger SVG needs an explicit CSS size (the gizmo has one).
+
+---
+
+## 8. LEMON manual format (what the parser expects)
+- Static site: `index.html`, `pages/<n>.html`, `images/`, `icons/`. Each page: breadcrumbs `a.breadcrumb-part`, `<div class="main">…</div><div class="theme-colors footer">`.
+- Tree pages contain `id='expand-all'` and nested `<ul><li><a name=… href='../pages/N.html'>`. Base manual page 3 is "all links on one page";
+  the V8 manual uses split trees where component pages (e.g. "Brake Pad" p3216) are themselves tree pages → stored in `tree.json.sub`.
+- V8 "Parts and Labor" tree: component → "Parts Information" (table `parts-table`: Part | Manufacturer | OEM Part # | Price | Notes) and
+  "Labor Times" (table `labor-times-table`). Both use single-cell heading rows, often with unclosed `<tr>` (bold = top heading like
+  "Replace"; then qualifiers like "Front" → "One Side"). Parsed by `table_rows()` in server.py into `ctx` + `cells`.
+- Base "Labor Times": tables with `<th>` header (Applies To | Note | Standard Hours | Warranty Hours | Skill Level) and
+  `<td colspan>` "Combination Procedure:" add-on rows.
+- Procedure steps look like `<span class='indent-2'>\t</span>1.<span class='indent-5'>\t</span>Text` → `extractSteps()` reads `innerText` lines.
+- The registry `roots` for a new manual come from `index.html` links; `add_manual.py` prefers the "all links on one page" tree when offered.
+
+---
+
+## 9. Shopping sources – decisions
+- **RockAuto**: server fetches with a normal browser User-Agent; HTML is server-rendered and parses cleanly.
+  - Car catalog URL: `https://www.rockauto.com/en/catalog/<make>,<year>,<model>,<engine>,<carcode>` (Fleetwood: `…,5.7l+v8,1027381`).
+  - Part types are found by reading the car page's category links, then each category page (0.6 s pause between requests), cached 30 days in `data/rockauto/<carcode>.json`.
+  - Listings parse `tbody#listingcontainer[N]`: `.listing-final-manufacturer`, `.listing-final-partnumber`, `.span-link-underline-remover` (description),
+    `#dprice[N][v]` (price), `/info/…` image, `moreinfo.php` link, `.listing-footnote-text`. Cached in memory 6 h. `&` in category names must be `%26` in URLs.
+- **Harbor Freight**: returns HTTP 403 + PerimeterX captcha to scripts. **Amazon**: returns a ~1.3 KB bot-check page.
+  The owner asked for a Harbor Freight catalog view; the answer given: not possible without bypassing their bot protection, which we
+  won't do. Instead: search links that open their site + **the clipper**.
+- **Clipper** ("＋ Send to Garage" bookmarklet on the Shopping page). It runs on the product page in the owner's own browser and reads:
+  - JSON-LD `Product` (`name`, `offers.price`, `image`, `sku`/`mpn`);
+  - Amazon selectors (`#productTitle`, `.a-price .a-offscreen`, `#landingImage`);
+  - `og:*` meta as a fallback.
+  It then opens `/clip.html#<json>` in a popup. That page picks the car and part and POSTs to `/api/cars/<id>/inbox`; the app merges it within ~5 s.
+  The bookmarklet hard-codes the origin it was dragged from (`location.origin`), so re-drag it if the port changes.
+- Amazon links are normalized by `cleanUrl()` to `https://<host>/dp/<ASIN>`; `asin()` extracts the id into `pn`.
+- Possible future: Amazon Product Advertising API if the owner gets associate keys (would give real search results).
+
+---
+
+## 10. Owner's look & feel decisions
+- Blender/CAD styling (see §7). Dense 12px UI, grey neutrals, blue active state, orange selection, outliner + properties editor,
+  viewport header, navigation gizmo, status bar with mouse hints and hit coordinates in inches.
+- Post-its are intentionally skeuomorphic (owner's mockup): yellow paper + red push-pin for notes/checklists, **green paper + blue pin for shopping**.
+- 3D model: low-poly, flat-shaded, CAD-style edge lines, deep cabernet paint by default, chrome bumpers/grille, whitewalls, wire-style wheel covers, rear skirts.
+
+---
+
+## 11. Gotchas / things that bit us
+- **Windows + Python `allow_reuse_address`**: multiple servers could bind 8765 at once and requests hit an old one. Now disabled; a second copy prints "Port … already in use" and exits.
+- The owner ran two copies of `start_test.bat` once; their old processes are named `python3.13.exe` (not `python.exe`).
+- Static files are served `no-cache` so browser module caching doesn't hide JS changes. Still Ctrl+F5 after big changes.
+- The Viewer's render loop must not call `onFrame` before `viewer` is assigned (fixed: loop starts on next animation frame + guard).
+- `material.transparent` toggles need `needsUpdate` (see §7).
+- The preview config in `.claude/launch.json` runs the server on **8766** with `GARAGE_PORT=8766` so it doesn't collide with the owner's 8765 instance.
+- Data migration (`migrate()` in server.py) moved the original single-car `data/workspace.json` into `data/users/local/cars/fleetwood94/`;
+  if an old server writes that old file again, the newer copy wins and the previous one is kept as `.pre-migrate`.
+- `tree.json` entries built before the registry change lack `short`; labels come from `/api/manuals` instead, so it doesn't matter.
+- Bash heredocs with Python triple-quoted strings sometimes broke the agent's shell tool; writing patch scripts to a file and running them worked.
+
+---
+
+## 12. Roadmap / ideas (not started unless noted)
+1. **Local login for friends**: cookie session + password hash (e.g. `hashlib.scrypt`) in `data/users/<user>/auth.json`;
+   set the user in `current_user()`; a tiny login page; maybe per-user admin. Bind to `0.0.0.0` only if friends connect over the LAN
+   (then add CSRF/same-site cookies and don't expose without auth).
+2. **More cars**: owner has 3. For each: get its LEMON zip → `tools/add_manual.py`; Add car → Find on RockAuto; tick manuals.
+3. **Per-car 3D templates**: add `TEMPLATES` entries and a builder per body style (or a parametric builder: wheelbase, track,
+   overhangs, roof profile, FWD/RWD, engine layout, drum/disc). Parts catalog may need per-template variants
+   (e.g. FWD transaxle vs RWD transmission + driveshaft, strut suspension, coil-on-plug, etc.).
+4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
+   - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
+   - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.
+   - Model: build a new low-poly template by hand in car.js (most of the work) and adjust parts.js terms to that manual's component names.
+   - Create the car via `POST /api/cars` (or the Add car dialog).
+5. Possible niceties:
+   - Undo for deletes.
+   - Export/import a car (zip of its workspace).
+   - Print a job sheet (checklist + manual pages + parts list).
+   - Torque-spec quick panel per part.
+   - Photo attachments on notes (stored per car).
+   - Mobile-friendly layout for use in the garage.
+   - Offline vendoring of the CDN libraries.
+
+---
+
+## 13. How to test (manual – there are no automated tests)
+Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://localhost:8766, widen the window to ~1600 px.
+- Outliner: expand Brakes → click "Rear drum brakes": X-ray turns on, tires ghost, Part tab fills, post-its show the linked note/checklist with leader lines.
+- Part tab: manual sections list (chips open pages/sections), labor table ("Replace · Front · One Side 1.0 h" for calipers), OEM numbers (RA / + buttons).
+- Open a procedure page → "Make checklist from steps" (Brake Pad: Service and Repair → 13 steps).
+- Notes: type `[[cali` → autocomplete → link renders; part chip / tag chips.
+- Paint tab: swatch changes body live; Panel overrides; select a body part → Part tab "Panel color".
+- Garage menu → Add car (e.g. 2006 Honda Civic → Find on RockAuto → pick engine) → switch back → remove it.
+- Shopping: RockAuto finder (brake pad → 44 listings for the Fleetwood), Amazon/HF panes, paste link, clipper:
+  `fetch('/api/cars/fleetwood94/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'x',url:'https://www.amazon.com/dp/B000TEST12'})})` then focus the window → item appears.
+- Gizmo click axes; T / N collapse; drag splitters; global search (Ctrl+K) "oil pressure".
+- Clean up any test cars/items afterwards (owner's real data lives in `data/users/local`).
