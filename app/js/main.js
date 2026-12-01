@@ -1,6 +1,6 @@
 import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
-import { Workspace, harborFreightUrl, amazonUrl, sourceOf, cleanUrl } from './workspace.js';
+import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName } from './parts.js';
 import { TEMPLATES } from './car.js';
 
@@ -51,6 +51,7 @@ const I = {
   folder: '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
   page: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
   garage: '<svg viewBox="0 0 24 24"><path d="M3 10 12 4l9 6v10H3z"/><path d="M7 20v-6h10v6"/></svg>',
+  history: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
 };
 
 // ================================================================ state
@@ -58,7 +59,7 @@ const manual = new Manual();
 let viewer, garage, car, ws, me;
 const LEFT_TABS = [
   ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['search', 'Full-text search'],
-  ['notes', 'Notes'], ['checklists', 'Checklists'], ['shopping', 'Shopping list'],
+  ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'],
 ];
 const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
 const state = {
@@ -125,8 +126,14 @@ async function switchCar(id, { initial = false } = {}) {
     el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: 'Server offline', loading: '…' }[e.detail];
   });
   ws.addEventListener('change', () => {
-    if (['notes', 'checklists', 'shopping', 'outliner'].includes(state.left)) renderLeft();
-    if (state.part && state.prop === 'part') renderLinks();
+    if (['notes', 'checklists', 'shopping', 'outliner', 'history'].includes(state.left)) renderLeft();
+    const ht = state.tabs.find(x => x.type === 'history');
+    if (ht && state.active === ht.id && !document.activeElement?.closest?.('#view-doc')) renderDoc(ht);
+    if (state.part && state.prop === 'part') {
+      renderLinks();
+      const hb = $('#i-hist');
+      if (hb) { partHistory(hb, state.part); const bd = hb.closest('details')?.querySelector('[data-badge]'); if (bd) bd.textContent = ws.historyForPart(state.part).length; }
+    }
     renderStickies();
     renderPins();
     renderTabs();
@@ -164,7 +171,7 @@ function validTab(t) {
   if (t.type === 'note') return !!ws.note(t.nid);
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
-  return t.type === 'shopping';
+  return t.type === 'shopping' || t.type === 'history';
 }
 function carChanged({ model = false } = {}) {
   saveGarage();
@@ -393,7 +400,7 @@ function setLeft(mode) {
 function renderLeft() {
   const el = $('#leftpanel');
   const keepQ = el.querySelector('input.lp-q')?.value ?? '';
-  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, notes: leftNotes, checklists: leftChecklists, shopping: leftShopping })[state.left](el, keepQ);
+  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping })[state.left](el, keepQ);
 }
 
 function linkedCounts(pid) {
@@ -653,7 +660,7 @@ function updateStatus() {
   if (!car) return;
   if (!viewer.hovered) $('#sb-mid').innerHTML = state.part ? `<b>${esc(pname(state.part))}</b> selected · ${linkedSummary(state.part)}` : '';
   const pages = manual.keys.map(k => MANUAL_SHORT[k] || k).join(', ') || 'no manuals';
-  $('#sb-right').textContent = `${car.name}  |  Parts ${PARTS.length}  |  Notes ${ws?.notes.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
+  $('#sb-right').textContent = `${car.name}  |  Parts ${PARTS.length}  |  Notes ${ws?.notes.length ?? 0}  |  History ${ws?.history.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
 }
 function linkedSummary(pid) {
   const k = linkedCounts(pid);
@@ -868,6 +875,9 @@ function propsPart(sc) {
 
   const box = panel(sc, 'manual', 'Service manual', '…');
   box.classList.add('mlist');
+  const histBox = panel(sc, 'hist', 'Service history', ws.historyForPart(id).length);
+  histBox.id = 'i-hist';
+  partHistory(histBox, id);
   const linksBox = panel(sc, 'links', 'Notes & lists', '');
   linksBox.id = 'i-links';
   const laborBox = panel(sc, 'labor', 'Labor times & OEM parts', '…');
@@ -1022,7 +1032,7 @@ function carQuery(q) { return `${car.year} ${car.make} ${car.model} ${q}`.trim()
 function renderShop(p, box) {
   box.innerHTML = `
     <div class="btnrow" style="margin-bottom:6px">
-      <button class="btn primary" id="s-ra">RockAuto</button>
+      <button class="btn primary" id="s-ra">Compare prices</button>
       <a class="btn" target="_blank" rel="noopener" href="${amazonUrl(carQuery(p.ra || p.name))}">Amazon ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="${harborFreightUrl(p.tools[0] || p.ra || p.name)}">Harbor Freight ↗</a>
       <button class="btn" id="s-add">+ Item</button>
@@ -1092,6 +1102,12 @@ function propsCar(sc) {
       $$('input', o).forEach(x => x.onchange = () => { car.rockauto = x.value; $('#ra-url', r).value = x.value; carChanged(); toast('RockAuto catalog linked'); });
     } catch (e) { o.innerHTML = `<span class="small">${esc(e.message)}</span>`; }
   };
+
+  const pgAuto = `https://www.partsgeek.com/catalog/${car.year}/${String(car.make || '').toLowerCase().replace(/[^a-z0-9]+/g, '_')}/${String(car.model || '').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+  const pgp = panel(sc, 'partsgeek', 'PartsGeek catalog');
+  pgp.innerHTML = `<div class="prop"><label>Catalog</label><input class="field" id="pg-url" value="${esc(car.partsgeek || '')}" placeholder="${esc(pgAuto)}"></div>
+    <div class="small" style="margin-left:98px">Worked out from year / make / model. Only fill this in if PartsGeek names the model differently. <a href="${esc((car.partsgeek || pgAuto).replace('/catalog/', '/ymm/') + '.html')}" target="_blank" rel="noopener">Check ↗</a></div>`;
+  $('#pg-url', pgp).onchange = (e) => { car.partsgeek = e.target.value.trim().replace(/\/+$/, ''); carChanged(); };
 
   const mo = panel(sc, 'model', '3D model');
   mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${car.template === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
@@ -1165,6 +1181,7 @@ function tabInfo(t) {
   if (t.type === 'note') return [I.notes, ws.note(t.nid)?.title || 'Note'];
   if (t.type === 'checklist') return [I.checklists, ws.checklist(t.cid)?.title || 'Checklist'];
   if (t.type === 'shopping') return [I.shopping, 'Shopping list'];
+  if (t.type === 'history') return [I.history, 'Service history'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
   return [I.page, t.title];
@@ -1196,7 +1213,7 @@ function showTab(id) {
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, history: renderHistory })[t.type](el, t);
 }
 
 // ================================================================ manual pages
@@ -1416,7 +1433,7 @@ function renderChecklist(el, t) {
   if (!c) { el.innerHTML = '<div class="doc"><h1>Checklist deleted</h1></div>'; return; }
   const done = c.items.filter(i => i.done).length;
   el.innerHTML = `<div class="ck">
-    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn danger" id="cdel">Delete</button></div>
+    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
     <div class="row small" style="margin-top:6px">
       <span>Part</span><select id="cpart" class="field" style="width:auto"><option value="">— none —</option>${PARTS.map(p => `<option value="${p.id}" ${c.part === p.id ? 'selected' : ''}>${esc(pname(p.id))}</option>`).join('')}</select>
       ${c.src ? `<a href="#" id="csrc">source procedure</a>` : ''}
@@ -1429,6 +1446,11 @@ function renderChecklist(el, t) {
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).onchange = (e) => ws.updateChecklist(c.id, { part: e.target.value || null });
   $('#cdel', el).onclick = () => { if (confirm(`Delete checklist “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
+  $('#clog', el).onclick = () => {
+    const done = c.items.filter(i => i.done);
+    openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', status: done.length === c.items.length && c.items.length ? 'done' : 'in-progress',
+      notes: done.length ? 'Done:\n' + done.map(i => '- ' + i.text).join('\n') : '', refs: { checklist: c.id } } });
+  };
   $('#cclear', el).onclick = () => { c.items.forEach(i => (i.done = false)); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
   const src = $('#csrc', el);
   if (src) src.onclick = (e) => { e.preventDefault(); openPage(c.src.m, c.src.p, c.title); };
@@ -1452,6 +1474,202 @@ function renderChecklist(el, t) {
   $('#cadd', el).onclick = add;
   $('#cnew', el).onkeydown = (e) => { if (e.key === 'Enter') add(); };
   $('#cnew', el).onpaste = (e) => { const tx = e.clipboardData.getData('text'); if (tx.includes('\n')) { e.preventDefault(); $('#cnew', el).value = tx; add(); } };
+}
+
+// ================================================================ service history
+const BY = { me: 'Me', shop: 'Shop', dealer: 'Dealer', 'previous-owner': 'Previous owner', other: 'Other' };
+const KIND = { maintenance: 'Maintenance', repair: 'Repair', upgrade: 'Upgrade / mod', inspection: 'Inspection', project: 'Project', other: 'Other' };
+const STATUS = { done: 'Done', 'in-progress': 'In progress', planned: 'Planned' };
+const fmtMiles = (m) => { const n = parseInt(String(m).replace(/[^0-9]/g, ''), 10); return isNaN(n) ? '' : n.toLocaleString() + ' mi'; };
+const fmtDate = (d) => { if (!d) return 'no date'; const [y, m, dd] = d.split('-'); return new Date(+y, (+m || 1) - 1, +dd || 1).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: dd ? 'numeric' : undefined }); };
+const fmtStamp = (iso) => new Date(iso).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function openHistory(opts = {}) {
+  openTab({ id: 'history', type: 'history', title: 'Service history' });
+  const t = state.tabs.find(x => x.id === 'history');
+  t.draft = opts.draft || null;
+  t.focus = opts.focus || null;
+  renderDoc(t);
+}
+
+function leftHistory(el, q = '') {
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><input class="lp-q" placeholder="Filter jobs, shops, notes…" value="${esc(q)}"><button class="btn primary sm" id="hn">+ Log</button></div></div>
+    <div class="lp-body" id="hlist"></div>`;
+  $('#hn', el).onclick = () => openHistory({ draft: { parts: state.part ? [state.part] : [] } });
+  const draw = () => {
+    const f = $('.lp-q', el).value.toLowerCase().trim();
+    const list = $('#hlist', el);
+    list.innerHTML = '';
+    const items = ws.historySorted().filter(e => !f || [e.title, e.who, e.notes, BY[e.by], ...(e.parts || []).map(pname)].join(' ').toLowerCase().includes(f));
+    if (!items.length) list.innerHTML = `<div class="empty">${ws.history.length ? 'Nothing matches.' : 'No history yet. Log past work from shops or previous owners (receipts, Carfax, records in the glovebox) and your own jobs as you do them.'}</div>`;
+    let year = null;
+    for (const e of items) {
+      const y = (e.date || '').slice(0, 4) || 'Undated';
+      if (y !== year) { list.append(h(`<div class="grp-h">${esc(y)}</div>`)); year = y; }
+      const row = h(`<div class="li li-col"><span><span class="hdot ${e.by}"></span>${esc(e.title || '(untitled job)')}${e.status !== 'done' ? ` <span class="badge">${esc(STATUS[e.status])}</span>` : ''}</span>
+        <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.cost ? ' · ' + esc(e.cost) : ''}</span></div>`);
+      row.onclick = () => openHistory({ focus: e.id });
+      list.append(row);
+    }
+  };
+  $('.lp-q', el).oninput = draw;
+  draw();
+}
+
+function partHistory(box, pid) {
+  const items = ws.historySorted().filter(e => e.parts?.includes(pid));
+  box.innerHTML = '';
+  if (items.length) {
+    const last = items.find(e => e.status === 'done');
+    if (last) box.append(h(`<div class="small" style="margin-bottom:4px">Last done <b style="color:var(--text)">${esc(fmtDate(last.date))}</b>${last.mileage ? ' at ' + esc(fmtMiles(last.mileage)) : ''}${car.mileage && last.mileage ? ` (${(parseInt(String(car.mileage).replace(/\D/g, ''), 10) - parseInt(String(last.mileage).replace(/\D/g, ''), 10)).toLocaleString()} mi ago)` : ''}</div>`));
+    const list = h(`<div class="mlist"></div>`);
+    items.slice(0, 8).forEach(e => {
+      const r = h(`<div class="mi"><span class="hdot ${e.by}"></span>${esc(e.title)}<small>${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by])}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status]) : ''}</small></div>`);
+      r.onclick = () => openHistory({ focus: e.id });
+      list.append(r);
+    });
+    box.append(list);
+  } else box.append(h(`<div class="empty" style="padding:2px 2px 6px">No service logged for this part.</div>`));
+  const b = h(`<div class="row"><button class="btn sm">+ Log a job on ${esc(pname(pid))}</button></div>`);
+  $('button', b).onclick = () => openHistory({ draft: { parts: [pid], title: pname(pid) + ' – ' } });
+  box.append(b);
+}
+
+function historyForm(e, { onSave, onCancel }) {
+  const isNew = !e.id;
+  const nowD = new Date();
+  const f = h(`<form class="hform" autocomplete="off">
+    <div class="hgrid">
+      <label>What was done<input class="field" name="title" required value="${esc(e.title || '')}" placeholder="e.g. Replaced front brake pads and rotors"></label>
+      <label>Date<input class="field" name="date" type="date" value="${esc(e.date || nowD.toISOString().slice(0, 10))}"></label>
+      <label>Time<input class="field" name="time" type="time" value="${esc(e.time || '')}"></label>
+      <label>Mileage<input class="field" name="mileage" inputmode="numeric" value="${esc(e.mileage || '')}" placeholder="${esc(car.mileage || 'odometer')}"></label>
+      <label>Done by<select class="field" name="by">${Object.entries(BY).map(([k, v]) => `<option value="${k}" ${(e.by || 'me') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Shop / person<input class="field" name="who" value="${esc(e.who || '')}" placeholder="e.g. Midas on 5th, Grandpa Joe"></label>
+      <label>Type<select class="field" name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${(e.kind || 'repair') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Status<select class="field" name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${(e.status || 'done') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Finished<input class="field" name="end" type="date" value="${esc(e.end || '')}" title="For projects that took several days"></label>
+      <label>Cost<input class="field" name="cost" value="${esc(e.cost || '')}" placeholder="$"></label>
+    </div>
+    <label class="hfull">Parts<span class="chips" id="hparts"></span></label>
+    <label class="hfull">Notes<textarea class="field" name="notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
+    <div class="row" style="justify-content:flex-end"><span class="small spacer">${isNew ? '' : `Logged ${esc(fmtStamp(e.created))} · edited ${esc(fmtStamp(e.updated))}`}</span>
+      <button type="button" class="btn" data-a="now" title="Set date and time to right now">Now</button>
+      <button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${isNew ? 'Add to history' : 'Save'}</button></div>
+  </form>`);
+  const parts = [...(e.parts || [])];
+  const drawParts = () => {
+    const c = $('#hparts', f);
+    c.innerHTML = '';
+    parts.forEach(pid => { const x = h(`<span class="chip-x part">${esc(pname(pid))}<button type="button">✕</button></span>`); $('button', x).onclick = () => { parts.splice(parts.indexOf(pid), 1); drawParts(); }; c.append(x); });
+    const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id && !parts.includes(p.id)).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
+    sel.onchange = () => { if (sel.value) { parts.push(sel.value); drawParts(); } };
+    c.append(sel);
+  };
+  drawParts();
+  $('[data-a=now]', f).onclick = () => { const d = new Date(); f.date.value = d.toISOString().slice(0, 10); f.time.value = d.toTimeString().slice(0, 5); };
+  $('[data-a=cancel]', f).onclick = onCancel;
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = Object.fromEntries(['title', 'date', 'time', 'mileage', 'by', 'who', 'kind', 'status', 'end', 'cost', 'notes'].map(k => [k, f[k].value.trim()]));
+    v.parts = parts;
+    onSave(v);
+  };
+  return f;
+}
+
+function renderHistory(el, t) {
+  const filter = t.filter || 'all';
+  const all = ws.historySorted();
+  const items = all.filter(e => filter === 'all' || (filter === 'mine' ? e.by === 'me' : filter === 'others' ? e.by !== 'me' : e.status === filter));
+  const spent = all.reduce((a, e) => a + money(e.cost), 0);
+  const mine = all.filter(e => e.by === 'me').length;
+  const miles = all.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
+  el.innerHTML = `<div class="hist">
+    <h1>Service history · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat"><b>${all.length}</b><span>entries</span></div>
+      <div class="stat"><b>${mine}</b><span>by me</span></div>
+      <div class="stat"><b>${all.length - mine}</b><span>shops / previous owners</span></div>
+      <div class="stat"><b>${fmtMoney(spent)}</b><span>logged cost</span></div>
+      <div class="stat"><b>${miles.length ? Math.max(...miles).toLocaleString() : '—'}</b><span>highest logged miles</span></div>
+      <div class="stat"><b>${all.filter(e => e.status === 'in-progress').length}</b><span>projects in progress</span></div>
+    </div>
+    <div id="hnew"></div>
+    <div class="filters">${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ['in-progress', 'In progress'], ['planned', 'Planned']].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
+      <span class="spacer"></span><button class="btn sm primary" id="hadd">+ Log a job</button><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
+    <div class="timeline" id="tl"></div>
+  </div>`;
+  const newBox = $('#hnew', el);
+  const showNew = (draft = {}) => {
+    newBox.innerHTML = '';
+    newBox.append(historyForm(draft, {
+      onSave: (v) => {
+        const e = ws.addHistory({ ...v, refs: draft.refs || {} });
+        bumpMileage(v.mileage);
+        t.draft = null; t.focus = e.id;
+        toast('Added to service history');
+        renderHistory(el, t);
+      },
+      onCancel: () => { t.draft = null; newBox.innerHTML = ''; },
+    }));
+    newBox.querySelector('[name=title]').focus();
+  };
+  if (t.draft) showNew(t.draft);
+  $('#hadd', el).onclick = () => showNew({ parts: state.part ? [state.part] : [] });
+  $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; t.draft = null; renderHistory(el, t); });
+  $('#hcopy', el).onclick = () => {
+    const txt = `${car.name} – service history\n\n` + all.map(e => `${e.date || '????-??-??'}${e.mileage ? '  ' + fmtMiles(e.mileage) : ''}  ${e.title}  [${BY[e.by]}${e.who ? ': ' + e.who : ''}]${e.cost ? '  ' + e.cost : ''}${e.status !== 'done' ? '  (' + STATUS[e.status] + ')' : ''}${e.notes ? '\n    ' + e.notes.replace(/\n/g, '\n    ') : ''}`).join('\n');
+    navigator.clipboard.writeText(txt).then(() => toast('Copied'));
+  };
+  const tl = $('#tl', el);
+  if (!items.length) tl.innerHTML = `<div class="empty">${all.length ? 'Nothing in this filter.' : 'Start with what you know: shop invoices, previous-owner receipts, Carfax entries, then log your own jobs as you go.'}</div>`;
+  let year = null;
+  for (const e of items) {
+    const y = (e.date || '').slice(0, 4) || 'Undated';
+    if (y !== year) { tl.append(h(`<div class="tl-year">${esc(y)}</div>`)); year = y; }
+    tl.append(historyCard(e, el, t));
+  }
+  if (t.focus) setTimeout(() => { const c = $(`[data-h="${t.focus}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
+}
+
+function bumpMileage(m) {
+  const n = parseInt(String(m).replace(/\D/g, ''), 10), cur = parseInt(String(car.mileage || '').replace(/\D/g, ''), 10);
+  if (!isNaN(n) && (isNaN(cur) || n > cur)) { car.mileage = String(n); carChanged(); }
+}
+
+function historyCard(e, el, t) {
+  const card = h(`<div class="tl-card ${e.by}" data-h="${e.id}">
+    <div class="tl-dot"></div>
+    <div class="tl-head"><b>${esc(e.title || '(untitled job)')}</b>
+      <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${e.status}">${esc(STATUS[e.status])}</span>` : ''}
+      <span class="spacer"></span><span class="tl-cost">${esc(e.cost || '')}</span></div>
+    <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${e.by}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
+    ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
+    ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
+    ${(e.log || []).length ? `<div class="tl-log">${e.log.map(l => `<div><span class="faint">${esc(fmtStamp(l.at))}</span> ${esc(l.text)}</div>`).join('')}</div>` : ''}
+    <div class="tl-actions">
+      ${e.status !== 'done' ? `<input class="field" placeholder="Add a progress update…" data-a="log"><button class="btn sm" data-a="logb">Add update</button><button class="btn sm" data-a="finish">Mark done</button>` : ''}
+      ${e.refs?.checklist && ws.checklist(e.refs.checklist) ? `<button class="btn sm" data-a="ck">Checklist</button>` : ''}
+      <span class="spacer"></span><button class="hbtn" data-a="edit">Edit</button><button class="hbtn" data-a="del">Delete</button></div>
+  </div>`);
+  $$('[data-p]', card).forEach(c => c.onclick = () => selectPart(c.dataset.p, { focus: true }));
+  const logIn = $('[data-a=log]', card);
+  const addLog = () => { if (logIn.value.trim()) { ws.addHistoryLog(e.id, logIn.value); t.focus = e.id; renderHistory(el, t); } };
+  if (logIn) { logIn.onkeydown = (ev) => { if (ev.key === 'Enter') addLog(); }; $('[data-a=logb]', card).onclick = addLog; }
+  const fin = $('[data-a=finish]', card);
+  if (fin) fin.onclick = () => { ws.updateHistory(e.id, { status: 'done', end: e.end || new Date().toISOString().slice(0, 10) }); ws.addHistoryLog(e.id, 'Marked done'); t.focus = e.id; renderHistory(el, t); };
+  const ck = $('[data-a=ck]', card);
+  if (ck) ck.onclick = () => openChecklist(e.refs.checklist);
+  $('[data-a=del]', card).onclick = () => { if (confirm(`Delete “${e.title}” from the history?`)) { ws.deleteHistory(e.id); renderHistory(el, t); } };
+  $('[data-a=edit]', card).onclick = () => {
+    card.replaceWith(historyForm(e, {
+      onSave: (v) => { ws.updateHistory(e.id, v); bumpMileage(v.mileage); t.focus = e.id; renderHistory(el, t); },
+      onCancel: () => renderHistory(el, t),
+    }));
+  };
+  return card;
 }
 
 // ================================================================ shopping
@@ -1493,8 +1711,8 @@ function renderShopping(el, t) {
     <div class="shop-tools">
       <div><h4>Find parts & tools</h4>
         <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench" style="flex:1"></div>
-        <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">RockAuto (live)</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button></div>
-        <div class="small" style="margin-top:5px">RockAuto results load here for this exact car. Amazon and Harbor Freight open their site; clip the item back with the button on the right.</div></div>
+        <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">Compare prices</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button><button class="btn" id="f-sm">Summit ↗</button></div>
+        <div class="small" style="margin-top:5px">Compare puts RockAuto and PartsGeek listings for this car side by side. Amazon, Harbor Freight and Summit open in a new tab; clip items back with the bookmark on the right.</div></div>
       <div><h4>Clip from any store</h4>${clipperBlock()}</div>
     </div>
     <form class="shop-add" id="shopadd" autocomplete="off">
@@ -1514,6 +1732,7 @@ function renderShopping(el, t) {
   $('#f-ra', el).onclick = () => openFinder({ q: fq() });
   $('#f-az', el).onclick = () => window.open(amazonUrl(fq() ? carQuery(fq()) : carQuery('parts')), '_blank', 'noopener');
   $('#f-hf', el).onclick = () => window.open(harborFreightUrl(fq() || 'automotive tools'), '_blank', 'noopener');
+  $('#f-sm', el).onclick = () => window.open(summitUrl(carQuery(fq() || 'parts')), '_blank', 'noopener');
   $('#fq', el).onkeydown = (e) => { if (e.key === 'Enter') $('#f-ra', el).click(); };
   $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; renderShopping(el, t); });
   $('#copylist', el).onclick = () => {
@@ -1557,33 +1776,147 @@ function renderShopping(el, t) {
 }
 
 // ---------------------------------------------------------------- parts finder (RockAuto live + Amazon / HF)
-function openFinder({ q = '', partnum = '', part = null, replace = null, label = '', source = 'ra' } = {}) {
+const STORES = {
+  az: { name: 'Amazon', url: amazonUrl, carQ: true, kind: 'part', ph: 'amazon.com/dp/…' },
+  hf: { name: 'Harbor Freight', url: harborFreightUrl, carQ: false, kind: 'tool', ph: 'harborfreight.com/…' },
+  sm: { name: 'Summit Racing', url: summitUrl, carQ: true, kind: 'part', ph: 'summitracing.com/parts/…' },
+};
+function openFinder({ q = '', partnum = '', part = null, replace = null, label = '', source } = {}) {
   const partLabel = part ? pname(part) : '';
+  source ||= partnum ? 'ra' : 'cmp';
   openModal(`Find parts · ${car.name}${partLabel ? ' · ' + partLabel : ''}`, `
-    <div class="grp srctabs" id="srct"><button data-s="ra">RockAuto (live catalog)</button><button data-s="az">Amazon</button><button data-s="hf">Harbor Freight</button></div>
+    <div class="grp srctabs" id="srct"><button data-s="cmp">Compare prices</button><button data-s="ra">RockAuto</button><button data-s="az">Amazon</button><button data-s="hf">Harbor Freight</button><button data-s="sm">Summit Racing</button></div>
     <div id="srcbody"></div>`);
   const body = $('#srcbody');
   const tabs = $$('#srct button');
   const show = (s) => {
     tabs.forEach(b => b.classList.toggle('on', b.dataset.s === s));
+    if (s === 'cmp') return comparePane(body, { q: q || label || partLabel, part, replace });
     if (s === 'ra') return raPane(body, { q, partnum, part, replace, label });
     storePane(body, s, { q: q || label || partLabel, part, replace });
   };
   tabs.forEach(b => b.onclick = () => show(b.dataset.s));
   show(source);
 }
-function storePane(body, s, { q, part, replace }) {
-  const isAz = s === 'az';
-  const name = isAz ? 'Amazon' : 'Harbor Freight';
-  const url = (v) => isAz ? amazonUrl(v) : harborFreightUrl(v);
+
+// side-by-side listings from every store the server can read (RockAuto + PartsGeek)
+function comparePane(body, { q, part, replace }) {
+  const cmpState = { stores: {}, filter: '', pos: 'all', sort: 'price', show: { RockAuto: true, PartsGeek: true } };
   body.innerHTML = `
-    <div class="row"><input class="field" id="sq" value="${esc(isAz ? carQuery(q) : q)}" style="flex:1"><button class="btn primary" id="sgo">Search ${name} ↗</button></div>
-    <div class="small" style="margin:6px 0 12px">${name} blocks automated lookups, so the search opens on their site. Found it? Paste the link below, or use the clipper.</div>
+    <div class="row"><input class="field" id="cq" value="${esc(q)}" placeholder="Part type, e.g. brake pads, water pump" style="flex:1"><button class="btn primary" id="cgo">Compare prices</button></div>
+    <div id="cstores" class="cmp-stores"></div>
+    <div id="cfilt" class="row" style="margin:6px 0"></div>
+    <div id="cref"></div>
+    <div id="cres"></div>
+    <div class="small" style="margin-top:10px">RockAuto and PartsGeek are read live for this car (cached 6 h). Amazon, Harbor Freight and Summit Racing block automated lookups, so they aren't in this table; items you save from them (clipper or pasted link) appear under “Saved from other stores”.</div>`;
+  const cq = $('#cq', body);
+  const run = async () => {
+    const v = cq.value.trim();
+    if (!v) return;
+    $('#cstores', body).innerHTML = '<span class="spinner"></span> <span class="small">Reading RockAuto and PartsGeek… (a car\'s first RockAuto lookup reads its whole catalog, ~20 s)</span>';
+    $('#cres', body).innerHTML = '';
+    const r = await fetch(`/api/compare?car=${car.id}&q=${encodeURIComponent(v)}`).then(x => x.json()).catch(e => ({ error: String(e) }));
+    if (r.error) { $('#cstores', body).innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
+    cmpState.stores = {
+      RockAuto: { ...(r.rockauto || { types: [], items: [], error: car.rockauto ? '' : 'not linked (Car settings › RockAuto catalog)' }), api: 'rockauto' },
+      PartsGeek: { ...(r.partsgeek || { types: [], items: [] }), api: 'partsgeek' },
+    };
+    drawStores();
+    draw();
+  };
+  const drawStores = () => {
+    const box = $('#cstores', body);
+    box.innerHTML = '';
+    for (const [name, st] of Object.entries(cmpState.stores)) {
+      const prices = st.items.map(i => money(i.price)).filter(Boolean);
+      const el = h(`<div class="cmp-store"><label class="row" style="gap:4px"><input type="checkbox" ${cmpState.show[name] ? 'checked' : ''}> <span class="src ${name}">${name}</span></label>
+        ${st.error ? `<span class="small">${esc(st.error)}</span>` : st.types.length ? `<select class="field" style="width:auto;max-width:220px">${st.types.map((t, i) => `<option value="${i}" ${st.chosen && t.url === st.chosen.url ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+        <span class="small">${st.items.length} listings${prices.length ? ` · from <b style="color:var(--orange)">${fmtMoney(Math.min(...prices))}</b>` : ''}</span>
+        ${st.chosen ? `<a class="hbtn" href="${esc(st.chosen.url)}" target="_blank" rel="noopener" title="Open on ${name}">↗</a>` : ''}` : '<span class="small">no matching part type</span>'}</div>`);
+      $('input', el).onchange = (e) => { cmpState.show[name] = e.target.checked; draw(); };
+      const sel = $('select', el);
+      if (sel) sel.onchange = async () => {
+        const t = st.types[+sel.value];
+        $('#cres', body).innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+        const lr = await fetch(`/api/${st.api}/list?car=${car.id}&url=${encodeURIComponent(t.url)}`).then(x => x.json()).catch(e => ({ error: String(e), items: [] }));
+        st.chosen = t;
+        st.items = (lr.items || []).map(it => ({ ...it, src: name, url: it.url || t.url }));
+        drawStores(); draw();
+      };
+      box.append(el);
+    }
+  };
+  const draw = () => {
+    const f = $('#cfilt', body);
+    if (!f.childElementCount) {
+      f.innerHTML = `<input class="field" id="cf" placeholder="Filter brand, part #, notes…" style="width:220px">
+        <div class="grp" id="cpos"><button data-p="all" class="on">All</button><button data-p="front">Front</button><button data-p="rear">Rear</button></div>
+        <select class="field" id="csort" style="width:auto"><option value="price">Price: low to high</option><option value="-price">Price: high to low</option><option value="brand">Brand</option></select>
+        <span class="spacer"></span><span class="small" id="ccount"></span>`;
+      $('#cf', f).oninput = debounce(e => { cmpState.filter = e.target.value.toLowerCase(); draw(); }, 150);
+      $$('#cpos button', f).forEach(b => b.onclick = () => { cmpState.pos = b.dataset.p; $$('#cpos button', f).forEach(x => x.classList.toggle('on', x === b)); draw(); });
+      $('#csort', f).onchange = (e) => { cmpState.sort = e.target.value; draw(); };
+    }
+    let rows = Object.entries(cmpState.stores).filter(([n]) => cmpState.show[n]).flatMap(([, st]) => st.items);
+    const hay = (i) => [i.mfr, i.pn, i.desc, i.notes].join(' ').toLowerCase();
+    if (cmpState.filter) rows = rows.filter(i => hay(i).includes(cmpState.filter));
+    if (cmpState.pos !== 'all') rows = rows.filter(i => { const t = hay(i); const fr = /\bfront\b/.test(t), re = /\brear\b/.test(t); return cmpState.pos === 'front' ? fr || !re : re || !fr; });
+    const pr = (i) => money(i.price) || Infinity;
+    rows.sort(cmpState.sort === 'brand' ? (a, b) => a.mfr.localeCompare(b.mfr) || pr(a) - pr(b) : cmpState.sort === '-price' ? (a, b) => (money(b.price) || 0) - (money(a.price) || 0) : (a, b) => pr(a) - pr(b));
+    $('#ccount', f).textContent = rows.length + ' listings';
+    const res = $('#cres', body);
+    res.innerHTML = '';
+    const saved = part ? ws.shopping.filter(s => s.part === part && !['RockAuto', 'PartsGeek'].includes(s.source) && s.price) : [];
+    if (saved.length) {
+      res.append(h(`<div class="grp-h" style="padding-left:0">Saved from other stores</div>`));
+      res.append(h(`<table class="stable cmp">${saved.map(s => `<tr><td>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" class="cmp-img">` : ''}</td><td><span class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || 'link')}</span></td><td colspan="3">${esc(s.name)}</td><td class="cmp-p">${esc(s.price)}</td><td>${s.url ? `<a class="hbtn" href="${esc(s.url)}" target="_blank" rel="noopener">↗</a>` : ''}</td></tr>`).join('')}</table>`));
+    }
+    if (!rows.length) { res.append(h(`<div class="empty">No listings${cmpState.filter || cmpState.pos !== 'all' ? ' match the filters' : ''}.</div>`)); return; }
+    const t = h(`<table class="stable cmp"><thead><tr><th></th><th>Store</th><th>Brand</th><th>Part #</th><th>Description</th><th>Price</th><th></th></tr></thead><tbody></tbody></table>`);
+    const best = Math.min(...rows.map(pr));
+    rows.slice(0, 200).forEach(it => {
+      const tr = h(`<tr><td>${it.img ? `<img src="${esc(it.img)}" loading="lazy" referrerpolicy="no-referrer" class="cmp-img">` : ''}</td>
+        <td><span class="src ${esc(it.src)}">${esc(it.src)}</span></td><td><b style="font-weight:500">${esc(it.mfr)}</b></td><td class="mono small">${esc(it.pn)}</td>
+        <td class="cmp-d">${esc(it.desc)}${it.notes ? `<div class="small">${esc(it.notes)}</div>` : ''}</td>
+        <td class="cmp-p ${pr(it) === best ? 'best' : ''}">${esc(it.price || '—')}${it.list && it.list !== it.price ? `<div class="small" style="text-decoration:line-through">${esc(it.list)}</div>` : ''}</td>
+        <td style="white-space:nowrap">${it.info ? `<a class="hbtn" href="${esc(it.info)}" target="_blank" rel="noopener" title="Open listing">↗</a>` : ''}<button class="btn sm primary">${replace ? 'Use' : '+ List'}</button></td></tr>`);
+      $('button', tr).onclick = () => {
+        const st = cmpState.stores[it.src];
+        const fields = { name: `${st.chosen?.name || q} – ${it.mfr} ${it.pn}`.trim(), kind: 'part', part, pn: it.pn, price: it.price, url: it.url, source: it.src, img: it.img, notes: [it.desc, it.notes].filter(Boolean).join(' · ') };
+        if (replace) ws.updateShop(replace, fields); else ws.addShop(fields);
+        toast(replace ? 'Shopping item updated' : 'Added to shopping list');
+        refreshShoppingTab();
+      };
+      $('tbody', t).append(tr);
+    });
+    res.append(t);
+  };
+  // OEM reference price from the manual
+  if (part && manual.keys.length) {
+    const p = PART_BY_ID[part];
+    Promise.all((p.terms.length ? p.terms.slice(0, 2) : [p.kw[0] || p.name]).map(x => manual.partsInfo(x))).then(a => {
+      const rows = a.flat().filter((o, i, arr) => arr.findIndex(x => x.oem === o.oem) === i).slice(0, 4);
+      if (!rows.length || !$('#cref', body)) return;
+      $('#cref', body).innerHTML = `<div class="cmp-ref"><b>OEM reference</b> ${rows.map(o => `<span>${esc(o.component)} ${esc(o.part)}: <span class="mono">${esc(o.oem)}</span> ${o.price ? '$' + esc(o.price) : ''}</span>`).join(' · ')} <span class="faint">(old dealer list prices)</span></div>`;
+    });
+  }
+  $('#cgo', body).onclick = run;
+  cq.onkeydown = (e) => { if (e.key === 'Enter') run(); };
+  if (q) run();
+}
+
+function storePane(body, s, { q, part, replace }) {
+  const S = STORES[s];
+  const name = S.name;
+  const url = S.url;
+  body.innerHTML = `
+    <div class="row"><input class="field" id="sq" value="${esc(S.carQ ? carQuery(q) : q)}" style="flex:1"><button class="btn primary" id="sgo">Search ${name} ↗</button></div>
+    <div class="small" style="margin:6px 0 12px">${name} blocks automated lookups, so its search opens in a new tab. Found it? Paste the link below, or click the clipper bookmark on the product page.</div>
     <div class="pp"><div class="pp-b">
-      <div class="prop"><label>Product link</label><input class="field" id="sl" placeholder="https://www.${isAz ? 'amazon.com/dp/…' : 'harborfreight.com/…'}"></div>
+      <div class="prop"><label>Product link</label><input class="field" id="sl" placeholder="https://www.${S.ph}"></div>
       <div class="prop"><label>Name</label><input class="field" id="sn" value="${esc(q)}"></div>
       <div class="prop"><label>Price</label><input class="field" id="sp" placeholder="$"></div>
-      <div class="prop"><label>Type</label><select class="field" id="sk"><option value="part" ${isAz ? 'selected' : ''}>Part</option><option value="tool" ${!isAz ? 'selected' : ''}>Tool</option><option value="supply">Supply / fluid</option></select></div>
+      <div class="prop"><label>Type</label><select class="field" id="sk">${['part', 'tool', 'supply'].map(k => `<option value="${k}" ${S.kind === k ? 'selected' : ''}>${{ part: 'Part', tool: 'Tool', supply: 'Supply / fluid' }[k]}</option>`).join('')}</select></div>
       <div class="row" style="margin-left:98px"><button class="btn primary" id="sadd">${replace ? 'Use for this item' : 'Add to shopping list'}</button></div>
     </div></div>
     <div class="pp" style="margin-top:8px"><div class="pp-b"><b>Clipper</b>${clipperBlock()}</div></div>`;
@@ -1715,14 +2048,16 @@ function bindGlobalSearch() {
     const ql = q.toLowerCase();
     const parts = PARTS.filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6)
       .map(p => ({ html: `${esc(pname(p.id))}<small>Part · ${esc(LAYER_BY_ID[p.layer].name)}</small>`, go: () => selectPart(p.id, { focus: true }) }));
+    const hist = ws.history.filter(e => (e.title + ' ' + e.who + ' ' + e.notes).toLowerCase().includes(ql)).slice(0, 4)
+      .map(e => ({ html: `${esc(e.title)}<small>History · ${esc(e.date)}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}</small>`, go: () => openHistory({ focus: e.id }) }));
     const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4)
       .map(n => ({ html: `${esc(n.title)}<small>Note · ${esc(stripMd(n.body).slice(0, 80))}</small>`, go: () => openNote(n.id) }));
     const secs = manual.findNodes(q, 6).map(e => ({ html: `${esc(e.t)} ${mBadge(e.m)}<small>${esc(e.path.slice(0, -1).join(' › '))}</small>`, go: () => openNode(e.m, e.node, e.path) }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes]]);
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Service history', hist]]);
     const fts = await manual.search(q).catch(() => []);
     if (my !== seq) return;
     const ft = fts.slice(0, 8).map(r => ({ html: `${esc(r.title)} ${mBadge(r.m)}<small>${r.snippet.replace(/<(?!\/?mark>)[^>]*>/g, '')}</small>`, go: () => openPage(r.m, r.p, r.title) }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Manual text', ft]]);
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Service history', hist], ['Manual text', ft]]);
   }, 180);
   inp.oninput = run;
   inp.onfocus = run;

@@ -13,10 +13,11 @@ $env:GARAGE_PORT=8766; python server.py   # use another port for your own testin
 After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips with `tools/add_manual.py` (HANDOFF §3).
 
 ## Ground rules
+- **Browser-only.** The owner plans to host this as a website. No desktop wrappers (pywebview/Electron were rejected).
 - **Stack:** Python stdlib only on the server. Vanilla ES modules + Three.js 0.160 from CDN in the browser. No build step, and Node isn't installed. Keep it that way unless the owner asks.
 - **Platform:** Windows 11, PowerShell + Git Bash, Python 3.13 (`python`). `gh` CLI isn't installed; git uses Git Credential Manager.
 - **Owner's data:** don't touch the real data in `data/users/local/` except through the app. Clean up test cars and test items you create.
-- **Shopping sites:** Amazon and Harbor Freight block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto is fine to fetch politely: keep the 0.6 s delay and the caching.
+- **Shopping sites:** Amazon, Harbor Freight, Summit Racing and most parts stores block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto and PartsGeek are fine to fetch politely: keep the delays and the caching.
 - **Manuals:** don't automate bulk downloads from the LEMON manual site. The owner provides the zips.
 - **Design:** Blender/CAD look (tokens in `app/css/style.css` `:root`). Post-its stay yellow for notes/checklists and green for shopping.
 - **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.

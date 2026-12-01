@@ -36,6 +36,12 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
      model, pull manuals from lemon-manuals.la and match RockAuto? (answer in §12).
 3. Restart the server for them. (Done.)
 4. Put it on GitHub (`EMBoots/fb-garage`, private) and write this handoff.
+5. Add a **Summit Racing catalog like RockAuto** and **compare prices for a part without bouncing to external links**;
+   ideally Amazon / Harbor Freight without external links too. Then, mid-task: a **service history** section – previous jobs from
+   shops / previous owners plus my own jobs and projects, with timestamps.
+   - Summit (and most stores) block automated lookups → added **PartsGeek** (readable) and a **price compare** view instead.
+   - A desktop wrapper with a built-in store browser pane (pywebview/WebView2) was started and then **dropped at the owner's request:
+     the app must stay browser-based because the plan is to host it as a website.** Don't reintroduce a desktop app.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -58,6 +64,10 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
 | Checklists (per part, progress, reorder, paste many lines) | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
+| PartsGeek live catalog per car (derived from year/make/model) | done |
+| **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
+| Summit Racing: search link + clipper (no live catalog – blocked) | done |
+| **Service history** per car: shop / dealer / previous-owner / my jobs; date, time, end date, mileage, cost, type, status, parts, notes, timestamped progress log; timeline page, left list, per-part "last done", log from checklist, copy as text | done |
 | RockAuto live lookup per car (part types → listings with price/brand/image; part-number search) | done |
 | Amazon: search links, pasted-link cleanup (→ `/dp/ASIN`), clipper | done |
 | Harbor Freight: search links, clipper | done |
@@ -166,6 +176,7 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
     "manuals": ["v8", "base"],
     "rockauto": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381",
     "template": "fleetwood94",
+    "partsgeek": "" (optional override; default derived: https://www.partsgeek.com/catalog/<year>/<make_slug>/<model_slug>),
     "paint": { "body": "#6d1a2a", "roof": "#2b1418", "interior": "#8a6e57", "finish": "metallic",
                "overrides": { "<partId>": "#hex" }, "overrideFinish": { "<partId>": "paint|primer" } }
   }] }
@@ -178,6 +189,10 @@ Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timesta
 { "version": 1, "seeded": true,
   "notes": [{ "id", "title", "body" (markdown), "tags": [], "parts": [partId], "pinned": bool, "created", "updated" }],
   "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "created", "updated" }],
+  "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
+                "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
+                "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
+                "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id }, "created", "updated" }],
   "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
                  "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }] }
 ```
@@ -212,6 +227,9 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/rockauto/list?car=<id>&url=` | listings for a part-type URL (must start with the car's catalog URL) |
 | GET | `/api/rockauto/partnum?q=` | RockAuto part-number search |
 | GET | `/api/rockauto/vehicle?year=&make=&model=` | engine options → catalog URLs (used by Add car / Car settings) |
+| GET | `/api/partsgeek/types?car=<id>&q=` | matching PartsGeek part types for the car (catalog cached 30 days in `data/partsgeek/<year>_<make>_<model>.json`) |
+| GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
+| GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 
 `current_user(handler)` returns `"local"`; **every user-data path goes through it** – that's the hook for login.
 
@@ -238,7 +256,13 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 - Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
   `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
 - Checklists: `openChecklist`, `renderChecklist`.
-- Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` with panes `raPane` (RockAuto live) and
+- Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline, stats, filters, copy as text), `historyForm(entry, {onSave, onCancel})`,
+  `historyCard` (progress updates / mark done / edit / delete), `partHistory(box, partId)` (Part tab section with "last done … mi ago"), `bumpMileage` (raises
+  `car.mileage` when a job logs a higher odometer). Checklists have **Log in history** (prefills done steps + part). Workspace methods: `history`, `addHistory`,
+  `updateHistory`, `addHistoryLog`, `deleteHistory`, `historyForPart`, `historySorted`.
+- Price compare: `comparePane` (default tab of `openFinder`; calls `/api/compare`, per-store type dropdowns call `/api/<store>/list`), `STORES` map for the
+  Amazon / Harbor Freight / Summit panes (`storePane`).
+- Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
 - Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
@@ -301,6 +325,31 @@ Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner ro
 ---
 
 ## 9. Shopping sources – decisions
+
+Store probe results (plain server request with a browser User-Agent, Dec 2026):
+
+| Store | Result | In the app |
+|---|---|---|
+| RockAuto | real catalog | live catalog + compare |
+| PartsGeek | real catalog | live catalog + compare |
+| Summit Racing | Imperva/Incapsula bot check | search link + clipper |
+| Amazon | ~1.3 KB bot-check page; `X-Frame-Options: SAMEORIGIN` | search link + clipper + pasted links |
+| Harbor Freight | 403 PerimeterX captcha | search link + clipper |
+| AutoZone, 1A Auto | captcha | – |
+| O'Reilly, CarParts.com | Access Denied (Akamai) | – |
+| NAPA | Cloudflare challenge | – |
+| eBay | 403 | – (official Browse API exists, needs a free dev key) |
+| Advance Auto, Auto Parts Warehouse | no response | – |
+
+Never bypass these protections (no headless browsers, captcha solvers or scraping proxies).
+Legit future options: Amazon Product Advertising API (needs Amazon Associates keys), eBay Browse API (free developer key),
+store affiliate product feeds.
+
+- **PartsGeek**: vehicle page `https://www.partsgeek.com/ymm/<year>/<make>/<model>.html` (slugs: lowercase, non-alphanumerics → `_`, e.g. `town_car`)
+  links ~950–1200 part types `…/catalog/<year>/<make>/<model>/<category>/<type>.html[?rp=<subtype>]`. Listing pages have ~50 products,
+  each `div.product-info-container`: brand `span.product-title-red`, title `div.product-title`, `Part Number:`, `Notes:`, `Product Remark:`,
+  `Position:`, price `span.product-price[...]` → `<span>$</span>41.97`, list price `span.product-strike`, thumbnail in the preceding chunk
+  (`/assets/products/thumbn/…`). Parsed by `pg_parse_listing()`. Results cached 6 h in memory (shared `ra_cached`).
 - **RockAuto**: server fetches with a normal browser User-Agent; HTML is server-rendered and parses cleanly.
   - Car catalog URL: `https://www.rockauto.com/en/catalog/<make>,<year>,<model>,<engine>,<carcode>` (Fleetwood: `…,5.7l+v8,1027381`).
   - Part types are found by reading the car page's category links, then each category page (0.6 s pause between requests), cached 30 days in `data/rockauto/<carcode>.json`.
@@ -343,6 +392,13 @@ Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner ro
 ---
 
 ## 12. Roadmap / ideas (not started unless noted)
+0. **Hosting it as a website (owner's stated goal; keep everything browser-based).** Things to handle when that happens:
+   - logins first (below), HTTPS, bind to a public interface behind a reverse proxy (Caddy/nginx);
+   - the manuals are copyrighted LEMON content – keep them private to logged-in users, don't make them publicly crawlable;
+   - RockAuto/PartsGeek may treat a datacenter IP differently from a home PC – keep request volume low, keep caching, and be ready
+     for them to block; never work around a block;
+   - the clipper bookmarklet uses the site's origin, so it works the same once hosted (users re-drag it from the hosted site);
+   - move the per-user JSON files to SQLite if several people edit at once (the whole-document PUT is last-write-wins).
 1. **Local login for friends**: cookie session + password hash (e.g. `hashlib.scrypt`) in `data/users/<user>/auth.json`;
    set the user in `current_user()`; a tiny login page; maybe per-user admin. Bind to `0.0.0.0` only if friends connect over the LAN
    (then add CSRF/same-site cookies and don't expose without auth).
@@ -377,4 +433,7 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Shopping: RockAuto finder (brake pad → 44 listings for the Fleetwood), Amazon/HF panes, paste link, clipper:
   `fetch('/api/cars/fleetwood94/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'x',url:'https://www.amazon.com/dp/B000TEST12'})})` then focus the window → item appears.
 - Gizmo click axes; T / N collapse; drag splitters; global search (Ctrl+K) "oil pressure".
+- Compare: select Front calipers & pads → Parts & tools › Compare prices → ~94 listings (RockAuto 44 + PartsGeek 50), lowest marked; Front/Rear filter; switch PartsGeek type.
+- Service history: History tab › + Log → add a previous-owner entry and an in-progress project → add a progress update → Mark done; the part's Properties
+  shows "Last done"; a checklist's **Log in history** prefills the done steps. Logging a mileage higher than the car's raises `car.mileage` – reset it after tests.
 - Clean up any test cars/items afterwards (owner's real data lives in `data/users/local`).
