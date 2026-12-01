@@ -29,7 +29,10 @@
     let d = {};
     try { d = JSON.parse(decodeURIComponent(location.hash.slice(1) || '{}')); } catch { /* opened directly */ }
     const app = document.getElementById('app');
-    const garage = await fetch('/api/garage').then(r => r.json());
+    const gr = await fetch('/api/garage');
+    if (gr.status === 401) { location.href = '/login.html?next=' + encodeURIComponent('/clip.html' + location.hash); throw new Error('sign in'); }
+    const garage = await gr.json();
+    garage.cars = garage.cars.filter(c => c.role !== 'view');
     const src = d.url ? sourceOf(d.url) : '';
     const isTool = /harbor freight/i.test(src);
     const partOptions = (car) => `<option value="">— any part —</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(partName(p, car))}</option>`).join('')}</optgroup>`).join('')}`;
@@ -38,7 +41,7 @@
       <div class="prop"><label>Item</label><textarea class="field" id="name">${esc((d.name || '').slice(0, 300))}</textarea></div>
       <div class="prop"><label>Price</label><input class="field" id="price" value="${esc(d.price || '')}"></div>
       <div class="prop"><label>From</label><span class="src ${esc(src.split(' ')[0])}">${esc(src || 'unknown site')}</span></div>
-      <div class="prop"><label>Car</label><select class="field" id="car">${garage.cars.map(c => `<option value="${c.id}" ${c.id === garage.active ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="prop"><label>Car</label><select class="field" id="car">${garage.cars.map(c => `<option value="${c.id}" ${c.id === garage.active ? 'selected' : ''}>${esc(c.name)}${c.role === 'edit' ? ' (shared by ' + esc(c.owner) + ')' : ''}</option>`).join('')}</select></div>
       <div class="prop"><label>For part</label><select class="field" id="part"></select></div>
       <div class="prop"><label>Type</label><select class="field" id="kind"><option value="part">Part</option><option value="tool" ${isTool ? 'selected' : ''}>Tool</option><option value="supply">Supply / fluid</option></select></div>
       <div class="row" style="margin:12px 0 0 76px"><button class="btn primary" id="go">Add to shopping list</button><button class="btn" onclick="window.close()">Cancel</button></div>
@@ -54,7 +57,7 @@
         url, img: d.img || '', source: src, kind: document.getElementById('kind').value,
         part: document.getElementById('part').value, pn: (src === 'Amazon' ? asin(url) : '') || d.pn || '',
       };
-      const r = await fetch(`/api/cars/${carSel.value}/inbox`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(`/api/cars/${carSel.value}/inbox`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) });
       if (!r.ok) { alert('Could not add: ' + (await r.text())); return; }
       app.innerHTML = `<div class="done"><b>✓ Added</b>${esc(garage.cars.find(c => c.id === carSel.value).name)} · shopping list</div>`;
       setTimeout(() => window.close(), 1200);

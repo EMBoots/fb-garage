@@ -1,0 +1,111 @@
+# Hosting the Garage on your NAS at garage.frankbrown.it
+
+The NAS runs the whole app (pages + server) in Docker via Portainer. A free **Cloudflare Tunnel** publishes it at
+`https://garage.frankbrown.it` with automatic HTTPS.
+
+## Why Cloudflare Tunnel
+
+| Option | Cost | Custom domain | HTTPS | Opens router ports / shows home IP | Effort |
+|---|---|---|---|---|---|
+| **Cloudflare Tunnel** (recommended) | free | yes | automatic | **no** | low: one extra container |
+| Port-forward 80/443 + reverse proxy (Nginx Proxy Manager / Caddy) | free | yes | Let's Encrypt | yes, and ISPs sometimes block 80/443 | medium |
+| Tailscale Funnel | free | no (`*.ts.net` only) | automatic | no | low |
+| Static host (Cloudflare Pages / GitHub Pages) for the pages + NAS for the API | free | yes | automatic | still needs a tunnel or port-forward for the API, plus cross-site cookies | high, no benefit |
+
+The tunnel container connects *out* from your NAS to Cloudflare, so nothing on your network is exposed. Your home IP stays hidden, and it works behind CGNAT.
+
+---
+
+## 1. Put frankbrown.it on Cloudflare (one time)
+1. Make a free account at cloudflare.com → **Add a site** → `frankbrown.it` → **Free** plan.
+2. Cloudflare scans and imports your existing DNS records. **Check that your email (MX) and any website records came over** before switching.
+3. At your registrar, replace the nameservers with the two Cloudflare gives you. It usually takes minutes, sometimes up to a day.
+
+If frankbrown.it is already on Cloudflare, skip this.
+
+## 2. Create the tunnel
+1. Cloudflare dashboard → **Zero Trust** (the free plan is fine; it may ask for a payment method on file for the $0 plan) → **Networks → Tunnels → Create a tunnel**.
+2. Pick **Cloudflared**, name it `garage`, and choose **Docker**. Copy the long token after `--token` in the command it shows. That's your `TUNNEL_TOKEN`. You don't run the command; the stack does.
+3. **Public hostname**:
+   - Subdomain: `garage`
+   - Domain: `frankbrown.it`
+   - Service: **HTTP**, URL: `garage:8765`
+
+   `garage` is the container's name inside the stack, so no IP or port is needed.
+4. Save. Cloudflare creates the `garage.frankbrown.it` DNS record for you.
+
+## 3. Let the NAS pull the app image
+Every push to `main` makes GitHub Actions build the image `ghcr.io/emboots/fb-garage:latest` (Intel and ARM). Check the repo's **Actions** tab; the first build takes ~5 minutes.
+
+Because the repo is private, the image is private too. Give Portainer read access:
+1. GitHub → Settings → Developer settings → **Personal access tokens (classic)** → new token with only **`read:packages`**.
+2. Portainer → **Registries → Add registry → Custom registry**:
+   - Registry URL: `ghcr.io`
+   - Turn **Authentication** on
+   - Username: `EMBoots`
+   - Password: the token
+
+(Alternative: GitHub → your profile → Packages → `fb-garage` → Package settings → make it public. The image has the app code only: no manuals, accounts or notes.)
+
+## 4. Folders on the NAS
+Create two folders, e.g. on Synology `/volume1/docker/garage/data` and `/volume1/docker/garage/manuals`. Then copy these from the laptop (`C:\Users\fbrown\type shi\garag`):
+
+| From the laptop | To the NAS | Why |
+|---|---|---|
+| everything inside `manuals\` (the `v8` and `base` folders) | `garage/manuals/` | manual pages and diagrams |
+| `data\manuals.json`, `data\rockauto\`, `data\partsgeek\` | `garage/data/` | manual list + cached store catalogs (also created automatically if missing) |
+| `data\users\` (plus `data\cars\` and `data\accounts.json` if they exist) | `garage/data/` (same names) | **your current Fleetwood, notes, lists and history.** They move into your account at first sign-in. If you already set up an account on the laptop, `cars` + `accounts.json` bring that account along |
+| `data\manual.db`, `data\tree.json` (optional) | `garage/data/` | search index; if you skip them the container builds them on first start (a few minutes on a NAS) |
+
+The app runs as user id **1000** inside the container, and it needs write access to the `data` folder. Either give that folder to uid 1000, or set `user:` in the compose file to the folder owner's `uid:gid`. On Synology, SSH in and run `id <your user>`; that's often `1026:100`. If it's wrong, the container log says so.
+
+## 5. Deploy the stack in Portainer
+1. **Stacks → Add stack** → name `garage` → **Web editor** → paste [`docker-compose.yml`](../docker-compose.yml).
+2. **Environment variables**:
+
+   | Name | Value |
+   |---|---|
+   | `TUNNEL_TOKEN` | the token from step 2 |
+   | `GARAGE_DATA_DIR` | `/volume1/docker/garage/data` |
+   | `GARAGE_MANUALS_DIR` | `/volume1/docker/garage/manuals` |
+   | `GARAGE_LAN_PORT` | optional, default `8765`, for `http://<NAS-IP>:8765` at home |
+
+3. If your timezone isn't US Eastern, change `TZ` in the file.
+4. **Deploy the stack.**
+
+## 6. First sign-in
+1. Portainer → **Containers → garage → Logs**. Near the top:
+   `First-time setup: open the site and enter this setup code: ABCD-EF23`
+2. Open **https://garage.frankbrown.it** → enter the code → pick your user name and password. You're the admin, and your existing garage moves into your account.
+
+The setup code keeps a stranger who finds the URL before you from claiming the admin account. Alternatively, set `GARAGE_ADMIN_USER` and `GARAGE_ADMIN_PASSWORD` in the stack for the first start, then remove them.
+
+## 7. Add your buddies and share cars
+- **Accounts**: your name (top right) → **Manage accounts** → add a user name + temporary password and send it to them. They change it under their name → **Change password**. Admins can reset passwords and promote other admins.
+- **Sharing**: open a car → **Properties → Car tab → Sharing** → pick the person and **Can edit** or **View only**. It appears in their **Garage** menu as "shared by you".
+  - **Can edit**: notes, checklists, shopping list, service history, paint and details.
+  - **View only**: they can look at everything but nothing they change is saved.
+  - Only the owner can share, un-share or remove the car. Someone you shared with can **Leave** it.
+  - If two people edit the same car at once, the server merges both sets of changes, and open tabs pick up the other person's edits within ~10 s.
+
+Names and password hashes (scrypt, never plain text) live in `data/accounts.json` on the NAS. Sign-ins last 30 days. Repeated wrong passwords are slowed down (after 5 tries: 30 s, doubling, up to 15 min) and logged with the visitor's IP.
+
+## Updating
+Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Portainer → **Stacks → garage → Editor → Update the stack** with **Re-pull image** switched on. Data and manuals are untouched.
+
+## Backups
+Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list and history entry. The `manuals` folder can always be rebuilt from the LEMON zips.
+
+## Optional extra protection
+- **Cloudflare Access** (Zero Trust → Access → Applications, free for up to 50 users) can require an emailed one-time code *before* anyone reaches the Garage's sign-in page.
+- Cloudflare → Security → WAF: a rate-limiting rule on `/api/auth/login`.
+
+## Troubleshooting
+| Symptom | Fix |
+|---|---|
+| Log says `data folder ... isn't writable` | set `user:` in the compose file, or give the folder to uid 1000 |
+| `garage.frankbrown.it` shows a Cloudflare 502 / 1033 | tunnel service URL must be `http://garage:8765`; both containers must be in the same stack; check the `garage-tunnel` log |
+| `pull access denied` / `unauthorized` when deploying | add the ghcr.io registry credentials (step 3), or make the package public |
+| Signed in fine at home over `http://NAS-IP:8765` but not via the domain (or the reverse) | don't set `GARAGE_SECURE_COOKIE`; the app works out https vs http itself |
+| Manual sections empty | the manuals folder must contain `v8/1994 Cadillac Fleetwood V8-5.7L VIN P/…` and `base/1994 Cadillac Fleetwood Base/…` exactly as on the laptop |
+| Forgot the only admin password | stop the stack, delete `data/accounts.json` (cars and notes stay), start again, and use the new setup code. Cars stay owned by your old user name, so pick the same name. |

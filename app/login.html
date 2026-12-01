@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Garage</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23303030'/><path d='M5 20h22l-2-5-5-1-3-4h-7l-3 4-2 1z' fill='%23ffa033'/><circle cx='10' cy='21' r='3' fill='%23111'/><circle cx='22' cy='21' r='3' fill='%23111'/></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    body { display: flex; align-items: center; justify-content: center; min-height: 100vh; overflow: auto; padding: 20px; background: radial-gradient(ellipse at 50% 30%, #333 0%, #1b1b1b 75%); }
+    .card { width: min(380px, 100%); background: var(--area); border: 1px solid #3a3a3a; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; }
+    .card-h { height: 30px; background: var(--hdr); display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 500; border-bottom: 1px solid #1d1d1d; }
+    .card-h svg { color: var(--orange); width: 18px; height: 18px; }
+    form { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+    h1 { font-size: 17px; margin: 0; font-weight: 600; }
+    label { display: flex; flex-direction: column; gap: 3px; color: var(--text2); font-size: 11.5px; }
+    .field { height: 28px; font-size: 13px; padding: 0 8px; }
+    .code { font-family: var(--mono); letter-spacing: 2px; text-transform: uppercase; }
+    .btn.primary { height: 30px; font-size: 13px; margin-top: 4px; }
+    .err { color: #ff8a80; min-height: 16px; font-size: 12px; }
+    .note { font-size: 11.5px; color: var(--text2); line-height: 1.5; }
+    .note b { color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="card-h"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg>Garage</div>
+    <form id="f" autocomplete="on"><span class="spinner"></span></form>
+  </div>
+  <script>
+    const f = document.getElementById('f');
+    const next = new URLSearchParams(location.search).get('next') || '/';
+    const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+    const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
+    const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    fetch('/api/auth/status').then(r => r.json()).then(st => {
+      if (st.user) return location.replace(safeNext);
+      if (st.setup) {
+        f.innerHTML = `<h1>Set up your Garage</h1>
+          <div class="note">Create the first account; it becomes the admin. Admins add accounts for everyone else.
+            ${st.legacyCars ? `<br><b>Your existing garage (${st.legacyCars} car${st.legacyCars > 1 ? 's' : ''}) will be moved into this account.</b>` : ''}</div>
+          <label>Setup code <span class="faint">printed in the server log / container log</span><input class="field code" name="code" required placeholder="XXXX-XXXX" autocomplete="off"></label>
+          <label>User name<input class="field" name="user" required autocomplete="username" pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{1,31}"></label>
+          <label>Password <span class="faint">at least 8 characters</span><input class="field" name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+          <label>Password again<input class="field" name="password2" type="password" required minlength="8" autocomplete="new-password"></label>
+          <div class="err" id="err"></div>
+          <button class="btn primary">Create admin account</button>`;
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          if (f.password.value !== f.password2.value) return (document.getElementById('err').textContent = "Passwords don't match");
+          try { await post('/api/auth/setup', { code: f.code.value, user: f.user.value, password: f.password.value }); location.replace(safeNext); }
+          catch (er) { document.getElementById('err').textContent = er.message; }
+        };
+      } else {
+        f.innerHTML = `<h1>Sign in</h1>
+          <label>User name<input class="field" name="user" required autocomplete="username" autofocus></label>
+          <label>Password<input class="field" name="password" type="password" required autocomplete="current-password"></label>
+          <div class="err" id="err"></div>
+          <button class="btn primary">Sign in</button>
+          <div class="note">No account? Ask the garage's admin to add you.</div>`;
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          try { await post('/api/auth/login', { user: f.user.value, password: f.password.value }); location.replace(safeNext); }
+          catch (er) { document.getElementById('err').textContent = er.message; f.password.select(); }
+        };
+      }
+      f.querySelector('input')?.focus();
+    }).catch(() => { f.innerHTML = '<div class="err">Can\'t reach the Garage server.</div>'; });
+  </script>
+</body>
+</html>

@@ -1,25 +1,27 @@
 """
-Garage - local server.
+Garage server: serves the app and the LEMON manuals, full-text search, accounts and
+cars (see store.py), and RockAuto / PartsGeek lookups.
 
-Serves the app, the extracted LEMON manuals, full-text search, per-car workspaces
-(notes / checklists / shopping lists) and RockAuto lookups for each car.
-
-Data layout (ready for per-user logins later):
-    data/manuals.json                         registry of installed manuals
-    data/manual.db, data/tree.json            search index + manual trees
-    data/rockauto/<carcode>.json              cached RockAuto part types per vehicle
-    data/users/<user>/garage.json             that user's cars
-    data/users/<user>/cars/<car>/workspace.json
-    data/users/<user>/cars/<car>/inbox.json   items sent by the browser clipper
+Settings (environment variables, all optional):
+    GARAGE_PORT            port (default 8765)
+    GARAGE_HOST            bind address (default 127.0.0.1; the Docker image uses 0.0.0.0)
+    GARAGE_DATA            data folder: accounts, cars, search index (default ./data)
+    GARAGE_MANUALS         folder with the extracted LEMON manuals (default ./manuals)
+    GARAGE_ADMIN_USER      with GARAGE_ADMIN_PASSWORD: create this admin on first start
+    GARAGE_ADMIN_PASSWORD
+    GARAGE_SECURE_COOKIE   1 = always mark the login cookie Secure (automatic behind an https proxy)
 
     python server.py            -> http://localhost:8765
 """
 import html
+import http.cookies
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 import urllib.parse
@@ -27,25 +29,42 @@ import urllib.request
 import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import store
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(ROOT, "app")
-DATA = os.path.join(ROOT, "data")
-USERS = os.path.join(DATA, "users")
+DATA = os.path.abspath(os.environ.get("GARAGE_DATA") or os.path.join(ROOT, "data"))
+MANUALS = os.path.abspath(os.environ.get("GARAGE_MANUALS") or os.path.join(ROOT, "manuals"))
+SEED = os.path.join(ROOT, "seed") if os.path.isdir(os.path.join(ROOT, "seed")) else os.path.join(ROOT, "data")
+HOST = os.environ.get("GARAGE_HOST") or "127.0.0.1"
 PORT = int(os.environ.get("GARAGE_PORT") or os.environ.get("PORT") or "8765")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 RA_BASE = "https://www.rockauto.com/en/catalog/"
+store.init(DATA)
 
 _reg_cache = {"mtime": 0, "dirs": {}, "reg": {}}
+
+
+def manual_dir(d):
+    """Registry paths are relative to the manuals folder (older entries start with 'manuals/')."""
+    if os.path.isabs(d):
+        return d
+    d = d.replace("\\", "/")
+    if d.startswith("manuals/"):
+        d = d[len("manuals/"):]
+    return os.path.join(MANUALS, d)
 
 
 def registry():
     """Installed manuals (data/manuals.json), reloaded when the file changes."""
     path = os.path.join(DATA, "manuals.json")
+    if not os.path.exists(path):
+        return {"mtime": 0, "dirs": {}, "reg": {}}
     mt = os.path.getmtime(path)
     if mt != _reg_cache["mtime"]:
         with open(path, encoding="utf-8") as f:
             reg = json.load(f)
-        _reg_cache.update(mtime=mt, reg=reg, dirs={k: os.path.join(ROOT, v["dir"]) for k, v in reg.items()})
+        _reg_cache.update(mtime=mt, reg=reg, dirs={k: manual_dir(v["dir"]) for k, v in reg.items()})
     return _reg_cache
 
 
@@ -420,119 +439,91 @@ def compare(car, q):
     return res
 
 
-# --------------------------------------------------------------- garages ----
-_ws_lock = threading.Lock()
-SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
-
-DEFAULT_CAR = {
-    "id": "fleetwood94", "name": "1994 Cadillac Fleetwood", "nickname": "",
-    "year": 1994, "make": "Cadillac", "model": "Fleetwood", "trim": "Base",
-    "engine": "5.7L LT1", "trans": "4L60-E", "vin": "", "mileage": "",
-    "manuals": ["v8", "base"],
-    "rockauto": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381",
-    "template": "fleetwood94",
-    "paint": {"body": "#6d1a2a", "roof": "#2b1418", "interior": "#8a6e57", "finish": "metallic", "overrides": {}},
-}
-
-
-def current_user(handler):
-    # Single local user for now. A login would set this from a session cookie;
-    # every path below is already scoped by user.
-    return "local"
+# ------------------------------------------------------------- start-up ----
+def seed_data():
+    """First start with an empty data folder (e.g. a new Docker volume): copy in the defaults shipped with the app."""
+    os.makedirs(DATA, exist_ok=True)
+    if os.path.normpath(SEED) == os.path.normpath(DATA):
+        return
+    for rel in ("manuals.json",):
+        src, dst = os.path.join(SEED, rel), os.path.join(DATA, rel)
+        if os.path.exists(src) and not os.path.exists(dst):
+            shutil.copyfile(src, dst)
+    for sub in ("rockauto", "partsgeek"):
+        sd = os.path.join(SEED, sub)
+        if os.path.isdir(sd):
+            os.makedirs(os.path.join(DATA, sub), exist_ok=True)
+            for fn in os.listdir(sd):
+                if not os.path.exists(os.path.join(DATA, sub, fn)):
+                    shutil.copyfile(os.path.join(sd, fn), os.path.join(DATA, sub, fn))
 
 
-def user_dir(user):
-    return os.path.join(USERS, user)
-
-
-def car_dir(user, car_id):
-    if not SAFE_ID.match(car_id or ""):
-        raise ValueError("bad car id")
-    return os.path.join(user_dir(user), "cars", car_id)
-
-
-def read_json(path, default):
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    return default
-
-
-def write_json(path, obj):
-    with _ws_lock:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, indent=1)
-        if os.path.exists(path):
-            shutil.copyfile(path, path + ".bak")
-        os.replace(tmp, path)
-
-
-def garage_load(user):
-    g = read_json(os.path.join(user_dir(user), "garage.json"), None)
-    if g is None:
-        g = {"cars": [json.loads(json.dumps(DEFAULT_CAR))], "active": DEFAULT_CAR["id"]}
-        write_json(os.path.join(user_dir(user), "garage.json"), g)
-    return g
-
-
-def garage_save(user, g):
-    for c in g.get("cars", []):
-        if not SAFE_ID.match(c.get("id", "")):
-            raise ValueError("bad car id " + str(c.get("id")))
-    write_json(os.path.join(user_dir(user), "garage.json"), g)
-
-
-def new_car_id(g, car):
-    base = re.sub(r"[^a-z0-9]+", "", f"{car.get('make', '')}{car.get('model', '')}".lower())[:20] or "car"
-    base += str(car.get("year", ""))[-2:]
-    cid, n = base, 2
-    ids = {c["id"] for c in g["cars"]}
-    while cid in ids:
-        cid, n = f"{base}-{n}", n + 1
-    return cid
-
-
-def migrate():
-    """One-time moves from the single-car layout."""
-    old_ws = os.path.join(DATA, "workspace.json")
-    if os.path.exists(old_ws):
-        target = os.path.join(car_dir("local", DEFAULT_CAR["id"]), "workspace.json")
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        if not os.path.exists(target):
-            shutil.move(old_ws, target)
-            print("moved data/workspace.json ->", os.path.relpath(target, ROOT))
-        elif os.path.getmtime(old_ws) > os.path.getmtime(target):
-            # an old copy of the server kept saving after the first move: keep the newer file
-            shutil.copyfile(target, target + ".pre-migrate")
-            shutil.move(old_ws, target)
-            print("newer data/workspace.json moved in; previous copy kept as workspace.json.pre-migrate")
-        else:
-            os.replace(old_ws, os.path.join(os.path.dirname(target), "workspace.old-layout.json"))
-        for ext in (".bak", ".tmp"):
-            if os.path.exists(old_ws + ext):
-                os.remove(old_ws + ext)
+def migrate_files():
     old_ra = os.path.join(DATA, "rockauto_types.json")
     if os.path.exists(old_ra):
         os.makedirs(os.path.join(DATA, "rockauto"), exist_ok=True)
         shutil.move(old_ra, os.path.join(DATA, "rockauto", "1027381.json"))
-    garage_load("local")
+    store.migrate_old_files()
 
 
-def find_car(user, car_id):
-    return next((c for c in garage_load(user)["cars"] if c["id"] == car_id), None)
+SETUP = {"code": None}
+
+
+def setup_code():
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(8))
+    return raw[:4] + "-" + raw[4:]
 
 
 # ---------------------------------------------------------------- server ----
+COOKIE = "garage_session"
+PUBLIC = ("/login.html", "/css/", "/js/", "/favicon.ico", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
+CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave))?")
+
+
 class Handler(SimpleHTTPRequestHandler):
+    server_version = "Garage"
+    sys_version = ""
+
     def log_message(self, fmt, *args):
         pass
 
+    # ---- helpers
+    def client_ip(self):
+        return (self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                or self.client_address[0])
+
+    def is_https(self):
+        return os.environ.get("GARAGE_SECURE_COOKIE") == "1" or self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+
+    def session_token(self):
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return None
+        return c[COOKIE].value if COOKIE in c else None
+
+    def user(self):
+        if not hasattr(self, "_user"):
+            self._user = store.session_user(self.session_token())
+        return self._user
+
+    def set_cookie(self, token, max_age):
+        parts = [f"{COOKIE}={token}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={max_age}"]
+        if self.is_https():
+            parts.append("Secure")
+        self._cookie = "; ".join(parts)
+
     def end_headers(self):
-        # app code should always be fresh; manual images can be cached
         if not self.path.startswith("/m/"):
             self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        if getattr(self, "_cookie", None):
+            self.send_header("Set-Cookie", self._cookie)
+            self._cookie = None
         super().end_headers()
 
     def send_json(self, obj, code=200):
@@ -543,6 +534,42 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+    def redirect(self, location):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def body_json(self):
+        n = int(self.headers.get("Content-Length", 0))
+        if n > 8 * 1024 * 1024:
+            raise ValueError("request too large")
+        return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+
+    def guard(self):
+        """Returns the signed-in user, 'public' for public paths, or None after answering 401 / redirecting to login."""
+        path = urllib.parse.urlsplit(self.path).path
+        if any(path == x or (x.endswith("/") and path.startswith(x)) for x in PUBLIC):
+            return "public"
+        u = self.user()
+        if u:
+            return u
+        if path.startswith("/api/") or path.startswith("/m/") or path.startswith("/data/"):
+            self.send_json({"error": "sign in required", "login": True}, 401)
+        else:
+            self.redirect("/login.html?next=" + urllib.parse.quote(self.path, safe=""))
+        return None
+
+    def csrf_ok(self):
+        if self.headers.get("X-Garage") == "1":
+            return True
+        self.send_json({"error": "missing X-Garage header"}, 403)
+        return False
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
 
     def translate_path(self, path):
         path = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
@@ -560,163 +587,297 @@ class Handler(SimpleHTTPRequestHandler):
         full = os.path.normpath(os.path.join(APP, rel))
         return full if full.startswith(os.path.normpath(APP)) else os.path.join(APP, "__missing__")
 
-    def body_json(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+    def car_for(self, user, car_id, need="view"):
+        car, _ = store.require(user, car_id, need)
+        return car
+
+    def handle_errors(self, fn):
+        try:
+            return fn()
+        except store.Denied as e:
+            return self.send_json({"error": str(e)}, 403)
+        except (ValueError, KeyError) as e:
+            return self.send_json({"error": str(e)}, 400)
+        except Exception as e:  # network errors etc.
+            return self.send_json({"error": str(e)}, 502)
+
+    # ---- GET
+    def do_HEAD(self):
+        if self.guard():
+            super().do_HEAD()
 
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
-        user = current_user(self)
+        if u.path == "/api/health":
+            return self.send_json({"ok": True})
+        if u.path == "/api/auth/status":
+            me = self.user()
+            legacy = store.legacy_garage()
+            return self.send_json({"setup": not store.has_users(), "user": me, "admin": store.is_admin(me) if me else False,
+                                   "legacyCars": len(legacy["cars"]) if legacy else 0})
+        user = self.guard()
+        if not user:
+            return
+        if user == "public":
+            return super().do_GET()
         ms = [x for x in q.get("ms", "").split(",") if x] or None
-        try:
-            if u.path == "/api/me":
-                return self.send_json({"user": user, "login": False})
-            if u.path == "/api/manuals":
-                return self.send_json({k: {"label": v["label"], "short": v.get("short", k)} for k, v in registry()["reg"].items()})
-            if u.path == "/api/garage":
-                return self.send_json(garage_load(user))
-            m = re.fullmatch(r"/api/cars/([^/]+)/(workspace|inbox)", u.path)
-            if m:
-                path = os.path.join(car_dir(user, m.group(1)), m.group(2) + ".json")
-                empty = {"notes": [], "checklists": [], "shopping": [], "version": 1} if m.group(2) == "workspace" else []
-                return self.send_json(read_json(path, empty))
-            if u.path == "/api/search":
-                return self.send_json(search(q.get("q", ""), int(q.get("limit", 60)), ms))
-            if u.path == "/api/page":
-                pg = manual_page(q.get("m"), q.get("p", 0))
-                return self.send_json(pg or {"error": "not found"}, 200 if pg else 404)
-            if u.path == "/api/labor":
-                return self.send_json(labor(q.get("m"), q.get("p", 0)) or {"rows": []})
-            if u.path == "/api/partsinfo":
-                return self.send_json(parts_info(q.get("q", ""), manuals=ms))
-            if u.path.startswith("/api/partsgeek/") or u.path == "/api/compare":
-                car = find_car(user, q.get("car", ""))
-                if not car:
-                    return self.send_json({"error": "no such car"}, 404)
-                if u.path == "/api/compare":
-                    return self.send_json(compare(car, q.get("q", "")))
-                if u.path == "/api/partsgeek/types":
-                    return self.send_json(pg_match_types(car, q.get("q", "")))
-                if u.path == "/api/partsgeek/list":
-                    url = q.get("url", "")
-                    if not url.startswith(pg_base(car) + "/"):
-                        return self.send_json({"error": "only this car's PartsGeek catalog is allowed"}, 400)
-                    return self.send_json({"url": url, "items": ra_cached(url, lambda x: pg_parse_listing(http_get(x), x))})
-            if u.path.startswith("/api/rockauto/"):
-                car = find_car(user, q.get("car", "")) if q.get("car") else None
-                car_url = (car or {}).get("rockauto", "")
-                if u.path == "/api/rockauto/types":
-                    return self.send_json(ra_match_types(car_url, q.get("q", "")))
-                if u.path == "/api/rockauto/list":
-                    url = q.get("url", "")
-                    if not car_url or not url.startswith(car_url + ","):
-                        return self.send_json({"error": "only this car's RockAuto catalog is allowed"}, 400)
-                    items = ra_cached(url, lambda x: ra_parse_listing(http_get(x)))
-                    return self.send_json({"url": url, "items": items})
-                if u.path == "/api/rockauto/partnum":
-                    pn = re.sub(r"[^A-Za-z0-9\-]", "", q.get("q", ""))
-                    url = "https://www.rockauto.com/en/partsearch/?partnum=" + pn
-                    items = ra_cached(url, lambda x: ra_parse_listing(http_get(x))) if pn else []
-                    return self.send_json({"url": url, "items": items})
-                if u.path == "/api/rockauto/vehicle":
-                    return self.send_json(ra_find_vehicle(q.get("year", "0"), q.get("make", ""), q.get("model", "")))
-        except ValueError as e:
-            return self.send_json({"error": str(e)}, 400)
-        except Exception as e:  # network errors etc.
-            return self.send_json({"error": str(e)}, 502)
-        return super().do_GET()
+        return self.handle_errors(lambda: self.get_api(u, q, user, ms))
+
+    def get_api(self, u, q, user, ms):
+        if not u.path.startswith("/api/"):
+            return SimpleHTTPRequestHandler.do_GET(self)
+        if u.path == "/api/me":
+            return self.send_json({"user": user, "admin": store.is_admin(user), "login": True})
+        if u.path == "/api/users":   # names only, for sharing
+            return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
+        if u.path == "/api/admin/users":
+            if not store.is_admin(user):
+                raise store.Denied("admins only")
+            return self.send_json(store.list_users())
+        if u.path == "/api/manuals":
+            return self.send_json({k: {"label": v["label"], "short": v.get("short", k)} for k, v in registry()["reg"].items()})
+        if u.path == "/api/garage":
+            return self.send_json(store.cars_for(user))
+        m = CAR_RE.fullmatch(u.path)
+        if m:
+            cid, sub = m.group(1), m.group(2)
+            car, role = store.require(user, cid, "view")
+            if sub == "workspace":
+                return self.send_json(dict(store.get_workspace(cid), role=role))
+            if sub == "rev":
+                return self.send_json({"rev": store.workspace_rev(cid)})
+            if sub == "inbox":
+                store.require(user, cid, "edit")
+                return self.send_json(store.read_json(store.inbox_path(cid), []))
+            if sub is None:
+                return self.send_json(dict(car, role=role))
+        if u.path == "/api/search":
+            return self.send_json(search(q.get("q", ""), int(q.get("limit", 60)), ms))
+        if u.path == "/api/page":
+            pg = manual_page(q.get("m"), q.get("p", 0))
+            return self.send_json(pg or {"error": "not found"}, 200 if pg else 404)
+        if u.path == "/api/labor":
+            return self.send_json(labor(q.get("m"), q.get("p", 0)) or {"rows": []})
+        if u.path == "/api/partsinfo":
+            return self.send_json(parts_info(q.get("q", ""), manuals=ms))
+        if u.path.startswith("/api/partsgeek/") or u.path == "/api/compare":
+            car = self.car_for(user, q.get("car", ""))
+            if u.path == "/api/compare":
+                return self.send_json(compare(car, q.get("q", "")))
+            if u.path == "/api/partsgeek/types":
+                return self.send_json(pg_match_types(car, q.get("q", "")))
+            if u.path == "/api/partsgeek/list":
+                url = q.get("url", "")
+                if not url.startswith(pg_base(car) + "/"):
+                    return self.send_json({"error": "only this car's PartsGeek catalog is allowed"}, 400)
+                return self.send_json({"url": url, "items": ra_cached(url, lambda x: pg_parse_listing(http_get(x), x))})
+        if u.path.startswith("/api/rockauto/"):
+            if u.path == "/api/rockauto/partnum":
+                pn = re.sub(r"[^A-Za-z0-9\-]", "", q.get("q", ""))
+                url = "https://www.rockauto.com/en/partsearch/?partnum=" + pn
+                items = ra_cached(url, lambda x: ra_parse_listing(http_get(x))) if pn else []
+                return self.send_json({"url": url, "items": items})
+            if u.path == "/api/rockauto/vehicle":
+                return self.send_json(ra_find_vehicle(q.get("year", "0"), q.get("make", ""), q.get("model", "")))
+            car_url = self.car_for(user, q.get("car", "")).get("rockauto", "")
+            if u.path == "/api/rockauto/types":
+                return self.send_json(ra_match_types(car_url, q.get("q", "")))
+            if u.path == "/api/rockauto/list":
+                url = q.get("url", "")
+                if not car_url or not url.startswith(car_url + ","):
+                    return self.send_json({"error": "only this car's RockAuto catalog is allowed"}, 400)
+                return self.send_json({"url": url, "items": ra_cached(url, lambda x: ra_parse_listing(http_get(x)))})
+        return self.send_json({"error": "not found"}, 404)
+
+    # ---- POST / PUT / DELETE
+    def do_POST(self):
+        if not self.csrf_ok():
+            return
+        u = urllib.parse.urlsplit(self.path)
+        if u.path in ("/api/auth/login", "/api/auth/setup", "/api/auth/logout"):
+            return self.handle_errors(lambda: self.auth(u.path))
+        user = self.guard()
+        if not user or user == "public":
+            return
+        return self.handle_errors(lambda: self.post_api(u, user))
+
+    def auth(self, path):
+        if path == "/api/auth/logout":
+            store.end_session(self.session_token())
+            self.set_cookie("", 0)
+            return self.send_json({"ok": True})
+        body = self.body_json()
+        name, password = store.norm_user(body.get("user")), body.get("password") or ""
+        if path == "/api/auth/setup":
+            if store.has_users():
+                raise store.Denied("setup is already done; sign in instead")
+            if not SETUP["code"] or body.get("code", "").strip().upper() != SETUP["code"]:
+                print(f"[auth] wrong setup code from {self.client_ip()}", flush=True)
+                raise store.Denied("wrong setup code (it's printed in the server log)")
+            store.create_user(name, password, admin=True)
+            claimed = store.claim_legacy(name)
+            SETUP["code"] = None
+            print(f"[auth] admin account '{name}' created" + (f"; {claimed} existing car(s) moved into it" if claimed else ""), flush=True)
+            self.set_cookie(store.new_session(name, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
+            return self.send_json({"ok": True, "user": name, "claimed": claimed})
+        # login
+        keys = [f"ip:{self.client_ip()}", f"user:{name}"]
+        wait = max(store.throttle_wait(k) for k in keys)
+        if wait:
+            return self.send_json({"error": f"too many attempts; try again in {wait} s"}, 429)
+        if not store.verify(name, password):
+            for k in keys:
+                store.throttle_fail(k)
+            print(f"[auth] failed sign-in for '{name}' from {self.client_ip()}", flush=True)
+            return self.send_json({"error": "wrong user name or password"}, 401)
+        for k in keys:
+            store.throttle_ok(k)
+        self.set_cookie(store.new_session(name, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
+        return self.send_json({"ok": True, "user": name})
+
+    def post_api(self, u, user):
+        body = self.body_json()
+        if u.path == "/api/auth/password":
+            if not store.verify(user, body.get("old", "")):
+                raise store.Denied("current password is wrong")
+            store.set_password(user, body.get("new", ""))
+            self.set_cookie(store.new_session(user, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
+            return self.send_json({"ok": True})
+        if u.path == "/api/admin/users":
+            if not store.is_admin(user):
+                raise store.Denied("admins only")
+            name = store.create_user(body.get("user"), body.get("password", ""), admin=bool(body.get("admin")), display=body.get("display", ""))
+            print(f"[auth] '{user}' created account '{name}'", flush=True)
+            return self.send_json({"ok": True, "user": name})
+        if u.path == "/api/cars":
+            return self.send_json(store.create_car(user, body))
+        m = CAR_RE.fullmatch(u.path)
+        if m and m.group(2) == "inbox":   # browser clipper: append; the app merges it into the shopping list
+            cid = m.group(1)
+            store.require(user, cid, "edit")
+            item = {k: str(body.get(k, ""))[:2000] for k in ("name", "url", "price", "img", "source", "kind", "part", "notes", "pn")}
+            item["id"] = uuid.uuid4().hex[:12]
+            inbox = store.read_json(store.inbox_path(cid), [])
+            inbox.append(item)
+            store.write_json(store.inbox_path(cid), inbox)
+            return self.send_json({"ok": True})
+        if m and m.group(2) == "leave":
+            store.leave_car(user, m.group(1))
+            return self.send_json(store.cars_for(user))
+        return self.send_json({"error": "not found"}, 404)
 
     def do_PUT(self):
+        if not self.csrf_ok():
+            return
+        user = self.guard()
+        if not user or user == "public":
+            return
         u = urllib.parse.urlsplit(self.path)
-        user = current_user(self)
-        try:
-            if u.path == "/api/garage":
-                garage_save(user, self.body_json())
-                return self.send_json({"ok": True})
-            m = re.fullmatch(r"/api/cars/([^/]+)/workspace", u.path)
-            if m:
-                write_json(os.path.join(car_dir(user, m.group(1)), "workspace.json"), self.body_json())
-                return self.send_json({"ok": True, "saved": time.time()})
-        except Exception as e:
-            return self.send_json({"error": str(e)}, 400)
-        return self.send_json({"error": "no"}, 404)
+        return self.handle_errors(lambda: self.put_api(u, user))
 
-    def do_POST(self):
-        u = urllib.parse.urlsplit(self.path)
-        user = current_user(self)
-        try:
-            if u.path == "/api/cars":
-                car = self.body_json()
-                g = garage_load(user)
-                base = json.loads(json.dumps(DEFAULT_CAR))
-                base.update({"manuals": [], "rockauto": "", "vin": "", "mileage": "", "nickname": ""})
-                base.update({k: v for k, v in car.items() if k != "id"})
-                base["id"] = new_car_id(g, base)
-                g["cars"].append(base)
-                g["active"] = base["id"]
-                garage_save(user, g)
-                return self.send_json(base)
-            m = re.fullmatch(r"/api/cars/([^/]+)/inbox", u.path)
-            if m:   # browser clipper: append; the app merges it into the shopping list
-                if not find_car(user, m.group(1)):
-                    return self.send_json({"error": "no such car"}, 404)
-                item = self.body_json()
-                item = {k: str(item.get(k, ""))[:2000] for k in ("name", "url", "price", "img", "source", "kind", "part", "notes", "pn")}
-                item["id"] = uuid.uuid4().hex[:12]
-                path = os.path.join(car_dir(user, m.group(1)), "inbox.json")
-                inbox = read_json(path, [])
-                inbox.append(item)
-                write_json(path, inbox)
-                return self.send_json({"ok": True})
-        except Exception as e:
-            return self.send_json({"error": str(e)}, 400)
-        return self.send_json({"error": "no"}, 404)
+    def put_api(self, u, user):
+        body = self.body_json()
+        if u.path == "/api/garage":   # car order + last open car
+            g = store.garage(user)
+            if "active" in body:
+                g["active"] = body["active"]
+            if isinstance(body.get("order"), list):
+                g["order"] = [str(x) for x in body["order"]][:500]
+            store.save_garage(user, g)
+            return self.send_json({"ok": True})
+        m = re.fullmatch(r"/api/admin/users/([a-z0-9][a-z0-9_.-]{1,31})", u.path)
+        if m:
+            if not store.is_admin(user):
+                raise store.Denied("admins only")
+            if body.get("password"):
+                store.set_password(m.group(1), body["password"])
+            if "admin" in body:
+                store.set_admin(m.group(1), bool(body["admin"]))
+            return self.send_json({"ok": True})
+        m = CAR_RE.fullmatch(u.path)
+        if m:
+            cid, sub = m.group(1), m.group(2)
+            if sub is None:
+                return self.send_json(store.update_car(user, cid, body))
+            if sub == "shares":
+                return self.send_json(store.set_shares(user, cid, body.get("shares", [])))
+            if sub == "workspace":
+                rev, merged = store.put_workspace(user, cid, body.get("doc") or {}, body.get("rev"))
+                return self.send_json({"ok": True, "rev": rev, "merged": merged})
+        return self.send_json({"error": "not found"}, 404)
 
     def do_DELETE(self):
+        if not self.csrf_ok():
+            return
+        user = self.guard()
+        if not user or user == "public":
+            return
         u = urllib.parse.urlsplit(self.path)
-        user = current_user(self)
-        try:
-            m = re.fullmatch(r"/api/cars/([^/]+)/inbox", u.path)
-            if m:   # the app took these items
-                ids = set(dict(urllib.parse.parse_qsl(u.query)).get("ids", "").split(","))
-                path = os.path.join(car_dir(user, m.group(1)), "inbox.json")
-                write_json(path, [i for i in read_json(path, []) if i.get("id") not in ids])
-                return self.send_json({"ok": True})
-            m = re.fullmatch(r"/api/cars/([^/]+)", u.path)
-            if m:   # removes the car from the garage; its folder is moved aside, not deleted
-                g = garage_load(user)
-                if len(g["cars"]) <= 1:
-                    return self.send_json({"error": "a garage needs at least one car"}, 400)
-                g["cars"] = [c for c in g["cars"] if c["id"] != m.group(1)]
-                if g.get("active") == m.group(1):
-                    g["active"] = g["cars"][0]["id"]
-                garage_save(user, g)
-                d = car_dir(user, m.group(1))
-                if os.path.isdir(d):
-                    trash = os.path.join(user_dir(user), "removed-cars", f"{m.group(1)}-{int(time.time())}")
-                    os.makedirs(os.path.dirname(trash), exist_ok=True)
-                    shutil.move(d, trash)
-                return self.send_json(g)
-        except Exception as e:
-            return self.send_json({"error": str(e)}, 400)
-        return self.send_json({"error": "no"}, 404)
+        return self.handle_errors(lambda: self.delete_api(u, user))
+
+    def delete_api(self, u, user):
+        m = re.fullmatch(r"/api/admin/users/([a-z0-9][a-z0-9_.-]{1,31})", u.path)
+        if m:
+            if not store.is_admin(user):
+                raise store.Denied("admins only")
+            store.delete_user(m.group(1), user)
+            print(f"[auth] '{user}' deleted account '{m.group(1)}'", flush=True)
+            return self.send_json({"ok": True})
+        m = CAR_RE.fullmatch(u.path)
+        if m and m.group(2) == "inbox":
+            store.require(user, m.group(1), "edit")
+            ids = set(dict(urllib.parse.parse_qsl(u.query)).get("ids", "").split(","))
+            path = store.inbox_path(m.group(1))
+            store.write_json(path, [i for i in store.read_json(path, []) if i.get("id") not in ids])
+            return self.send_json({"ok": True})
+        if m and m.group(2) is None:   # the folder is moved to removed-cars/, not deleted
+            store.remove_car(user, m.group(1))
+            return self.send_json(store.cars_for(user))
+        return self.send_json({"error": "not found"}, 404)
 
 
 def main():
-    if not os.path.exists(os.path.join(DATA, "manual.db")):
-        print("Index not found - building it first (takes ~30s)...")
-        import subprocess, sys
-        subprocess.check_call([sys.executable, os.path.join(ROOT, "tools", "build_index.py")])
-    migrate()
-    ThreadingHTTPServer.allow_reuse_address = False  # on Windows, True lets two servers share a port silently
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        os.makedirs(DATA, exist_ok=True)
+        probe = os.path.join(DATA, ".write-test")
+        with open(probe, "w") as f:
+            f.write("ok")
+        os.remove(probe)
+    except OSError as e:
+        uid = os.getuid() if hasattr(os, "getuid") else "?"
+        print(f"The data folder {DATA} isn't writable ({e}).", flush=True)
+        print(f"Give it to user id {uid}, or set `user:` in docker-compose.yml to the folder owner's uid:gid.", flush=True)
+        sys.exit(1)
+    seed_data()
+    migrate_files()
+    if not os.path.exists(os.path.join(DATA, "manual.db")):
+        if any(os.path.isdir(d) for d in manual_dirs().values()):
+            print("Search index not found - building it (about 30 s per manual)...", flush=True)
+            import subprocess
+            subprocess.check_call([sys.executable, os.path.join(ROOT, "tools", "build_index.py")])
+        else:
+            print(f"No manuals found in {MANUALS} - the app runs without manual content until you add them.", flush=True)
+    if not store.has_users():
+        au, ap = os.environ.get("GARAGE_ADMIN_USER"), os.environ.get("GARAGE_ADMIN_PASSWORD")
+        if au and ap:
+            store.create_user(au, ap, admin=True)
+            n = store.claim_legacy(au)
+            print(f"Created admin account '{store.norm_user(au)}' from GARAGE_ADMIN_USER" + (f"; moved {n} existing car(s) into it" if n else ""), flush=True)
+        else:
+            SETUP["code"] = setup_code()
+            print("=" * 64, flush=True)
+            print(f"  First-time setup: open the site and enter this setup code: {SETUP['code']}", flush=True)
+            print("=" * 64, flush=True)
+    ThreadingHTTPServer.allow_reuse_address = False  # on Windows, True lets two servers share a port silently
+    ThreadingHTTPServer.daemon_threads = True
+    try:
+        srv = ThreadingHTTPServer((HOST, PORT), Handler)
     except OSError:
         print(f"Port {PORT} is already in use - the Garage is probably already running in another window.")
         print(f"Close that window first, or open http://localhost:{PORT}")
         return
-    print(f"Garage running at http://localhost:{PORT}  (Ctrl+C to stop)")
+    print(f"Garage running at http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}  (data: {DATA})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

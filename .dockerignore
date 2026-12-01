@@ -1,0 +1,17 @@
+.git
+.github
+.claude
+docs
+manuals
+data/users
+data/cars
+data/accounts.json
+data/sessions.json
+data/removed-cars
+data/manual.db*
+data/tree.json
+**/__pycache__
+**/*.pyc
+**/*.bak
+**/*.tmp
+*.bat

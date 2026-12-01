@@ -25,3 +25,8 @@ desktop.ini
 # Local Claude Code settings (machine-specific permissions)
 .claude/settings.local.json
 .claude/worktrees/
+
+# Accounts and sign-in sessions (password hashes) never go into git
+/data/accounts.json
+/data/sessions.json
+/data/users/_migrated-*/

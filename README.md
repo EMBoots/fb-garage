@@ -4,8 +4,11 @@ A local repair workspace for your cars. Each car keeps its own manuals, 3D model
 
 Picking this up in a new Claude / Codex session or on another machine? Read **[docs/HANDOFF.md](docs/HANDOFF.md)** for the full picture, and **[AGENTS.md](AGENTS.md)** for the working rules. After cloning, the manuals have to be rebuilt from the LEMON zips (HANDOFF §3).
 
+## Hosting it (NAS + garage.frankbrown.it)
+See **[docs/HOSTING.md](docs/HOSTING.md)**: Docker/Portainer stack, Cloudflare Tunnel, first sign-in, accounts and sharing.
+
 ## Start it
-Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Only one copy can run at a time. If a second copy finds the port taken, it says so and exits.
+Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. The first start prints a **setup code** in the console window; enter it on the page to create your admin account (your existing garage moves into it). Only one copy can run at a time. If a second copy finds the port taken, it says so and exits.
 
 ## Layout (Blender-style)
 - **Top bar**:
@@ -47,10 +50,13 @@ Only the Fleetwood body exists as a 3D model so far. Other cars use it as a stan
 
 ## Data
 ```
-data/manuals.json                       installed manuals
-data/manual.db, data/tree.json          search index (python tools/build_index.py [key])
-data/rockauto/<carcode>.json            cached RockAuto part types per vehicle
-data/users/<user>/garage.json           a user's cars
-data/users/<user>/cars/<car>/workspace.json   notes, checklists, shopping list
+data/manuals.json                         installed manuals
+data/manual.db, data/tree.json            search index (python tools/build_index.py [key])
+data/rockauto/, data/partsgeek/           cached store catalogs per vehicle
+data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and sign-ins – never committed
+data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with
+data/cars/<car>/workspace.json            its notes, checklists, shopping list, service history
+data/users/<user>/garage.json             that person's car order
 ```
-Everything is stored per user. For now there is one user, `local`. A login only has to set the user in `current_user()` in `server.py`.
+Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
+Before the first sign-in, a single-user garage may still be in `data/users/local/`; it moves into the first admin account.

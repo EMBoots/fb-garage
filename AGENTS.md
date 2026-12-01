@@ -21,6 +21,8 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Manuals:** don't automate bulk downloads from the LEMON manual site. The owner provides the zips.
 - **Design:** Blender/CAD look (tokens in `app/css/style.css` `:root`). Post-its stay yellow for notes/checklists and green for shopping.
 - **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.
-- **Login:** every user-data path goes through `current_user()` in `server.py`. That's the hook for adding logins.
+- **Accounts & sharing:** `store.py` (accounts, sessions, cars with owner/shares, workspace merge). Every API write needs the `X-Garage: 1` header and a signed-in session. Never commit `data/accounts.json` / `sessions.json`.
+- **Testing with accounts:** run a second server on a *copy* of the data (`GARAGE_DATA`, `GARAGE_PORT=8767`), never on the owner's real data folder; read the setup code from its log.
+- **Deployment:** Docker (`Dockerfile`, `docker-compose.yml` with Cloudflare Tunnel), image built by `.github/workflows/docker.yml` to ghcr.io; owner guide in `docs/HOSTING.md`.
 - **Testing:** there are no automated tests. Verify in a browser (HANDOFF §13). After JS changes, hard-reload (Ctrl+F5).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.
