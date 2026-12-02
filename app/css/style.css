@@ -351,8 +351,9 @@ select.field { padding: 0 3px; }
 .chip-x.tag { color: var(--c-tag); border-color: var(--c-tag-b); }
 .chip-input { background: var(--field); border: 1px solid var(--field-b); border-radius: 3px; padding: 0 6px; font-size: 11px; outline: none; width: 110px; height: 18px; }
 .editor-split { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
-.editor-split.mode-edit { grid-template-columns: 1fr 0; }
-.editor-split.mode-read { grid-template-columns: 0 1fr; }
+/* one pane: hide the other (a 0-wide grid column still shows a padded textarea, one letter per line) */
+.editor-split.mode-edit, .editor-split.mode-read { grid-template-columns: minmax(0, 1fr); }
+.editor-split.mode-edit > .md, .editor-split.mode-read > textarea { display: none; }
 .editor-split textarea { resize: none; border: none; border-right: 1px solid var(--line-d); background: var(--sub); padding: 14px 18px; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; outline: none; min-height: 0; color: var(--text-body); }
 .md { padding: 10px 24px 60px; overflow: auto; min-height: 0; font-size: 13.5px; line-height: 1.6; }
 .md h1 { font-size: 21px; } .md h2 { font-size: 16px; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
