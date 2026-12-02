@@ -78,6 +78,9 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
     list's "For part… type to search" → the checklist's part, a note's "+ link part", the history form's and the project's "+ part" all use
     `partPicker()` now. **Toolbox**: tools you own plus tools bought on shopping lists, so a project that needs them later doesn't pay again;
     projects add tools from it; a tool bought *for* a project still counts in that project's spending (§5 Toolbox).
+18. **Expand a checklist or note inside a project** (▸ on its row; open state in localStorage `garage:pjExp`; note `- [ ]` boxes are tickable).
+19. **Total spent on the project board** (stat + per-column totals) and **a board for the service history** like the projects one, with a total
+    spent counter. Total spent there counts done + in-progress jobs; planned jobs' costs are shown apart as "planned (estimate)".
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -103,7 +106,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | PartsGeek live catalog per car (derived from year/make/model) | done |
 | **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
 | Summit Racing: search link + clipper (no live catalog – blocked) | done |
-| **Service history** per car: shop / dealer / previous-owner / my jobs; date, time, end date, mileage, cost, type, status, parts, notes, timestamped progress log; timeline page, left list, per-part "last done", log from checklist, copy as text | done |
+| **Service history** per car: shop / dealer / previous-owner / my jobs; date, time, end date, mileage, cost, type, status, parts, notes, timestamped progress log; timeline or board page (Planned / In progress / Done, drag to change status), total spent, left list, per-part "last done", log from checklist, copy as text | done |
 | RockAuto live lookup per car (part types → listings with price/brand/image; part-number search) | done |
 | Amazon: search links, pasted-link cleanup (→ `/dp/ASIN`), clipper | done |
 | Harbor Freight: search links, clipper | done |
@@ -403,7 +406,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
   (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
   `addProjectLog`, `deleteProject`, `setProject(kind, itemId, pid)`, `linked(pid)`, `projectStats(pid)`. History drafts may carry `project`.
-- Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline, stats, filters, copy as text), `historyForm(entry, {onSave, onCancel})`,
+- Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline or board – `store` key `histView` –, stats, filters, copy as text),
+  `historyBoard(el, t, items)` (columns by status, drag type `text/x-history`, a clicked card opens as the full `historyCard` with "▴ Less"),
+  `setHistoryStatus(e, st)` (logs "Status: A → B", sets `end` when done), `colSpent(n, est)` (board column header totals, also on the projects board), `historyForm(entry, {onSave, onCancel})`,
   `historyCard` (progress updates / mark done / edit / delete), `partHistory(box, partId)` (Part tab section with "last done … mi ago"), `bumpMileage` (raises
   `car.mileage` when a job logs a higher odometer). Checklists have **Log in history** (prefills done steps + part). Workspace methods: `history`, `addHistory`,
   `updateHistory`, `addHistoryLog`, `deleteHistory`, `historyForPart`, `historySorted`.

@@ -55,6 +55,7 @@ Each 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` 
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.
 - **Board**: columns Ideas / Planned / In progress / Blocked / Done; drag a card to change its status. Type a name and press Enter to add one.
+  The board shows the total spent on all projects, and each column's spending in its header.
 - **A project** has a goal (what "done" looks like), priority, target date, budget, the car parts involved, and a dated progress log
   (status changes are logged automatically).
 - Hang things on it: **checklists** (the steps), **parts & tools to get** (they also appear on the shopping list), **notes** and **logged work**.
@@ -63,6 +64,12 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Mark done** offers to add the whole project to the service history in one go. Parts in an open project list it in their Part tab.
 - **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
   lists them under **Manual pages**; the button then reads "⚑ In N projects".
+- On the project page, the **▸** arrow on a checklist or note opens it in place: tick steps there, or read the note.
+
+## Service history
+Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
+- **Timeline** (newest first) or **Board** (Planned / In progress / Done; drag a card to change its status, click it for details).
+- **Total spent** counts done and in-progress jobs; costs on planned jobs show separately as an estimate.
 
 ## Shopping
 - **RockAuto** results load inside the app for the selected car.
