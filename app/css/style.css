@@ -569,6 +569,15 @@ table.cmp td { vertical-align: top; }
 .pj-row .grow { flex: 1; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pj-row .progress { width: 80px; margin: 0; height: 3px; flex: none; }
 .pj-row select.field { width: auto; }
+/* expandable checklists / notes on a project page */
+.pj-exp { flex: none; width: 16px; padding: 0; color: var(--text3); transition: transform .12s; }
+.pj-exp.open { transform: rotate(90deg); color: var(--text); }
+.pj-detail { margin: 0 4px 6px 28px; padding: 6px 10px; border-left: 2px solid var(--line); background: var(--sub); border-radius: 0 3px 3px 0; }
+.pj-step { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; cursor: pointer; }
+.pj-step input { margin-top: 2px; accent-color: var(--blue); }
+.pj-step.done span { color: var(--text3); text-decoration: line-through; }
+.pj-md { padding: 0; overflow: visible; font-size: 12.5px; }
+.pj-md > :first-child { margin-top: 0; } .pj-md > :last-child { margin-bottom: 0; }
 
 /* part picker (type to search) */
 .ppick { position: relative; display: flex; min-width: 0; }
