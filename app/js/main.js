@@ -2263,10 +2263,13 @@ function historyForm(e, { onSave, onCancel }) {
 }
 
 function renderHistory(el, t) {
+  const board = store.get('histView', 'timeline') === 'board';
+  if (board && ['in-progress', 'planned'].includes(t.filter)) t.filter = 'all';   // the board has a column for each status
   const filter = t.filter || 'all';
   const all = ws.historySorted();
   const items = all.filter(e => filter === 'all' || (filter === 'mine' ? e.by === 'me' : filter === 'others' ? e.by !== 'me' : e.status === filter));
-  const spent = all.reduce((a, e) => a + money(e.cost), 0);
+  const spent = all.filter(e => e.status !== 'planned').reduce((a, e) => a + money(e.cost), 0);   // planned jobs aren't paid for yet
+  const planned = all.filter(e => e.status === 'planned').reduce((a, e) => a + money(e.cost), 0);
   const mine = all.filter(e => e.by === 'me').length;
   const miles = all.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
   el.innerHTML = `<div class="hist">
@@ -2275,14 +2278,17 @@ function renderHistory(el, t) {
       <div class="stat"><b>${all.length}</b><span>entries</span></div>
       <div class="stat"><b>${mine}</b><span>by me</span></div>
       <div class="stat"><b>${all.length - mine}</b><span>shops / previous owners</span></div>
-      <div class="stat"><b>${fmtMoney(spent)}</b><span>logged cost</span></div>
+      <div class="stat total"><b>${fmtMoney(spent)}</b><span>total spent</span></div>
+      ${planned ? `<div class="stat"><b>${fmtMoney(planned)}</b><span>planned (estimate)</span></div>` : ''}
       <div class="stat"><b>${miles.length ? Math.max(...miles).toLocaleString() : '—'}</b><span>highest logged miles</span></div>
       <div class="stat"><b>${all.filter(e => e.status === 'in-progress').length}</b><span>projects in progress</span></div>
     </div>
     <div id="hnew"></div>
-    <div class="filters">${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ['in-progress', 'In progress'], ['planned', 'Planned']].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
+    <div class="filters"><div class="grp" id="hview"><button data-v="timeline" class="${board ? '' : 'on'}">Timeline</button><button data-v="board" class="${board ? 'on' : ''}">Board</button></div>
+      ${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
       <span class="spacer"></span><button class="btn sm primary" id="hadd">+ Log a job</button><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
-    <div class="timeline" id="tl"></div>
+    ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(items.filter(e => e.status === st).reduce((a, e) => a + money(e.cost), 0), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
+      <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Click a card for its details, updates and edit.</p>` : '<div class="timeline" id="tl"></div>'}
   </div>`;
   const newBox = $('#hnew', el);
   const showNew = (draft = {}) => {
@@ -2302,10 +2308,12 @@ function renderHistory(el, t) {
   if (t.draft) showNew(t.draft);
   $('#hadd', el).onclick = () => showNew({ parts: state.part ? [state.part] : [] });
   $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; t.draft = null; renderHistory(el, t); });
+  $$('#hview [data-v]', el).forEach(b => b.onclick = () => { store.set('histView', b.dataset.v); t.draft = null; renderHistory(el, t); });
   $('#hcopy', el).onclick = () => {
     const txt = `${car.name} – service history\n\n` + all.map(e => `${e.date || '????-??-??'}${e.mileage ? '  ' + fmtMiles(e.mileage) : ''}  ${e.title}  [${BY[e.by]}${e.who ? ': ' + e.who : ''}]${e.cost ? '  ' + e.cost : ''}${e.status !== 'done' ? '  (' + STATUS[e.status] + ')' : ''}${e.notes ? '\n    ' + e.notes.replace(/\n/g, '\n    ') : ''}`).join('\n');
     navigator.clipboard.writeText(txt).then(() => toast('Copied'));
   };
+  if (board) return historyBoard(el, t, items);
   const tl = $('#tl', el);
   if (!items.length) tl.innerHTML = `<div class="empty">${all.length ? 'Nothing in this filter.' : 'Start with what you know: shop invoices, previous-owner receipts, Carfax entries, then log your own jobs as you go.'}</div>`;
   let year = null;
@@ -2315,6 +2323,54 @@ function renderHistory(el, t) {
     tl.append(historyCard(e, el, t));
   }
   if (t.focus) setTimeout(() => { const c = $(`[data-h="${t.focus}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
+}
+
+/** a column's spending, for board column headers */
+const colSpent = (n, est) => n ? `<span class="spacer"></span><span class="col-spent${est ? ' est' : ''}" title="${est ? 'Estimated cost' : 'Spent'}">${est ? 'est. ' : ''}${fmtMoney(n)}</span>` : '';
+/** service history as a board: Planned / In progress / Done columns, drag a card to change its status, click to open it */
+function historyBoard(el, t, items) {
+  const byDate = (a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '');
+  for (const col of $$('.h-board .pj-col', el)) {
+    const st = col.dataset.col, box = $('.pj-cards', col);
+    const xs = items.filter(e => e.status === st).sort(st === 'planned' ? (a, b) => -byDate(a, b) : byDate);   // planned: soonest first
+    if (!xs.length) box.innerHTML = `<div class="empty" style="padding:6px 2px">${st === 'done' ? 'Nothing finished yet.' : 'Nothing here.'}</div>`;
+    for (const e of xs) {
+      if (t.openCard === e.id) {
+        const full = historyCard(e, el, t);
+        const less = h('<button class="hbtn h-less" title="Collapse">▴ Less</button>');
+        less.onclick = () => { t.openCard = null; renderHistory(el, t); };
+        full.prepend(less);
+        box.append(full);
+        continue;
+      }
+      const c = h(`<div class="pj-card h-card ${esc(e.by)}" draggable="true" data-h="${esc(e.id)}">
+        <div class="t">${esc(e.title || '(untitled job)')}</div>
+        <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${e.cost ? `<span class="h-cost">${esc(e.cost)}</span>` : ''}</div>
+        <div class="m"><span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.project && ws.project(e.project) ? `<span>⚑ ${esc(ws.project(e.project).title)}</span>` : ''}${(e.log || []).length ? `<span>${e.log.length} update${e.log.length > 1 ? 's' : ''}</span>` : ''}</div>
+        ${(e.parts || []).length ? `<div class="chips" style="margin-top:5px">${e.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${e.parts.length > 3 ? `<span class="faint small">+${e.parts.length - 3}</span>` : ''}</div>` : ''}
+      </div>`);
+      c.ondragstart = (ev) => { ev.dataTransfer.setData('text/x-history', e.id); ev.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); };
+      c.ondragend = () => c.classList.remove('dragging');
+      c.onclick = () => { t.openCard = e.id; renderHistory(el, t); };
+      box.append(c);
+    }
+    col.ondragover = (ev) => { ev.preventDefault(); col.classList.add('over'); };
+    col.ondragleave = (ev) => { if (!col.contains(ev.relatedTarget)) col.classList.remove('over'); };
+    col.ondrop = (ev) => {
+      ev.preventDefault();
+      col.classList.remove('over');
+      const e = ws.history.find(x => x.id === ev.dataTransfer.getData('text/x-history'));
+      if (!e || e.status === st) return;
+      setHistoryStatus(e, st);
+      renderHistory(el, t);
+    };
+  }
+  if (t.focus) setTimeout(() => { const c = $(`[data-h="${t.focus}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
+}
+function setHistoryStatus(e, st) {
+  const from = e.status;
+  ws.updateHistory(e.id, { status: st, ...(st === 'done' && !e.end ? { end: localDay() } : {}) });
+  ws.addHistoryLog(e.id, `Status: ${STATUS[from] || from} → ${STATUS[st]}`);
 }
 
 function bumpMileage(m) {
@@ -2422,6 +2478,7 @@ function renderProjects(el, t) {
   const cols = ['idea', 'planned', 'active', 'blocked', ...(showDone ? ['done'] : [])];
   const open = ws.projects.filter(p => p.status !== 'done');
   const count = (...st) => ws.projects.filter(p => st.includes(p.status)).length;
+  const spentOn = (ps) => ps.reduce((a, p) => a + ws.projectStats(p.id).spent, 0);
   el.innerHTML = `<div class="hist pj-wrap">
     <h1>Projects · ${esc(car.name)}</h1>
     <div class="shop-summary">
@@ -2431,10 +2488,11 @@ function renderProjects(el, t) {
       <div class="stat"><b>${open.filter(overdue).length}</b><span>past target date</span></div>
       <div class="stat"><b>${fmtMoney(open.reduce((a, p) => a + ws.projectStats(p.id).toBuyCost, 0))}</b><span>still to buy</span></div>
       <div class="stat"><b>${count('done')}</b><span>done</span></div>
+      <div class="stat total"><b>${fmtMoney(spentOn(ws.projects))}</b><span>total spent on projects</span></div>
     </div>
     <form class="filters" id="pjadd" autocomplete="off"><input class="field" name="title" placeholder="New project, e.g. “Replace brake lines”, then Enter" style="max-width:340px"><button class="btn sm primary">+ Add project</button>
       <span class="spacer"></span><label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label></form>
-    <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(PSTATUS[st])}<span class="faint">${count(st)}</span></div><div class="pj-cards"></div></div>`).join('')}</div>
+    <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(PSTATUS[st])}<span class="faint">${count(st)}</span>${colSpent(spentOn(ws.projects.filter(p => p.status === st)))}</div><div class="pj-cards"></div></div>`).join('')}</div>
     <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Open a project to hang checklists, parts to get, notes and logged work on it.</p>
   </div>`;
   $('#pjadd', el).onsubmit = (e) => {

@@ -389,6 +389,8 @@ select.field { padding: 0 3px; }
 .stat { background: var(--panel); border-radius: 4px; padding: 6px 12px; min-width: 110px; }
 .stat b { font-size: 16px; display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 10.5px; color: var(--text3); }
+.stat.total { box-shadow: inset 0 2px 0 var(--green); }
+.stat.total b { color: var(--green); }
 .shop-add { display: grid; grid-template-columns: 2fr 90px 1.6fr 80px 54px 1.2fr auto; gap: 4px; background: var(--panel); border-radius: 4px; padding: 6px; margin-bottom: 10px; }
 .shop-add input, .shop-add select, .stable input, .stable select { height: 20px; border-radius: 3px; border: 1px solid var(--field-b); background: var(--field); padding: 0 5px; outline: none; min-width: 0; width: 100%; font-size: 11.5px; }
 /* toolbox page */
@@ -517,7 +519,7 @@ table.cmp td { vertical-align: top; }
 .tl-actions .field { flex: 1; max-width: 380px; }
 .badge.st-in-progress { color: var(--orange); border-color: var(--c-part-b); }
 .badge.st-planned { color: var(--c-ra); border-color: var(--c-ra-b); }
-.hdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text3); margin-right: 5px; vertical-align: 1px; }
+.hdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text3); margin-right: 5px; padding: 0;  /* not the shopping page's .shop padding */ vertical-align: 1px; }
 .hdot.me { background: var(--orange); } .hdot.shop, .hdot.dealer { background: var(--blue); } .hdot.previous-owner { background: #9b7ad6; }
 @media (max-width: 1300px) { .hgrid { grid-template-columns: 1fr 1fr 1fr; } .hgrid label:first-child { grid-column: span 3; } }
 
@@ -547,6 +549,18 @@ table.cmp td { vertical-align: top; }
 .pj-card { background: var(--panel); border-radius: 4px; padding: 7px 8px; margin-bottom: 6px; cursor: pointer; border-left: 3px solid var(--blue); }
 .pj-card:hover { background: var(--hover); }
 .pj-card.dragging { opacity: .4; }
+.col-spent { font-family: var(--mono); color: var(--text); font-weight: 500; }
+.col-spent.est { color: var(--text3); font-weight: 400; }
+/* service history board: cards coloured by who did the work, like the timeline */
+.h-card { border-left-color: var(--text3); }
+.h-card.me { border-left-color: var(--orange); }
+.h-card.shop, .h-card.dealer { border-left-color: var(--blue); }
+.h-card.previous-owner { border-left-color: #9b7ad6; }
+.h-card .h-cost { margin-left: auto; color: var(--text); font-family: var(--mono); }
+.h-card.flash { animation: flash 1.4s ease-out; }
+.h-board .tl-card { margin-bottom: 6px; }
+.h-board .tl-card .tl-dot { display: none; }
+.h-less { float: right; margin: -2px -4px 0 6px; }
 .pj-card.prio-high { border-left-color: var(--orange); }
 .pj-card.prio-low { border-left-color: var(--dim); }
 .pj-card .t { font-weight: 500; }
@@ -607,6 +621,7 @@ table.cmp td { vertical-align: top; }
 /* ---------- light theme (View › Light theme; saved per browser, applied by js/theme.js before the page draws) */
 :root[data-theme=light] {
   color-scheme: light;
+  --green: #3f8f22;
   --gap: #c2c4c8;
   --hdr: #e4e5e8;
   --area: #f6f6f7;
