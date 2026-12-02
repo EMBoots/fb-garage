@@ -625,6 +625,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.get_api(u, q, user, ms))
 
     def get_api(self, u, q, user, ms):
+        if u.path == "/data/tree.json" and not os.path.exists(os.path.join(DATA, "tree.json")):
+            return self.send_json({"manuals": {}, "sub": {}})   # no manuals indexed yet: the app runs without them
         if not u.path.startswith("/api/"):
             return SimpleHTTPRequestHandler.do_GET(self)
         if u.path == "/api/me":
