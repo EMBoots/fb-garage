@@ -2015,7 +2015,8 @@ function renderNote(el, t) {
       <div class="md" id="nprev"></div>
     </div></div>`;
   const ta = $('#nbody', el), prev = $('#nprev', el);
-  const draw = () => { prev.innerHTML = renderMarkdown(ta.value) + backlinksHtml(n); };
+  // marked renders "- [ ]" task boxes disabled; switch them on so they can be ticked (the change handler below writes it back)
+  const draw = () => { prev.innerHTML = renderMarkdown(ta.value) + backlinksHtml(n); $$('input[type=checkbox]', prev).forEach(x => { x.disabled = !canEdit(); }); };
   draw();
   bindWikiLinks(prev);
   prev.addEventListener('change', e => {
@@ -2487,6 +2488,10 @@ function renderProject(el, t) {
   };
   const unl = (k, id) => `<button class="hbtn" data-unlink="${k}:${esc(id)}" title="Take it out of this project (it isn't deleted)">✕</button>`;
   const budget = money(p.budget);
+  // checklists and notes can be expanded in place (remembered per item in localStorage)
+  const exp = new Set(store.get('pjExp', []));
+  const expBtn = (k) => `<button class="hbtn pj-exp${exp.has(k) ? ' open' : ''}" data-exp="${esc(k)}" title="${exp.has(k) ? 'Collapse' : 'Expand'}">▸</button>`;
+  const expBody = (k) => exp.has(k) ? `<div class="pj-detail" data-detail="${esc(k)}"></div>` : '';
   el.innerHTML = `<div class="hist pj">
     <div class="row" style="flex-wrap:nowrap"><input class="title pj-title" value="${esc(p.title)}" placeholder="Project name">
       ${p.status === 'done' ? '<button class="btn" data-a="reopen">Reopen</button>' : '<button class="btn primary" data-a="done">Mark done</button>'}
@@ -2504,7 +2509,7 @@ function renderProject(el, t) {
     <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
       ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">📖 ${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button></div>
-      ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row"><span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
+      ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row">${expBtn('ck:' + c.id)}<span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>${expBody('ck:' + c.id)}`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
       ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${unl('shopping', x.id)}</div>`).join('')}
       <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><select class="field" name="kind" style="width:auto"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
@@ -2514,7 +2519,7 @@ function renderProject(el, t) {
       ${toolHints(p, L)}
       ${(p.tools || []).length || L.shopping.some(x => x.kind === 'tool') ? '' : '<div class="empty">No tools yet. Add the ones you own from your toolbox (they cost this project nothing). Tools you need to buy go under Parts &amp; tools to get as type Tool; they count in the spending and join your toolbox once bought.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.notes} Notes <span class="faint">${L.notes.length}</span><span class="spacer"></span>${linkSel('notes', 'note')}<button class="btn sm" data-a="newnote">+ New note</button></div>
-      ${L.notes.map(n => `<div class="pj-row"><span class="grow" data-open="note:${esc(n.id)}">📝 ${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>`).join('') || '<div class="empty">No notes yet.</div>'}</div>
+      ${L.notes.map(n => `<div class="pj-row">${expBtn('note:' + n.id)}<span class="grow" data-open="note:${esc(n.id)}">📝 ${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>${expBody('note:' + n.id)}`).join('') || '<div class="empty">No notes yet.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.history} Work logged <span class="faint">${L.history.length}</span><span class="spacer"></span>${linkSel('history', 'entry')}<button class="btn sm" data-a="log">+ Log a job</button></div>
       ${L.history.map(e => `<div class="pj-row"><span class="grow" data-open="hist:${esc(e.id)}">${esc(e.title || '(untitled job)')}</span><span class="small">${esc(fmtDate(e.date))}${e.cost ? ' · ' + esc(e.cost) : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status] || e.status) : ''}</span>${unl('history', e.id)}</div>`).join('') || '<div class="empty">Nothing logged yet. Jobs logged here also go in the service history.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">Progress log</div>
@@ -2576,6 +2581,37 @@ function renderProject(el, t) {
   $$('[data-untool]', el).forEach(b => b.onclick = () => { ws.updateProject(p.id, { tools: (p.tools || []).filter(r => r.id !== b.dataset.untool) }); rerender(); });
   $$('[data-tool]', el).forEach(r => r.onclick = () => openToolbox({ focus: r.dataset.tool }));
   act('findman', () => { setLeft('search'); if (isPhone()) setPane('left'); toast('Search the manual, open a page, then “+ Add to project”'); });
+  $$('[data-exp]', el).forEach(b => b.onclick = () => {
+    const k = b.dataset.exp;
+    exp.has(k) ? exp.delete(k) : exp.add(k);
+    store.set('pjExp', [...exp].slice(-200));
+    rerender();
+  });
+  $$('[data-detail]', el).forEach(box => {
+    const [k, id] = box.dataset.detail.split(':');
+    if (k === 'ck') {
+      const c = ws.checklist(id);
+      if (!c) return;
+      box.innerHTML = c.items.length ? c.items.map(i => `<label class="pj-step${i.done ? ' done' : ''}"><input type="checkbox" data-step="${esc(i.id)}" ${i.done ? 'checked' : ''}><span>${esc(i.text)}</span></label>`).join('') : '<div class="empty">No steps yet. Open the checklist to add some.</div>';
+      $$('[data-step]', box).forEach(cb => cb.onchange = () => {
+        const it = c.items.find(i => i.id === cb.dataset.step);
+        if (it) { it.done = cb.checked; ws.updateChecklist(c.id, {}); rerender(); }
+      });
+    } else {
+      const n = ws.note(id);
+      if (!n) return;
+      box.innerHTML = `<div class="md pj-md">${n.body.trim() ? renderMarkdown(n.body) : '<span class="faint">Empty note.</span>'}</div>`;
+      bindWikiLinks(box);
+      $$('input[type=checkbox]', box).forEach(x => { x.disabled = !canEdit(); });
+      // ticking a "- [ ]" box in the note updates its text, like the note's own Read view
+      box.addEventListener('change', e => {
+        if (e.target.type !== 'checkbox') return;
+        const idx = $$('input[type=checkbox]', box).indexOf(e.target);
+        let i = -1;
+        ws.updateNote(n.id, { body: n.body.replace(/^(\s*[-*] )\[( |x|X)\]/gm, (all, pre) => (++i === idx ? `${pre}[${e.target.checked ? 'x' : ' '}]` : all)) });
+      });
+    }
+  });
   $$('[data-open]', el).forEach(r => r.onclick = () => {
     const [k, id] = r.dataset.open.split(':');
     if (k === 'ck') openChecklist(id); else if (k === 'note') openNote(id); else if (k === 'hist') openHistory({ focus: id }); else openShopping();
