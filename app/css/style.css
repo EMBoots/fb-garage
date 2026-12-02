@@ -76,7 +76,8 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--gap); color: var(--text); line-height: 1.35; display: grid; grid-template-rows: 28px 1fr 22px; overflow: hidden; }
+/* minmax(0, 1fr): grid children default to min-width auto, so a long tab row or wide table would widen the whole page past the window */
+body { background: var(--gap); color: var(--text); line-height: 1.35; display: grid; grid-template-rows: 28px 1fr 22px; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -132,7 +133,7 @@ mark { background: rgba(255,160,51,.35); color: inherit; border-radius: 2px; pad
 .mp-h { color: var(--text3); font-size: 10.5px; padding: 4px 8px 2px; }
 
 /* ---------- workspace areas */
-#workspace { display: flex; min-height: 0; position: relative; padding: 0 2px; }
+#workspace { display: flex; min-height: 0; min-width: 0; position: relative; padding: 0 2px; }
 .area { background: var(--area); display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 5px; overflow: hidden; margin: 2px 0; }
 #left { width: var(--lw); flex: none; }
 #right { width: var(--rw); flex: none; }
@@ -205,8 +206,10 @@ select.field { padding: 0 3px; }
 
 /* ---------- center: doc tabs */
 .doc-tabs { padding: 0; gap: 0; overflow-x: auto; scrollbar-width: none; background: var(--sub); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; height: 100%; max-width: 220px; min-width: 0; border-right: 1px solid var(--line-d); color: var(--text2); cursor: pointer; white-space: nowrap; font-size: 11.5px; }
-.tab span { overflow: hidden; text-overflow: ellipsis; }
+/* tabs shrink (title ellipsis) down to ~96px, then the bar scrolls: mouse wheel, and the active tab is scrolled into view */
+.tab { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; padding: 0 6px 0 10px; height: 100%; max-width: 220px; min-width: 96px; border-right: 1px solid var(--line-d); color: var(--text2); cursor: pointer; white-space: nowrap; font-size: 11.5px; }
+.tab span { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.tab svg, .tab .x { flex: none; }
 .tab:hover { color: var(--text); background: var(--hover); }
 .tab.active { background: var(--area); color: var(--text); box-shadow: inset 0 2px 0 var(--orange); }
 .tab .x { border: none; background: none; color: var(--text3); cursor: pointer; padding: 1px 4px; border-radius: 3px; font-size: 10px; }

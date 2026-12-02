@@ -1695,11 +1695,20 @@ function renderTabs() {
     const [icon, title] = tabInfo(t);
     const el = h(`<div class="tab ${t.id === state.active ? 'active' : ''}" title="${esc(title)}">${icon}<span>${esc(title)}</span>${t.type !== 'garage' ? '<button class="x">✕</button>' : ''}</div>`);
     el.onclick = () => showTab(t.id);
-    el.onauxclick = (e) => { if (e.button === 1) closeTab(t.id); };
+    // middle click closes; stop the middle-button press first, or Chrome starts autoscroll on the scrollable bar and the click never comes
+    el.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+    el.onauxclick = (e) => { if (e.button !== 1) return; e.preventDefault(); if (t.type !== 'garage') closeTab(t.id); };
     const x = $('.x', el);
     if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
     bar.append(el);
   }
+  // too many tabs to fit: the bar scrolls sideways (mouse wheel too) and keeps the open tab in view
+  bar.onwheel = (e) => {
+    if (bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    bar.scrollLeft += e.deltaY;
+  };
+  $('.tab.active', bar)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   persistTabs();
 }
 function showTab(id) {
