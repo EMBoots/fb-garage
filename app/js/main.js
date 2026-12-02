@@ -61,6 +61,7 @@ const I = {
   page: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
   garage: '<svg viewBox="0 0 24 24"><path d="M3 10 12 4l9 6v10H3z"/><path d="M7 20v-6h10v6"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
+  projects: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>',
 };
 
 // ================================================================ state
@@ -68,7 +69,7 @@ const manual = new Manual();
 let viewer, garage, car, ws, me;
 const LEFT_TABS = [
   ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['search', 'Full-text search'],
-  ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'],
+  ['projects', 'Projects'], ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'],
 ];
 const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
 const state = {
@@ -82,6 +83,8 @@ const state = {
   olOpen: new Set(store.get('olOpen', ['body', 'engine'])),
 };
 const pname = (id) => partName(PART_BY_ID[id], car);
+// parts the open car's 3D model has (layout-specific parts like transaxle vs. driveshaft), plus mesh-less `virtual` parts
+const carParts = () => PARTS.filter(p => p.virtual || viewer?.meshesByPart?.[p.id]);
 const mClass = (m) => 'm' + Math.max(0, (car?.manuals || []).indexOf(m)) % 3;
 const mBadge = (m) => `<span class="badge ${mClass(m)}">${esc(MANUAL_SHORT[m] || m)}</span>`;
 
@@ -196,11 +199,11 @@ async function switchCar(id, { initial = false } = {}) {
 
 /** re-draw what depends on the workspace; remote = someone else's save arrived (or a merge) */
 function refreshAfterChange(remote, quiet = false) {
-  if (['notes', 'checklists', 'shopping', 'outliner', 'history'].includes(state.left)) renderLeft();
+  if (['notes', 'checklists', 'shopping', 'outliner', 'history', 'projects'].includes(state.left)) renderLeft();
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || cur.type === 'history') && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -216,7 +219,8 @@ function validTab(t) {
   if (t.type === 'note') return !!ws.note(t.nid);
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
-  return t.type === 'shopping' || t.type === 'history';
+  if (t.type === 'project') return !!ws.project(t.pid);
+  return t.type === 'shopping' || t.type === 'history' || t.type === 'projects';
 }
 function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -243,7 +247,7 @@ function openAddCar() {
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
       <label>Manuals</label><div class="checklist-box" id="nc-manuals">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}"> ${esc(MANUAL_LABEL[k])}</label>`).join('')}
         <span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span></div>
-      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
       <label></label><span class="small">Only the Fleetwood body exists so far, so other cars use it as a stand-in until they get their own model.</span>
     </div>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nc-cancel">Cancel</button><button class="btn primary" id="nc-go">Add car</button></div>`, true);
@@ -363,6 +367,7 @@ function openMenu(name, anchor) {
       { label: 'Car settings', go: () => setProp('car', true) },
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { label: 'Manuals…', go: openManuals },
+      { label: 'Projects board', go: openProjects },
       { sep: 1 },
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
     ],
@@ -671,7 +676,7 @@ function setLeft(mode) {
 function renderLeft() {
   const el = $('#leftpanel');
   const keepQ = el.querySelector('input.lp-q')?.value ?? '';
-  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping })[state.left](el, keepQ);
+  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, projects: leftProjects, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping })[state.left](el, keepQ);
 }
 
 function linkedCounts(pid) {
@@ -693,7 +698,7 @@ function leftOutliner(el, q = '') {
     list.innerHTML = '';
     list.append(h(`<div class="ol-row" style="--d:0"><span class="tw">▼</span><span class="ic">${I.car}</span><span class="ol-name"><b style="font-weight:500">${esc(car.name)}</b></span></div>`));
     for (const L of LAYERS) {
-      const ps = PARTS.filter(p => p.layer === L.id && (!f || (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(f)));
+      const ps = carParts().filter(p => p.layer === L.id && (!f || (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(f)));
       if (f && !ps.length) continue;
       const open = f ? true : state.olOpen.has(L.id);
       const on = viewer.layerOn[L.id];
@@ -931,7 +936,7 @@ function updateStatus() {
   if (!car) return;
   if (!viewer.hovered) $('#sb-mid').innerHTML = state.part ? `<b>${esc(pname(state.part))}</b> selected · ${linkedSummary(state.part)}` : '';
   const pages = manual.keys.map(k => MANUAL_SHORT[k] || k).join(', ') || 'no manuals';
-  $('#sb-right').textContent = `${car.name}  |  Parts ${PARTS.length}  |  Notes ${ws?.notes.length ?? 0}  |  History ${ws?.history.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
+  $('#sb-right').textContent = `${car.name}  |  Parts ${carParts().length}  |  Notes ${ws?.notes.length ?? 0}  |  History ${ws?.history.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
 }
 function linkedSummary(pid) {
   const k = linkedCounts(pid);
@@ -1060,7 +1065,7 @@ function renderPins() {
   const box = $('#pins');
   box.innerHTML = '';
   if (!state.ov.pins || !ws) return;
-  for (const p of PARTS) {
+  for (const p of carParts()) {
     const b = miniBadges(p.id);
     if (!b) continue;
     const el = h(`<div class="pinmark" data-id="${p.id}" title="${esc(pname(p.id))}">${b}</div>`);
@@ -1337,11 +1342,13 @@ function renderLinks() {
   if (!box || !state.part) return;
   const id = state.part;
   const notes = ws.notesForPart(id), cks = ws.checklists.filter(c => c.part === id), shop = ws.shopping.filter(s => s.part === id);
+  const pjs = ws.projects.filter(p => p.parts?.includes(id) && p.status !== 'done');
   const badge = box.closest('details')?.querySelector('[data-badge]');
-  if (badge) badge.textContent = notes.length + cks.length + shop.length;
+  if (badge) badge.textContent = pjs.length + notes.length + cks.length + shop.length;
   box.innerHTML = '';
-  if (!notes.length && !cks.length && !shop.length) box.innerHTML = '<div class="empty" style="padding:4px 2px">Nothing yet. Notes that link this part with [[…]], its checklists and its shopping items show here and as post-its in the 3D view.</div>';
+  if (!pjs.length && !notes.length && !cks.length && !shop.length) box.innerHTML = '<div class="empty" style="padding:4px 2px">Nothing yet. Projects on this part, notes that link it with [[…]], its checklists and its shopping items show here and as post-its in the 3D view.</div>';
   const list = h(`<div class="mlist"></div>`);
+  pjs.forEach(p => { const r = h(`<div class="mi">🎯 ${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
   notes.forEach(n => { const r = h(`<div class="mi">📝 ${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
   cks.forEach(c => { const r = h(`<div class="mi">☑ ${esc(c.title)}<small>${c.items.filter(i => i.done).length}/${c.items.length} done</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
   shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${s.status}">${s.status}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
@@ -1395,7 +1402,7 @@ function propsCar(sc) {
   $('#pg-url', pgp).onchange = (e) => { car.partsgeek = e.target.value.trim().replace(/\/+$/, ''); carChanged(); };
 
   const mo = panel(sc, 'model', '3D model');
-  mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${car.template === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+  mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${car.template === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
     <div class="small" style="margin-left:98px">${car.template === 'fleetwood94' && car.model !== 'Fleetwood' ? 'Stand-in body until this car gets its own model.' : 'Low-poly model with clickable parts.'}</div>`;
   $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); };
 
@@ -1502,6 +1509,8 @@ function tabInfo(t) {
   if (t.type === 'checklist') return [I.checklists, ws.checklist(t.cid)?.title || 'Checklist'];
   if (t.type === 'shopping') return [I.shopping, 'Shopping list'];
   if (t.type === 'history') return [I.history, 'Service history'];
+  if (t.type === 'projects') return [I.projects, 'Projects'];
+  if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
   return [I.page, t.title];
@@ -1528,12 +1537,12 @@ function showTab(id) {
   if (t.type === 'garage') setTimeout(() => viewer.resize(), 0);
   else renderDoc(t);
   renderTabs();
-  if (['notes', 'checklists'].includes(state.left)) renderLeft();
+  if (['notes', 'checklists', 'projects'].includes(state.left)) renderLeft();
 }
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, history: renderHistory })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, history: renderHistory, projects: renderProjects, project: renderProject })[t.type](el, t);
 }
 
 // ================================================================ manual pages
@@ -1696,7 +1705,7 @@ function drawNoteChips(n, box) {
   const ti = h(`<input class="chip-input" placeholder="+ tag">`);
   ti.onkeydown = (e) => { if (e.key === 'Enter' && ti.value.trim()) { ws.updateNote(n.id, { tags: [...new Set([...n.tags, ti.value.trim().replace(/^#/, '')])] }); drawNoteChips(n, box); box.querySelector('.chip-input')?.focus(); } };
   box.append(ti);
-  const pi = h(`<select class="chip-input" style="width:auto"><option value="">+ link part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
+  const pi = h(`<select class="chip-input" style="width:auto"><option value="">+ link part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${carParts().filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
   pi.onchange = () => { if (pi.value) { ws.updateNote(n.id, { parts: [...new Set([...(n.parts || []), pi.value])] }); drawNoteChips(n, box); } };
   box.append(pi);
 }
@@ -1708,7 +1717,7 @@ function wikiAutocomplete(ta) {
   if (!m) return closeAc();
   const q = m[1].toLowerCase();
   const opts = [
-    ...PARTS.filter(p => pname(p.id).toLowerCase().includes(q)).slice(0, 8).map(p => ({ label: '🔧 ' + pname(p.id), ins: `[[part:${p.id}|${pname(p.id)}]]` })),
+    ...carParts().filter(p => pname(p.id).toLowerCase().includes(q)).slice(0, 8).map(p => ({ label: '🔧 ' + pname(p.id), ins: `[[part:${p.id}|${pname(p.id)}]]` })),
     ...ws.notes.filter(n => n.title.toLowerCase().includes(q)).slice(0, 4).map(n => ({ label: '📝 ' + n.title, ins: `[[${n.title}]]` })),
     ...state.recentPages.filter(r => manual.keys.includes(r.m) && (r.title || '').toLowerCase().includes(q)).slice(0, 5).map(r => ({ label: '📄 ' + r.title, ins: `[[page:${r.m}:${r.p}|${r.title}]]` })),
   ];
@@ -1755,7 +1764,8 @@ function renderChecklist(el, t) {
   el.innerHTML = `<div class="ck">
     <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
     <div class="row small" style="margin-top:6px">
-      <span>Part</span><select id="cpart" class="field" style="width:auto"><option value="">— none —</option>${PARTS.map(p => `<option value="${p.id}" ${c.part === p.id ? 'selected' : ''}>${esc(pname(p.id))}</option>`).join('')}</select>
+      <span>Part</span><select id="cpart" class="field" style="width:auto"><option value="">— none —</option>${carParts().map(p => `<option value="${p.id}" ${c.part === p.id ? 'selected' : ''}>${esc(pname(p.id))}</option>`).join('')}</select>
+      <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
       ${c.src ? `<a href="#" id="csrc">source procedure</a>` : ''}
       <span class="spacer"></span><span>${done}/${c.items.length} done</span><button class="hbtn" id="cclear">Uncheck all</button>
     </div>
@@ -1765,6 +1775,7 @@ function renderChecklist(el, t) {
     <div class="small" style="margin-top:12px">Click a step to edit it. Paste several lines to add several steps.</div></div>`;
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).onchange = (e) => ws.updateChecklist(c.id, { part: e.target.value || null });
+  $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
   $('#cdel', el).onclick = () => { if (confirm(`Delete checklist “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
   $('#clog', el).onclick = () => {
     const done = c.items.filter(i => i.done);
@@ -1858,11 +1869,10 @@ function partHistory(box, pid) {
 
 function historyForm(e, { onSave, onCancel }) {
   const isNew = !e.id;
-  const nowD = new Date();
   const f = h(`<form class="hform" autocomplete="off">
     <div class="hgrid">
       <label>What was done<input class="field" name="title" required value="${esc(e.title || '')}" placeholder="e.g. Replaced front brake pads and rotors"></label>
-      <label>Date<input class="field" name="date" type="date" value="${esc(e.date || nowD.toISOString().slice(0, 10))}"></label>
+      <label>Date<input class="field" name="date" type="date" value="${esc(e.date || localDay())}"></label>
       <label>Time<input class="field" name="time" type="time" value="${esc(e.time || '')}"></label>
       <label>Mileage<input class="field" name="mileage" inputmode="numeric" value="${esc(e.mileage || '')}" placeholder="${esc(car.mileage || 'odometer')}"></label>
       <label>Done by<select class="field" name="by">${Object.entries(BY).map(([k, v]) => `<option value="${k}" ${(e.by || 'me') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -1883,12 +1893,12 @@ function historyForm(e, { onSave, onCancel }) {
     const c = $('#hparts', f);
     c.innerHTML = '';
     parts.forEach(pid => { const x = h(`<span class="chip-x part">${esc(pname(pid))}<button type="button">✕</button></span>`); $('button', x).onclick = () => { parts.splice(parts.indexOf(pid), 1); drawParts(); }; c.append(x); });
-    const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id && !parts.includes(p.id)).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
+    const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${carParts().filter(p => p.layer === L.id && !parts.includes(p.id)).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
     sel.onchange = () => { if (sel.value) { parts.push(sel.value); drawParts(); } };
     c.append(sel);
   };
   drawParts();
-  $('[data-a=now]', f).onclick = () => { const d = new Date(); f.date.value = d.toISOString().slice(0, 10); f.time.value = d.toTimeString().slice(0, 5); };
+  $('[data-a=now]', f).onclick = () => { const d = new Date(); f.date.value = localDay(); f.time.value = d.toTimeString().slice(0, 5); };
   $('[data-a=cancel]', f).onclick = onCancel;
   f.onsubmit = (ev) => {
     ev.preventDefault();
@@ -1926,7 +1936,7 @@ function renderHistory(el, t) {
     newBox.innerHTML = '';
     newBox.append(historyForm(draft, {
       onSave: (v) => {
-        const e = ws.addHistory({ ...v, refs: draft.refs || {} });
+        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}) });
         bumpMileage(v.mileage);
         t.draft = null; t.focus = e.id;
         toast('Added to service history');
@@ -1963,7 +1973,7 @@ function historyCard(e, el, t) {
   const card = h(`<div class="tl-card ${e.by}" data-h="${e.id}">
     <div class="tl-dot"></div>
     <div class="tl-head"><b>${esc(e.title || '(untitled job)')}</b>
-      <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${e.status}">${esc(STATUS[e.status])}</span>` : ''}
+      <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${e.status}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
       <span class="spacer"></span><span class="tl-cost">${esc(e.cost || '')}</span></div>
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${e.by}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
@@ -1979,9 +1989,11 @@ function historyCard(e, el, t) {
   const addLog = () => { if (logIn.value.trim()) { ws.addHistoryLog(e.id, logIn.value); t.focus = e.id; renderHistory(el, t); } };
   if (logIn) { logIn.onkeydown = (ev) => { if (ev.key === 'Enter') addLog(); }; $('[data-a=logb]', card).onclick = addLog; }
   const fin = $('[data-a=finish]', card);
-  if (fin) fin.onclick = () => { ws.updateHistory(e.id, { status: 'done', end: e.end || new Date().toISOString().slice(0, 10) }); ws.addHistoryLog(e.id, 'Marked done'); t.focus = e.id; renderHistory(el, t); };
+  if (fin) fin.onclick = () => { ws.updateHistory(e.id, { status: 'done', end: e.end || localDay() }); ws.addHistoryLog(e.id, 'Marked done'); t.focus = e.id; renderHistory(el, t); };
   const ck = $('[data-a=ck]', card);
   if (ck) ck.onclick = () => openChecklist(e.refs.checklist);
+  const pj = $('[data-a=pj]', card);
+  if (pj) pj.onclick = (ev) => { ev.preventDefault(); openProject(e.project); };
   $('[data-a=del]', card).onclick = () => { if (confirm(`Delete “${e.title}” from the history?`)) { ws.deleteHistory(e.id); renderHistory(el, t); } };
   $('[data-a=edit]', card).onclick = () => {
     card.replaceWith(historyForm(e, {
@@ -1990,6 +2002,228 @@ function historyCard(e, el, t) {
     }));
   };
   return card;
+}
+
+// ================================================================ projects (planner)
+// A project is something being worked towards on this car. Checklists, shopping items, notes and history
+// entries join it (their `project` field); its progress and money are worked out from them.
+const PSTATUS = { idea: 'Ideas', planned: 'Planned', active: 'In progress', blocked: 'Blocked / waiting', done: 'Done' };
+const PRIO = { high: 'High', normal: 'Normal', low: 'Low' };
+const PRIO_N = { high: 0, normal: 1, low: 2 };
+const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const pjSort = (a, b) => (PRIO_N[a.priority] ?? 1) - (PRIO_N[b.priority] ?? 1) || (a.target || '9999').localeCompare(b.target || '9999') || (b.updated || '').localeCompare(a.updated || '');
+const overdue = (p) => !!p.target && p.status !== 'done' && p.target < localDay();
+const pct = (x) => Math.round(x * 100) + '%';
+
+function openProjects() { openTab({ id: 'projects', type: 'projects', title: 'Projects' }); }
+function openProject(id) { openTab({ id: 'pj:' + id, type: 'project', pid: id }); }
+function newProject(fields = {}) {
+  if (!canEdit()) return toast(`View only: you can't add projects to ${car.name}`);
+  const p = ws.addProject({ parts: state.part ? [state.part] : [], ...fields });
+  ws.addProjectLog(p.id, 'Project created');
+  openProject(p.id);   // renders synchronously, so the title can take focus right away
+  const ti = $('#view-doc .pj-title');
+  if (ti) { ti.focus(); ti.select(); }
+  return p;
+}
+function setProjectStatus(p, status) {
+  if (!PSTATUS[status] || p.status === status) return;
+  const from = p.status;
+  ws.updateProject(p.id, { status, finished: status === 'done' ? localDay() : '' });
+  ws.addProjectLog(p.id, `Status: ${PSTATUS[from] || from} → ${PSTATUS[status]}`);
+}
+
+function leftProjects(el, q = '') {
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><input class="lp-q" placeholder="Filter projects…" value="${esc(q)}"><button class="btn primary sm" id="pn">+ New</button></div>
+      <div class="lp-row" style="margin-top:4px"><button class="btn sm" id="pb" style="flex:1">Open project board</button></div></div>
+    <div class="lp-body" id="plist"></div>`;
+  $('#pn', el).onclick = () => newProject();
+  $('#pb', el).onclick = openProjects;
+  const draw = () => {
+    const f = $('.lp-q', el).value.toLowerCase().trim();
+    const list = $('#plist', el);
+    list.innerHTML = '';
+    const items = ws.projects.filter(p => !f || [p.title, p.goal, ...(p.parts || []).map(pname)].join(' ').toLowerCase().includes(f));
+    if (!items.length) list.innerHTML = `<div class="empty">${ws.projects.length ? 'Nothing matches.' : 'No projects yet. A project is something you\'re working towards, like “Brake lines + tires” or “Pass inspection”. Hang its checklists, parts to buy and notes on it and watch the progress bar fill up.'}</div>`;
+    for (const st of ['active', 'blocked', 'planned', 'idea', 'done']) {
+      const g = items.filter(p => p.status === st).sort(pjSort);
+      if (!g.length) continue;
+      list.append(h(`<div class="grp-h">${esc(PSTATUS[st])} <span class="faint">${g.length}</span></div>`));
+      for (const p of (st === 'done' ? g.slice(0, 8) : g)) {
+        const s = ws.projectStats(p.id);
+        const row = h(`<div class="li li-col ${state.active === 'pj:' + p.id ? 'active' : ''}"><span>${p.priority === 'high' ? '<span class="pj-hi" title="High priority">!</span>' : ''}${esc(p.title || '(untitled)')}</span>
+          <span class="sub">${s.total ? pct(s.pct) + ' done' : 'nothing linked yet'}${p.target && p.status !== 'done' ? ` · <span class="${overdue(p) ? 'overdue' : ''}">due ${esc(fmtDate(p.target))}</span>` : ''}${s.toBuy ? ` · ${s.toBuy} to buy` : ''}</span>
+          <div class="progress" style="width:100%;margin:3px 0 0;height:3px"><div style="width:${s.pct * 100}%"></div></div></div>`);
+        row.onclick = () => openProject(p.id);
+        list.append(row);
+      }
+    }
+  };
+  $('.lp-q', el).oninput = draw;
+  draw();
+}
+
+function renderProjects(el, t) {
+  const showDone = t.showDone ?? true;
+  const cols = ['idea', 'planned', 'active', 'blocked', ...(showDone ? ['done'] : [])];
+  const open = ws.projects.filter(p => p.status !== 'done');
+  const count = (...st) => ws.projects.filter(p => st.includes(p.status)).length;
+  el.innerHTML = `<div class="hist pj-wrap">
+    <h1>Projects · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat"><b>${count('active')}</b><span>in progress</span></div>
+      <div class="stat"><b>${count('planned', 'idea')}</b><span>planned & ideas</span></div>
+      <div class="stat"><b>${count('blocked')}</b><span>blocked / waiting</span></div>
+      <div class="stat"><b>${open.filter(overdue).length}</b><span>past target date</span></div>
+      <div class="stat"><b>${fmtMoney(open.reduce((a, p) => a + ws.projectStats(p.id).toBuyCost, 0))}</b><span>still to buy</span></div>
+      <div class="stat"><b>${count('done')}</b><span>done</span></div>
+    </div>
+    <form class="filters" id="pjadd" autocomplete="off"><input class="field" name="title" placeholder="New project, e.g. “Replace brake lines”, then Enter" style="max-width:340px"><button class="btn sm primary">+ Add project</button>
+      <span class="spacer"></span><label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label></form>
+    <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(PSTATUS[st])}<span class="faint">${count(st)}</span></div><div class="pj-cards"></div></div>`).join('')}</div>
+    <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Open a project to hang checklists, parts to get, notes and logged work on it.</p>
+  </div>`;
+  $('#pjadd', el).onsubmit = (e) => {
+    e.preventDefault();
+    const v = e.target.title.value.trim();
+    if (!v) return;
+    const p = ws.addProject({ title: v, parts: [] });
+    ws.addProjectLog(p.id, 'Project created');
+    renderProjects(el, t);
+    $('#pjadd [name=title]', el).focus();
+  };
+  $('#pjdone', el).onchange = (e) => { t.showDone = e.target.checked; renderProjects(el, t); };
+  for (const col of $$('.pj-col', el)) {
+    const st = col.dataset.col;
+    const box = $('.pj-cards', col);
+    ws.projects.filter(p => p.status === st).sort(pjSort).forEach(p => box.append(projectCard(p)));
+    col.ondragover = (e) => { e.preventDefault(); col.classList.add('over'); };
+    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); };
+    col.ondrop = (e) => {
+      e.preventDefault();
+      col.classList.remove('over');
+      const p = ws.project(e.dataTransfer.getData('text/x-project'));
+      if (p) { setProjectStatus(p, st); renderProjects(el, t); }
+    };
+  }
+}
+function projectCard(p) {
+  const s = ws.projectStats(p.id);
+  const when = p.status === 'done' && p.finished ? `<span>done ${esc(fmtDate(p.finished))}</span>` : p.target ? `<span class="${overdue(p) ? 'overdue' : ''}">due ${esc(fmtDate(p.target))}</span>` : '';
+  const c = h(`<div class="pj-card prio-${esc(p.priority || 'normal')}" draggable="true">
+    <div class="t">${esc(p.title || '(untitled)')}</div>
+    ${p.goal ? `<div class="g">${esc(p.goal.split('\n')[0].slice(0, 140))}</div>` : ''}
+    <div class="progress"><div style="width:${s.pct * 100}%"></div></div>
+    <div class="m">${s.total ? `<span>${pct(s.pct)}</span>` : ''}${s.steps ? `<span>${s.stepsDone}/${s.steps} steps</span>` : ''}${s.items ? `<span>${s.have}/${s.items} parts in hand</span>` : ''}${s.toBuy ? `<span class="status-need">${fmtMoney(s.toBuyCost)} to buy</span>` : ''}${p.budget ? `<span>${fmtMoney(s.spent)} of ${esc(p.budget)}</span>` : s.spent ? `<span>${fmtMoney(s.spent)} spent</span>` : ''}${when}</div>
+    ${(p.parts || []).length ? `<div class="chips" style="margin-top:5px">${p.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${p.parts.length > 3 ? `<span class="faint small">+${p.parts.length - 3}</span>` : ''}</div>` : ''}
+  </div>`);
+  c.ondragstart = (e) => { e.dataTransfer.setData('text/x-project', p.id); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); };
+  c.ondragend = () => c.classList.remove('dragging');
+  c.onclick = () => openProject(p.id);
+  return c;
+}
+
+function renderProject(el, t) {
+  const p = ws.project(t.pid);
+  if (!p) { el.innerHTML = '<div class="doc"><h1>Project deleted</h1></div>'; return; }
+  const s = ws.projectStats(p.id), L = ws.linked(p.id);
+  const labelOf = { checklists: c => c.title, shopping: x => x.name || '(unnamed)', notes: n => n.title, history: e => `${e.title || '(untitled job)'} · ${fmtDate(e.date)}` };
+  const linkSel = (k, what) => {
+    const xs = (ws.data[k] || []).filter(x => !x.project);
+    return xs.length ? `<select class="field pj-link" data-k="${k}"><option value="">Link existing ${what}…</option>${xs.map(x => `<option value="${esc(x.id)}">${esc(labelOf[k](x))}</option>`).join('')}</select>` : '';
+  };
+  const unl = (k, id) => `<button class="hbtn" data-unlink="${k}:${esc(id)}" title="Take it out of this project (it isn't deleted)">✕</button>`;
+  const budget = money(p.budget);
+  el.innerHTML = `<div class="hist pj">
+    <div class="row" style="flex-wrap:nowrap"><input class="title pj-title" value="${esc(p.title)}" placeholder="Project name">
+      ${p.status === 'done' ? '<button class="btn" data-a="reopen">Reopen</button>' : '<button class="btn primary" data-a="done">Mark done</button>'}
+      <button class="btn" data-a="board">Board</button><button class="btn danger" data-a="del">Delete</button></div>
+    <div class="pj-fields">
+      <label>Status<select class="field" data-f="status">${Object.entries(PSTATUS).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Priority<select class="field" data-f="priority">${Object.entries(PRIO).map(([k, v]) => `<option value="${k}" ${(p.priority || 'normal') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Target date<input class="field ${overdue(p) ? 'overdue' : ''}" type="date" data-f="target" value="${esc(p.target || '')}"></label>
+      <label>Budget<input class="field" data-f="budget" value="${esc(p.budget || '')}" placeholder="$"></label>
+    </div>
+    <label class="pj-goal">Goal: what “done” looks like<textarea class="field" data-f="goal" rows="3" placeholder="e.g. All four brake lines replaced with stainless, system bled, pedal firm, no pull under hard braking.">${esc(p.goal || '')}</textarea></label>
+    <div class="progress" style="height:6px;margin:12px 0 4px"><div style="width:${s.pct * 100}%"></div></div>
+    <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> · ${s.stepsDone} of ${s.steps} steps done · ${s.have} of ${s.items} parts in hand` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
+    <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button></div>
+      ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row"><span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
+      ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${unl('shopping', x.id)}</div>`).join('')}
+      <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.notes} Notes <span class="faint">${L.notes.length}</span><span class="spacer"></span>${linkSel('notes', 'note')}<button class="btn sm" data-a="newnote">+ New note</button></div>
+      ${L.notes.map(n => `<div class="pj-row"><span class="grow" data-open="note:${esc(n.id)}">📝 ${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>`).join('') || '<div class="empty">No notes yet.</div>'}</div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.history} Work logged <span class="faint">${L.history.length}</span><span class="spacer"></span>${linkSel('history', 'entry')}<button class="btn sm" data-a="log">+ Log a job</button></div>
+      ${L.history.map(e => `<div class="pj-row"><span class="grow" data-open="hist:${esc(e.id)}">${esc(e.title || '(untitled job)')}</span><span class="small">${esc(fmtDate(e.date))}${e.cost ? ' · ' + esc(e.cost) : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status] || e.status) : ''}</span>${unl('history', e.id)}</div>`).join('') || '<div class="empty">Nothing logged yet. Jobs logged here also go in the service history.</div>'}</div>
+    <div class="pj-sec"><div class="pj-sec-h">Progress log</div>
+      <div class="tl-actions" style="margin:0 0 6px"><input class="field" id="pjlog" placeholder="What happened? e.g. Front lines done; rears need a flaring tool"><button class="btn sm" data-a="addlog">Add update</button></div>
+      <div class="tl-log" style="border:none;padding:0">${[...(p.log || [])].reverse().map(l => `<div><span class="faint">${esc(fmtStamp(l.at))}</span> ${esc(l.text)}</div>`).join('') || '<span class="faint">No updates yet.</span>'}</div></div>
+  </div>`;
+  const rerender = () => renderProject(el, t);
+  const saveTitle = (e) => { if (e.target.value !== p.title) { ws.updateProject(p.id, { title: e.target.value }); renderTabs(); } };
+  $('.pj-title', el).oninput = debounce(saveTitle, 300);
+  $('.pj-title', el).onchange = saveTitle;
+  $('.pj-title', el).onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+  $$('[data-f]', el).forEach(inp => inp.onchange = () => {
+    const k = inp.dataset.f, v = inp.value.trim();
+    if (k === 'status') setProjectStatus(p, v); else ws.updateProject(p.id, { [k]: v });
+    if (k !== 'goal') rerender();
+  });
+  const pc = $('#pjparts', el);
+  (p.parts || []).forEach(pid => {
+    const x = h(`<span class="chip-x part" title="Show it on the car">${esc(pname(pid))}<button type="button" title="Remove">✕</button></span>`);
+    x.onclick = (e) => { if (e.target.tagName === 'BUTTON') return; showTab('garage'); selectPart(pid, { focus: true }); };
+    $('button', x).onclick = () => { ws.updateProject(p.id, { parts: p.parts.filter(z => z !== pid) }); rerender(); };
+    pc.append(x);
+  });
+  const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(Ly => `<optgroup label="${esc(Ly.name)}">${carParts().filter(x => x.layer === Ly.id && !(p.parts || []).includes(x.id)).map(x => `<option value="${x.id}">${esc(pname(x.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
+  sel.onchange = () => { if (sel.value) { ws.updateProject(p.id, { parts: [...(p.parts || []), sel.value] }); rerender(); } };
+  pc.append(sel);
+  const act = (a, fn) => { const b = $(`[data-a=${a}]`, el); if (b) b.onclick = fn; };
+  act('done', () => finishProject(p, el, t));
+  act('reopen', () => { setProjectStatus(p, 'active'); rerender(); });
+  act('board', openProjects);
+  act('del', () => {
+    if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped.`)) return;
+    ws.deleteProject(p.id);
+    closeTab(t.id);
+  });
+  act('newck', () => openChecklist(ws.addChecklist({ title: p.title + ' – steps', part: p.parts?.[0] || null, project: p.id }).id));
+  act('shop', () => openShopping());
+  act('newnote', () => openNote(ws.addNote({ title: p.title + ' – notes', parts: [...(p.parts || [])], project: p.id }).id, true));
+  act('log', () => openHistory({ draft: { title: p.title, parts: [...(p.parts || [])], by: 'me', kind: 'project', status: 'in-progress', project: p.id } }));
+  const addLog = () => { const v = $('#pjlog', el).value.trim(); if (v) { ws.addProjectLog(p.id, v); rerender(); } };
+  act('addlog', addLog);
+  $('#pjlog', el).onkeydown = (e) => { if (e.key === 'Enter') addLog(); };
+  $('#pjshop', el).onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (!f.name.value.trim()) return;
+    ws.addShop({ name: f.name.value.trim(), price: f.price.value.trim(), part: p.parts?.[0] || null, project: p.id });
+    rerender();
+    $('#pjshop [name=name]', el)?.focus();
+  };
+  $$('[data-shopst]', el).forEach(x => x.onchange = () => { ws.updateShop(x.dataset.shopst, { status: x.value }); rerender(); });
+  $$('.pj-link', el).forEach(x => x.onchange = () => { if (x.value) { ws.setProject(x.dataset.k, x.value, p.id); rerender(); } });
+  $$('[data-unlink]', el).forEach(b => b.onclick = () => { const [k, id] = b.dataset.unlink.split(':'); ws.setProject(k, id, null); rerender(); });
+  $$('[data-open]', el).forEach(r => r.onclick = () => {
+    const [k, id] = r.dataset.open.split(':');
+    if (k === 'ck') openChecklist(id); else if (k === 'note') openNote(id); else if (k === 'hist') openHistory({ focus: id }); else openShopping();
+  });
+}
+function finishProject(p, el, t) {
+  setProjectStatus(p, 'done');
+  if (!confirm(`“${p.title}” is done. Add it to the service history as a finished job too?`)) return renderProject(el, t);
+  const s = ws.projectStats(p.id), L = ws.linked(p.id);
+  const steps = L.checklists.flatMap(c => c.items.filter(i => i.done).map(i => '- ' + i.text));
+  const got = L.shopping.filter(x => x.status !== 'need').map(x => `- ${x.name}${x.price ? ' (' + x.price + ')' : ''}`);
+  openHistory({ draft: {
+    title: p.title, parts: [...(p.parts || [])], by: 'me', kind: 'project', status: 'done', cost: s.spent ? fmtMoney(s.spent) : '', project: p.id, refs: { projectSummary: true },
+    notes: [p.goal, steps.length ? 'Done:\n' + steps.join('\n') : '', got.length ? 'Parts:\n' + got.join('\n') : ''].filter(Boolean).join('\n\n'),
+  } });
 }
 
 // ================================================================ shopping
@@ -2041,7 +2275,7 @@ function renderShopping(el, t) {
       <input name="url" placeholder="Paste a link (Amazon, HF, RockAuto…)">
       <input name="price" placeholder="Price">
       <input name="qty" type="number" min="1" value="1">
-      <select name="part"><option value="">— for part —</option>${PARTS.map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</select>
+      <select name="part"><option value="">— for part —</option>${carParts().map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</select>
       <button class="btn primary">Add</button>
     </form>
     <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
@@ -2366,7 +2600,7 @@ function bindGlobalSearch() {
     kb = 0;
     if (q.length < 2) { dd.classList.add('hidden'); return; }
     const ql = q.toLowerCase();
-    const parts = PARTS.filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6)
+    const parts = carParts().filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6)
       .map(p => ({ html: `${esc(pname(p.id))}<small>Part · ${esc(LAYER_BY_ID[p.layer].name)}</small>`, go: () => selectPart(p.id, { focus: true }) }));
     const hist = ws.history.filter(e => (e.title + ' ' + e.who + ' ' + e.notes).toLowerCase().includes(ql)).slice(0, 4)
       .map(e => ({ html: `${esc(e.title)}<small>History · ${esc(e.date)}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}</small>`, go: () => openHistory({ focus: e.id }) }));
