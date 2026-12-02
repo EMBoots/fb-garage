@@ -2,7 +2,7 @@ import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
-import { TEMPLATES, templateInfo } from './car.js';
+import { TEMPLATES, templateInfo, templateOptions } from './car.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -238,6 +238,24 @@ function carChanged({ model = false } = {}) {
   updateStatus();
 }
 
+/** Engine / transmission field: with 2+ known options (labels) the text field hides behind a dropdown of them plus "Other…",
+ *  which brings the text field back for anything else. The text field always holds the value. `onPick(value)` runs on a pick. */
+function choiceField(input, sel, opts, onPick) {
+  if (opts.length < 2) { sel.classList.add('hidden'); input.classList.remove('hidden'); sel.onchange = null; return; }
+  const known = opts.includes(input.value);
+  sel.innerHTML = opts.map(o => `<option>${esc(o)}</option>`).join('') + '<option value="__other">Other…</option>';
+  sel.value = known ? input.value : '__other';
+  sel.classList.remove('hidden');
+  input.classList.toggle('hidden', known);
+  sel.onchange = () => {
+    const other = sel.value === '__other';
+    input.classList.toggle('hidden', !other);
+    if (other) { input.value = ''; input.focus(); } else input.value = sel.value;
+    onPick?.(input.value);
+  };
+}
+const optionLabels = (key, year, kind) => templateOptions(key, year, kind).map(o => o.label);
+
 function openAddCar() {
   // cars that have their own 3D model, by make / model
   const known = Object.entries(TEMPLATES).filter(([, t]) => t.info)
@@ -250,8 +268,8 @@ function openAddCar() {
       <label>Make</label><input class="field" id="nc-make" placeholder="Honda">
       <label>Model</label><input class="field" id="nc-model" placeholder="Civic">
       <label>Trim</label><input class="field" id="nc-trim" placeholder="EX">
-      <label>Engine</label><input class="field" id="nc-engine" placeholder="1.8L L4">
-      <label>Transmission</label><input class="field" id="nc-trans" placeholder="5-speed auto">
+      <label>Engine</label><div><select class="field hidden" id="nc-esel"></select><input class="field" id="nc-engine" placeholder="1.8L L4"></div>
+      <label>Transmission</label><div><select class="field hidden" id="nc-tsel"></select><input class="field" id="nc-trans" placeholder="5-speed auto"></div>
       <label>Nickname</label><input class="field" id="nc-nick" placeholder="optional">
       <label>Paint</label><input class="field" id="nc-paint" type="color" value="#b9bcc0" style="padding:0 2px">
       <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
@@ -268,16 +286,23 @@ function openAddCar() {
   const fill = (id, v) => { const el = $('#' + id); if (!el.value || el.value === auto[id]) { el.value = v || ''; auto[id] = el.value; } };
   const yearVal = () => ($('#nc-pick').value ? $('#nc-ysel').value : $('#nc-year').value);
   const fillYear = () => {
-    const k = $('#nc-pick').value, info = k && templateInfo(k, $('#nc-ysel').value);
-    if (!info) return;
-    fill('nc-engine', info.engine);
-    fill('nc-trans', info.trans);
+    const k = $('#nc-pick').value, y = $('#nc-ysel').value, info = k && templateInfo(k, y);
+    for (const [id, sid, kind, field] of [['nc-engine', 'nc-esel', 'engines', 'engine'], ['nc-trans', 'nc-tsel', 'transmissions', 'trans']]) {
+      const el = $('#' + id), opts = info ? optionLabels(k, y, kind) : [];
+      if (info) {
+        // keep the user's own pick unless it's one of this car's options that wasn't offered in the chosen year
+        const stale = optionLabels(k, null, kind).includes(el.value) && !opts.includes(el.value);
+        if (stale) { el.value = ''; auto[id] = ''; }
+        fill(id, info[field]);
+      }
+      choiceField(el, $('#' + sid), opts, () => { auto[id] = undefined; });
+    }
   };
   $('#nc-pick').onchange = () => {
     const k = $('#nc-pick').value, t = TEMPLATES[k];
     $('#nc-year').classList.toggle('hidden', !!k);
     $('#nc-ysel').classList.toggle('hidden', !k);
-    if (!k) return;
+    if (!k) return fillYear();
     const [a, b] = t.info.years, keep = +(yearVal() || $('#nc-year').value);
     const years = Array.from({ length: b - a + 1 }, (_, i) => b - i);
     $('#nc-ysel').innerHTML = `<option value="">Model year…</option>` + years.map(y => `<option value="${y}" ${y === keep ? 'selected' : ''}>${y}</option>`).join('');
@@ -1454,13 +1479,23 @@ function renderLinks() {
 function propsCar(sc) {
   const v = panel(sc, 'vehicle', 'Vehicle');
   const fields = [['name', 'Name'], ['nickname', 'Nickname'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['trim', 'Trim'], ['engine', 'Engine'], ['trans', 'Transmission'], ['vin', 'VIN'], ['mileage', 'Mileage']];
-  v.innerHTML = fields.map(([k, l]) => `<div class="prop"><label>${l}</label><input class="field" data-k="${k}" value="${esc(car[k] ?? '')}" ${k === 'vin' ? 'style="font-family:var(--mono)"' : ''}></div>`).join('');
+  const choice = { engine: 'engines', trans: 'transmissions' };
+  v.innerHTML = fields.map(([k, l]) => `<div class="prop"><label>${l}</label>${choice[k] ? `<div><select class="field hidden" data-sel="${k}"></select>` : ''}<input class="field" data-k="${k}" value="${esc(car[k] ?? '')}" ${k === 'vin' ? 'style="font-family:var(--mono)"' : ''}>${choice[k] ? '</div>' : ''}</div>`).join('');
+  const t = TEMPLATES[car.template];
+  // engine / transmission dropdowns list what this car's model offered in its year; a pick goes through the text field's handler
+  const syncChoices = () => Object.entries(choice).forEach(([k, kind]) => {
+    const inp = $(`[data-k="${k}"]`, v);
+    choiceField(inp, $(`[data-sel="${k}"]`, v), optionLabels(car.template, car.year, kind), () => inp.dispatchEvent(new Event('input')));
+  });
   $$('input', v).forEach(inp => inp.oninput = debounce(() => {
     const k = inp.dataset.k;
     car[k] = k === 'year' ? (+inp.value || inp.value) : inp.value;
-    carChanged({ model: k === 'year' && !!TEMPLATES[car.template]?.variants });
+    // rebuild the 3D model when the year picks a different variant / engine list, or the engine is one with its own build
+    carChanged({ model: (k === 'year' && !!(t?.variants || t?.engines)) || (k === 'engine' && !!t?.engines) });
+    if (k === 'year') syncChoices();
     if (['engine', 'trans'].includes(k) && state.left === 'outliner') renderLeft();
   }, 300));
+  syncChoices();
 
   const m = panel(sc, 'manuals', 'Manuals', (car.manuals || []).length);
   m.innerHTML = `<div class="checklist-box">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}" ${(car.manuals || []).includes(k) ? 'checked' : ''}> ${esc(MANUAL_LABEL[k])} ${mBadge(k)}${manual.data?.manuals?.[k] ? '' : ' <span class="faint">not installed</span>'}</label>`).join('')}</div>

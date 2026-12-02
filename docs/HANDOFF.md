@@ -59,6 +59,17 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 12. **A 2022 Subaru WRX** from a photo (World Rally Blue, hood scoop, black cladding, dark wheels). The builder had no boxer engine, scoop or
     cladding; the owner chose to **add builder options** rather than a plain template → `engine: 'boxer'`, `turbo`, `hoodScoop`, `cladding`,
     `wheelColor` and the `wrx-vb` template (§7), plus parts `rocker-panels`, `turbocharger`, `intercooler`.
+13. Three more cars from photos: **2003 Volkswagen GTI** (Mk4 3-door, grey), **2002 Subaru WRX wagon** (WR Blue, gold wheels) and
+    **2007 Subaru WRX STI** (white, wing, gold wheels) → templates `gti-mk4`, `wrx-gg`, `sti-gd`, plus builder options `spoiler`
+    (`wing` / `lip` / `roof`) and `intercooler: 'side'` (the GTI's bumper-corner intercooler). GTI engine assumed 1.8T (the photo
+    doesn't show whether it's the VR6). Not pushed yet at the owner's request.
+14. **"If there are different engine/transmission options, please add all"** → templates got `engines` / `transmissions` lists (by year) and
+    Add car / Car settings show them as dropdowns with "Other…" (§7). Options added (US market): Civic 8th gen (R18, Si K20Z3 from 2007 with
+    rear discs, Hybrid, GX CNG; 5AT, 5MT, Si 6MT, Hybrid CVT), E36 328is (5MT, 4AT), S5 (2012 = 4.2 V8 with 6MT / 6-speed Tiptronic; 2013-17
+    = 3.0T with 6MT / 7-speed S tronic), Park Avenue (3800 II, Ultra supercharged L67 to 2003 / L32 2004-05; 4T65-E, 4T65-E HD), WRX VB
+    (6MT, SPT CVT), GTI Mk4 (2.0 8v 1999-2001, 1.8T 2000-05, VR6 12v 1999-2002, VR6 24v 2002-05; 5MT, 6MT, 4AT to 2002, 5-speed Tiptronic
+    from 2002), WRX wagon (EJ205 2002-05, EJ255 2006-07; 5MT, 4AT). Fleetwood, Roadmaster and STI had one engine/transmission per year.
+    Year boundaries come from mixed web sources; the GTI and E36 automatic details are the least certain.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -108,7 +119,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
-| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding) |
+| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006); engine / transmission choices per year on most templates (§7), `sti-gd` (2004-07 Impreza WRX STI sedan with wing) |
 | Local login for friends | **not done** (structure ready) |
 | Automated tests | none (manual browser testing only) |
 
@@ -402,7 +413,15 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   limited to `years`, fields prefilled; only fields the user hasn't edited get replaced). `variants: [{ years: [from, to], info: {...}, ...params }]`
   override info and build parameters for some model years (`variantFor(t, year)`, `templateInfo(key, year)`; `specFor` applies the car's
   `year`). Used for the 1993 Fleetwood (L05, distributor, 4L60) and 1991-93 Roadmaster. Changing the year in Car settings rebuilds the model
-  when the template has variants. Parameters:
+  when the template has variants.
+  **Engine / transmission choices:** `engines: [{ label, years?, ...params }]` and `transmissions: [{ label, years? }]` list what buyers could pick
+  (`templateOptions(key, year, kind)`; options without `years` are offered every year). `templateInfo` makes the default the `info` label when it's
+  offered that year, else the year's first option. `specFor(car)` applies the build parameters of the engine option whose label **exactly** equals
+  `car.engine` (e.g. GTI VR6 → `engine: 'v', cylinders: 6, turbo: false`); any other engine text builds the template as is. In main.js
+  `choiceField(input, select, labels, onPick)` turns the Engine / Transmission text field into a dropdown + "Other…" when there are 2+ options
+  (Add car: `#nc-esel` / `#nc-tsel`, refreshed on car / year change, keeps the user's pick unless it wasn't offered that year; Car tab:
+  `[data-sel=engine|trans]`, a pick goes through the text field's input handler). Changing the engine (or the year) rebuilds the model when the
+  template has `engines`. Parameters:
   - size: `wheelbase`, `overhangF` / `overhangR` (axle → body nose / tail panel; bumpers extra), `track`, `width`, `wheelR`, `tireWidth`, `rideHeight` (bottom of the body sides);
   - profile: `hoodLen`, `hoodY` / `noseY`, `beltY` + `beltRise`, `roofY`, `roofLen`, `deckY` / `tailY`, `windshieldRake` / `backlightRake` (degrees from horizontal);
   - body: `style` (`sedan | coupe | hatchback | wagon | suv | pickup`), `doors` (2 | 4);
@@ -412,16 +431,23 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
     `exhaust` (`dual | single`), `fans` (1 | 2);
   - look: `bumpers` (`chrome | body | black`), `sideMolding` (default: with chrome bumpers), `grille` (`chrome | black | kidney | singleframe`), `ornament`, `skirts`, `vinylTop`, `wheels` (`wire | alloy | steel`), `whitewalls`,
     `hoodScoop`, `cladding` (black arch flares + sills + front lip / rear diffuser), `wheelColor`,
+    `spoiler` (`wing` = blade on uprights + end plates, `lip` = ducktail, both on a trunk lid; `roof` = lip over a hatch / wagon's rear glass;
+    built as part of `trunk-lid` / `liftgate`),
     default colours `paint`, `roofColor`, `interior` (the car's Paint tab overrides them).
   - **Boxer** (`engine: 'boxer'`, added for the WRX): crankcase in the middle, heads and valve covers out to the sides, plugs/coils pointing sideways,
     exhaust crossover under the front, oil pan biased forward. It sits low (`yE = min(RH + 0.24, hood − 0.3)`) and, because boxer cars have short
     noses, the radiator / condenser / fans move 7 cm forward (`cs`) so the engine can sit further ahead of the front axle. The front diff still sits
     on the axle line and overlaps the back of the block a little (the S5's V6 overlaps it far more). Passenger side: turbo, inlet duct, alternator;
-    driver side: A/C compressor, starter.
-  - **Turbo** (`turbo: true`): turbine + compressor under the passenger bank (boxer), on the exhaust side (inline) or outboard of the right bank (V).
-    The air cleaner duct then feeds the compressor, not the throttle body, and the downpipe starts at the turbine. With `hoodScoop` (and a longitudinal
-    engine) the intercooler is top-mount, right under the scoop, feeding straight down into the throttle body; otherwise it's a front-mount ahead of the condenser.
-  - Adding the boxer / turbo / scoop / cladding / wheel colour left every existing template's meshes identical (per-part mesh count, vertex count and
+    driver side: A/C compressor, starter, and (with `ignition: 'coilpack'`, EJ engines) the coil pack, low beside the intake so it stays under a flat hood.
+  - **Turbo** (`turbo: true`): turbine + compressor under the passenger bank (boxer), on the exhaust side (inline; low and close to the block when
+    transverse, because that side faces the radiator and fans) or outboard of the right bank (V). The air cleaner duct then feeds the compressor, not the
+    throttle body, and the downpipe starts at the turbine. `intercooler`: `top` (default with `hoodScoop` on a longitudinal engine; right under the scoop,
+    set from the hood height at its front end, feeding straight down into the throttle body), `front` (default otherwise; ahead of the condenser) or
+    `side` (standing in the passenger corner of the front bumper, VW 1.8T style).
+  - First real hatchback / wagon templates (`gti-mk4`, `wrx-gg`): the lift-style roof, C/D pillars, quarter glass and liftgate render correctly.
+  - Checking a template: besides looking at it, compare each part's bounding box against the hood line (`hoodAt`): anything more than the hood's
+    thickness (4.5 cm) above the underside shows through. The radiator's top bar sits ~3.5 cm into the hood on every template (inside the panel, not visible).
+  - Adding the boxer / turbo / scoop / cladding / wheel colour (and later the spoiler / side intercooler) left every existing template's meshes identical (per-part mesh count, vertex count and
     bounding box compared against the previous car.js, all years).
 - Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**; ground y = 0; the front axle sits at
   x = (wheelbase + overhangR − overhangF)/2 − 0.13 (Fleetwood: front axle 1.52, rear axle −1.57, track ±0.80, wheel radius 0.36, roof y≈1.40).
