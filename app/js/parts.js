@@ -162,3 +162,35 @@ export function partName(part, car) {
     .replace(/\{(\w+)\}/g, (_, k) => (car && car[k]) || '')
     .replace(/\s*\(\s*\)/g, '');
 }
+
+/** Which of `parts` a store listing is for, best first (part ids). `type` is the store's part type
+ *  ("Shock / Strut & Coil Spring Assembly"), `text` anything else (category, description, notes).
+ *  Used by the shopping list's pasted links and the Send to Garage page. */
+const PP_STOP = new Set(['and', 'the', 'of', 'for', 'with', 'assembly', 'kit', 'set', 'system', 'front', 'rear', 'left', 'right', 'upper', 'lower', 'inner', 'outer', 'driver', 'passenger', 'side', 'new']);
+const ppNorm = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean)
+  .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+export function rankParts(parts, { type = '', text = '' }, nameOf = (id) => PART_BY_ID[id]?.name, limit = 3) {
+  const T = new Set(ppNorm(type)), A = new Set([...T, ...ppNorm(text)]);
+  for (const S of [T, A]) if (S.has('strut')) S.add('shock');   // a strut is the shock on most cars
+  const head = ppNorm(type).find(w => !PP_STOP.has(w));          // stores name the main thing first
+  const front = A.has('front'), rear = A.has('rear');
+  const scored = parts.filter(p => !p.virtual).map(p => {
+    const keys = new Set([p.ra, ...p.kw, ...p.terms, nameOf(p.id)].map(k => ppNorm(k).filter(w => !PP_STOP.has(w)).join(' ')).filter(Boolean));
+    let st = 0, sa = 0, hd = false;
+    for (const k of keys) {
+      const ws = k.split(' ');
+      if (ws.every(w => T.has(w))) st += 3 * ws.length; else if (ws.every(w => A.has(w))) sa += ws.length;
+      if (head && ws.includes(head)) hd = true;
+    }
+    // with a store part type, the type decides; descriptions and notes only rank among the parts it matched
+    let sc = T.size ? (st ? st + sa : 0) : sa;
+    if (!sc) return [0, p];
+    if (hd) sc += 2;
+    if (ppNorm(LAYER_BY_ID[p.layer]?.name).some(w => A.has(w))) sc += 1;
+    const isF = /front/.test(p.id), isR = /rear/.test(p.id);
+    if ((isF && rear && !front) || (isR && front && !rear)) sc *= 0.3;
+    else if (isR && !front && !rear) sc -= 2;
+    return [sc, p];
+  }).filter(([sc]) => sc >= 3).sort((a, b) => b[0] - a[0]);
+  return scored.slice(0, limit).map(([, p]) => p.id);
+}

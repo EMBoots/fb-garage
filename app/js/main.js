@@ -1,7 +1,7 @@
 import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
-import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName } from './parts.js';
+import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
 import { TEMPLATES, templateInfo } from './car.js';
 
 // ================================================================ helpers
@@ -379,6 +379,32 @@ function bindChrome() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#menupop') && !e.target.closest('.menu') && !e.target.closest('#carbtn') && !e.target.closest('#userchip')) closeMenu(); });
   $('#modal-close').onclick = closeModal;
   $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') closeModal(); });
+  bindPhone();
+}
+
+// ---------------------------------------------------------------- phone: one area at a time (CSS @media max-width 760px)
+const PHONE = matchMedia('(max-width: 760px)');
+const isPhone = () => PHONE.matches;
+function setPane(pane) {
+  document.body.dataset.pane = pane;
+  $$('#mnav [data-pane]').forEach(b => b.classList.toggle('on', b.dataset.pane === pane));
+  document.body.classList.remove('msearch');
+  closeMenu();
+}
+function bindPhone() {
+  setPane('center');
+  $$('#mnav [data-pane]').forEach(b => b.onclick = () => {
+    // "Car & pages" pressed again goes back to the 3D view
+    if (b.dataset.pane === 'center' && document.body.dataset.pane === 'center' && state.active !== 'garage') showTab('garage');
+    setPane(b.dataset.pane);
+  });
+  $('#m-search').onclick = (e) => {
+    e.stopPropagation();
+    const on = document.body.classList.toggle('msearch');
+    if (on) $('#gsearch').focus(); else $('#gresults').classList.add('hidden');
+  };
+  // installable app (Add to Home screen), which also puts “Garage” in the phone's Share menu
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function togglePanel(side) {
   const cls = side + '-off';
@@ -439,6 +465,7 @@ function openMenu(name, anchor) {
       { label: 'Keyboard shortcuts', go: showShortcuts },
       { label: 'Manuals…', go: openManuals },
       { label: 'Browser clipper (Amazon, Harbor Freight)…', go: showClipperHelp },
+      { label: 'Send links from your phone…', go: showPhoneHelp },
     ],
   }[name]();
   pop.innerHTML = '';
@@ -468,6 +495,29 @@ function showShortcuts() {
 }
 function showClipperHelp() {
   openModal('Browser clipper', `${clipperBlock()}<p class="small" style="margin-top:10px">Amazon and Harbor Freight block automated lookups, so the app can't fetch their catalogs the way it does RockAuto. The clipper works from <b>your</b> browser while you shop: it reads the product name, price, picture and link from the page you're on and sends it to this garage.</p>`, true);
+}
+function showPhoneHelp() {
+  const link = location.origin + '/clip.html?url=';
+  openModal('Send links from your phone', `
+    <p class="small" style="margin-top:0">Share a product page from your phone's browser straight to a car's shopping list. The Garage reads the link
+      (name, price, picture, part type) the same way as a link pasted into the shopping list, and you pick the car and part.</p>
+    <h4 class="ph-h">Android (Chrome)</h4>
+    <ol class="small ph-ol">
+      <li>Open this site in Chrome and sign in.</li>
+      <li>Menu <b>⋮</b> › <b>Add to Home screen</b> › <b>Install</b> (or <b>Install app</b>).</li>
+      <li>On any product page: <b>Share</b> › <b>Garage</b>. (If it's not in the list, tap <b>More</b> or open the installed app once first.)</li></ol>
+    <h4 class="ph-h">iPhone / iPad (Shortcuts app)</h4>
+    <p class="small">iOS doesn't let websites join the Share menu, so a two-step shortcut does it:</p>
+    <ol class="small ph-ol">
+      <li>Shortcuts › <b>+</b> › name it “Send to Garage”. In its settings (ⓘ) turn on <b>Show in Share Sheet</b> and set it to receive <b>URLs</b> and <b>Safari web pages</b>.</li>
+      <li>Add <b>URL Encode</b> (input: Shortcut Input).</li>
+      <li>Add <b>URL</b> with this text, then insert the <i>URL Encoded Text</i> variable at the end:
+        <div class="row" style="margin:6px 0;flex-wrap:nowrap"><input class="field mono" id="ph-link" readonly value="${esc(link)}" style="flex:1;min-width:0;font-size:12px"><button class="btn" id="ph-copy">Copy</button></div></li>
+      <li>Add <b>Open URLs</b>.</li>
+      <li>On any product page: <b>Share</b> › <b>Send to Garage</b>. Optional: Safari › Share › <b>Add to Home Screen</b> gives the Garage its own icon.</li></ol>
+    <p class="small">On a computer, use the <a href="#" id="ph-clip">browser clipper</a> bookmark instead; it also works on sites that block lookups (Amazon, Harbor Freight, Summit).</p>`, true);
+  $('#ph-copy').onclick = async () => { const i = $('#ph-link'); i.select(); try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); } $('#ph-copy').textContent = 'Copied'; };
+  $('#ph-clip').onclick = (e) => { e.preventDefault(); showClipperHelp(); };
 }
 
 // ================================================================ accounts
@@ -1140,7 +1190,11 @@ function selectPart(id, { focus = false, fromViewer = false } = {}) {
     viewer._paint();
   }
   if (!id && viewer.isolated) { viewer.setIsolate(false); $('#btn-isolate').classList.remove('on'); }
+  // on a phone, picking a part in the Browse list shows it on the car
+  if (id && !focus && !fromViewer && isPhone() && document.body.dataset.pane === 'left') focus = true;
   if (focus && id) { showTab('garage'); viewer.focusPart(id); }
+  $('#mnav-r').textContent = id ? pname(id) : 'Details';
+  $('#mnav [data-pane=right]').classList.toggle('sel', !!id);
   if (state.left === 'outliner') {
     if (id) state.olOpen.add(PART_BY_ID[id].layer);
     renderLeft();
@@ -1157,6 +1211,7 @@ function setProp(tab, reveal = false) {
   state.prop = tab;
   $$('#proptabs button').forEach(b => b.classList.toggle('on', b.dataset.p === tab));
   if (reveal && document.body.classList.contains('right-off')) togglePanel('right');
+  if (reveal && isPhone()) setPane('right');
   renderProps();
 }
 function renderProps() {
@@ -1576,6 +1631,7 @@ function showTab(id) {
   $('#view-doc').classList.toggle('active', t.type !== 'garage');
   if (t.type === 'garage') setTimeout(() => viewer.resize(), 0);
   else renderDoc(t);
+  if (isPhone()) setPane('center');
   renderTabs();
   if (['notes', 'checklists', 'projects'].includes(state.left)) renderLeft();
 }
@@ -1628,6 +1684,7 @@ async function renderPage(el, t) {
     <h1>${esc(pg.title)}</h1>
     <div class="doc-actions">
       <button class="btn" id="pa-note">+ Add to note</button>
+      <button class="btn" id="pa-pj"></button>
       <button class="btn" id="pa-ck">Make checklist from steps</button>
       ${state.part ? `<button class="btn" id="pa-part">↩ ${esc(pname(state.part))}</button>` : ''}
       <span class="spacer"></span>
@@ -1645,6 +1702,10 @@ async function renderPage(el, t) {
     if (img) { const lb = h(`<div class="lightbox"><img src="${img.src}"></div>`); lb.onclick = () => lb.remove(); document.body.append(lb); }
   });
   $('#pa-note', el).onclick = () => pickNote(`[[page:${t.m}:${t.p}|${pg.title}]]`);
+  const pjBtn = $('#pa-pj', el);
+  const pjLabel = () => { const n = ws.projectsWithPage(t.m, t.p).length; pjBtn.textContent = n ? `⚑ In ${n} project${n > 1 ? 's' : ''}` : '+ Add to project'; pjBtn.classList.toggle('primary', !!n); };
+  pjLabel();
+  pjBtn.onclick = () => pickProject({ m: t.m, p: t.p, title: pg.title }, pjLabel);
   $('#pa-ck', el).onclick = () => {
     const steps = extractSteps(body);
     const c = ws.addChecklist({ title: pg.title, part: state.part, items: steps.length ? steps : [`Read: ${pg.title}`], src: { m: t.m, p: t.p } });
@@ -1658,6 +1719,31 @@ async function renderPage(el, t) {
     w.document.write(`<title>${esc(pg.title)}</title><style>body{font-family:sans-serif;max-width:800px;margin:20px auto}img{max-width:100%}td{border:1px solid #999;padding:4px}table{border-collapse:collapse}</style><h2>${esc(pg.title)}</h2><p style="color:#666">${esc(car.name)} · ${esc(pg.crumbs.join(' › '))}</p>${body.innerHTML}`);
     w.document.close(); setTimeout(() => w.print(), 400);
   };
+}
+// keep a manual page on one or more projects (tick / untick), or start a new project with it
+function pickProject(ref, onChange) {
+  if (!canEdit()) return toast(`View only: you can't change projects on ${car.name}`);
+  openModal('Add this page to a project', `<div class="small" style="margin-bottom:6px">“${esc(ref.title)}” · tick the projects it belongs to.</div><div class="mlist" id="pjp"></div>`, true);
+  const box = $('#pjp');
+  const draw = () => {
+    box.innerHTML = '';
+    const nn = h(`<div class="mi"><b>+ New project with this page</b><small>Starts a project; name it on the next screen</small></div>`);
+    nn.onclick = () => { closeModal(); const np = newProject({ title: ref.title, manuals: [{ m: ref.m, p: +ref.p, title: ref.title, added: new Date().toISOString() }] }); if (np) onChange?.(); };
+    box.append(nn);
+    const list = [...ws.projects].sort((a, b) => (a.status === 'done') - (b.status === 'done') || pjSort(a, b));
+    for (const pj of list) {
+      const on = (pj.manuals || []).some(x => x.m === ref.m && +x.p === +ref.p);
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''}><span style="flex:1">${esc(pj.title || '(untitled)')}<small>${esc(PSTATUS[pj.status] || pj.status)}${(pj.manuals || []).length ? ` · ${pj.manuals.length} manual page${pj.manuals.length > 1 ? 's' : ''}` : ''}</small></span></label>`);
+      $('input', r).onchange = () => {
+        const added = ws.toggleProjectManual(pj.id, ref);
+        toast(added ? `Added to “${pj.title}”` : `Removed from “${pj.title}”`);
+        onChange?.();
+        draw();
+      };
+      box.append(r);
+    }
+  };
+  draw();
 }
 function pickNote(linkText) {
   openModal('Add to note', `<div class="mlist" id="pn"></div>`, true);
@@ -2207,6 +2293,8 @@ function renderProject(el, t) {
     <div class="progress" style="height:6px;margin:12px 0 4px"><div style="width:${s.pct * 100}%"></div></div>
     <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> · ${s.stepsDone} of ${s.steps} steps done · ${s.have} of ${s.items} parts in hand` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
     <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
+      ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">📖 ${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button></div>
       ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row"><span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
@@ -2267,6 +2355,9 @@ function renderProject(el, t) {
   $$('[data-shopst]', el).forEach(x => x.onchange = () => { ws.updateShop(x.dataset.shopst, { status: x.value }); rerender(); });
   $$('.pj-link', el).forEach(x => x.onchange = () => { if (x.value) { ws.setProject(x.dataset.k, x.value, p.id); rerender(); } });
   $$('[data-unlink]', el).forEach(b => b.onclick = () => { const [k, id] = b.dataset.unlink.split(':'); ws.setProject(k, id, null); rerender(); });
+  $$('[data-page]', el).forEach(r => r.onclick = () => { const [m, pg] = r.dataset.page.split(':'); openPage(m, +pg, r.textContent.replace('📖', '').trim()); });
+  $$('[data-unman]', el).forEach(b => b.onclick = () => { const [m, pg] = b.dataset.unman.split(':'); ws.toggleProjectManual(p.id, { m, p: +pg }); rerender(); });
+  act('findman', () => { setLeft('search'); if (isPhone()) setPane('left'); toast('Search the manual, open a page, then “+ Add to project”'); });
   $$('[data-open]', el).forEach(r => r.onclick = () => {
     const [k, id] = r.dataset.open.split(':');
     if (k === 'ck') openChecklist(id); else if (k === 'note') openNote(id); else if (k === 'hist') openHistory({ focus: id }); else openShopping();
@@ -2382,36 +2473,8 @@ function partPicker({ value = '', suggest = [], placeholder = 'For part… type 
   return el;
 }
 
-// which of this car's parts a store listing is for, best first. `type` is the store's part type
-// ("Shock / Strut & Coil Spring Assembly"), `text` anything else (category, description, notes).
-const PP_STOP = new Set(['and', 'the', 'of', 'for', 'with', 'assembly', 'kit', 'set', 'system', 'front', 'rear', 'left', 'right', 'upper', 'lower', 'inner', 'outer', 'driver', 'passenger', 'side', 'new']);
-const ppNorm = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean)
-  .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
-function suggestParts({ type = '', text = '' }, limit = 3) {
-  const T = new Set(ppNorm(type)), A = new Set([...T, ...ppNorm(text)]);
-  for (const S of [T, A]) if (S.has('strut')) S.add('shock');   // a strut is the shock on most cars
-  const head = ppNorm(type).find(w => !PP_STOP.has(w));          // stores name the main thing first
-  const front = A.has('front'), rear = A.has('rear');
-  const scored = carParts().filter(p => !p.virtual).map(p => {
-    const keys = new Set([p.ra, ...p.kw, ...p.terms, pname(p.id)].map(k => ppNorm(k).filter(w => !PP_STOP.has(w)).join(' ')).filter(Boolean));
-    let st = 0, sa = 0, hd = false;
-    for (const k of keys) {
-      const ws = k.split(' ');
-      if (ws.every(w => T.has(w))) st += 3 * ws.length; else if (ws.every(w => A.has(w))) sa += ws.length;
-      if (head && ws.includes(head)) hd = true;
-    }
-    // with a store part type, the type decides; descriptions and notes only rank among the parts it matched
-    let sc = T.size ? (st ? st + sa : 0) : sa;
-    if (!sc) return [0, p];
-    if (hd) sc += 2;
-    if (ppNorm(LAYER_BY_ID[p.layer]?.name).some(w => A.has(w))) sc += 1;
-    const isF = /front/.test(p.id), isR = /rear/.test(p.id);
-    if ((isF && rear && !front) || (isR && front && !rear)) sc *= 0.3;
-    else if (isR && !front && !rear) sc -= 2;
-    return [sc, p];
-  }).filter(([sc]) => sc >= 3).sort((a, b) => b[0] - a[0]);
-  return scored.slice(0, limit).map(([, p]) => p.id);
-}
+// which of this car's parts a store listing is for, best first (rankParts in parts.js)
+const suggestParts = (q, limit = 3) => rankParts(carParts(), q, pname, limit);
 
 // read a pasted product link on the server (RockAuto, PartsGeek, other stores' product metadata)
 const lookupLink = (url) => fetch(`/api/link?car=${encodeURIComponent(car.id)}&url=${encodeURIComponent(url)}`).then(r => r.json()).catch(e => ({ error: String(e) }));
@@ -2459,7 +2522,8 @@ function renderShopping(el, t) {
         <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench, or paste a product link" style="flex:1"></div>
         <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">Compare prices</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button><button class="btn" id="f-sm">Summit ↗</button></div>
         <div class="small" style="margin-top:5px">Compare puts RockAuto and PartsGeek listings for this car side by side. Paste a RockAuto or PartsGeek link (or most store links) to fill in the item below. Amazon, Harbor Freight and Summit open in a new tab; clip items back with the bookmark on the right.</div></div>
-      <div><h4>Clip from any store</h4>${clipperBlock()}</div>
+      <div class="desk-only"><h4>Clip from any store</h4>${clipperBlock()}</div>
+      <div class="phone-only"><h4>Add from your phone's browser</h4><div class="small">Share a product page to the Garage from the Share menu. <a href="#" id="sh-phone">How to set it up</a></div></div>
     </div>
     <form class="shop-add" id="shopadd" autocomplete="off">
       <input name="name" placeholder="Item (e.g. front brake pads)" required>
@@ -2531,6 +2595,7 @@ function renderShopping(el, t) {
   $('#f-az', el).onclick = () => window.open(amazonUrl(fq() ? carQuery(fq()) : carQuery('parts')), '_blank', 'noopener');
   $('#f-hf', el).onclick = () => window.open(harborFreightUrl(fq() || 'automotive tools'), '_blank', 'noopener');
   $('#f-sm', el).onclick = () => window.open(summitUrl(carQuery(fq() || 'parts')), '_blank', 'noopener');
+  $('#sh-phone', el).onclick = (e) => { e.preventDefault(); showPhoneHelp(); };
   $('#fq', el).onkeydown = (e) => { if (e.key === 'Enter') $('#f-ra', el).click(); };
   $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; renderShopping(el, t); });
   $('#copylist', el).onclick = () => {
@@ -2837,7 +2902,7 @@ function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').in
 function bindGlobalSearch() {
   const inp = $('#gsearch'), dd = $('#gresults');
   let items = [], kb = 0, seq = 0;
-  const pick = (i) => { const it = items[i]; if (!it) return; dd.classList.add('hidden'); inp.blur(); it.go(); };
+  const pick = (i) => { const it = items[i]; if (!it) return; dd.classList.add('hidden'); inp.blur(); document.body.classList.remove('msearch'); it.go(); };
   const draw = (groups) => {
     items = [];
     dd.innerHTML = '';
