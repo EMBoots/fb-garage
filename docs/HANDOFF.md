@@ -72,6 +72,12 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
     Year boundaries come from mixed web sources; the GTI and E36 automatic details are the least certain.
 15. With 8+ manuals installed, the **Manuals** list in Add car showed all of them → it now shows only the manuals that fit the car
     (make + model words in the manual's name, its year within the 3D model's generation), plus any already ticked, with "Show all N manuals" (§7).
+16. Bugs: notes' Read view showed the raw text one letter per line beside the preview (fixed in CSS); many open tabs pushed the page off the
+    screen (tabs now shrink, then the bar scrolls); middle click closes a tab.
+17. **Brake lines** weren't a part → `brake-lines` ("Brake lines & hoses", every car). **Every part list grouped by category** like the shopping
+    list's "For part… type to search" → the checklist's part, a note's "+ link part", the history form's and the project's "+ part" all use
+    `partPicker()` now. **Toolbox**: tools you own plus tools bought on shopping lists, so a project that needs them later doesn't pay again;
+    projects add tools from it; a tool bought *for* a project still counts in that project's spending (§5 Toolbox).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -119,6 +125,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
+| **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported from your own cars, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006); engine / transmission choices per year on most templates (§7), `sti-gd` (2004-07 Impreza WRX STI sedan with wing) |
@@ -187,6 +194,7 @@ app/js/car.js             parametric low-poly car builder + TEMPLATES (one param
 app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
 app/js/workspace.js       per-car notes/checklists/shopping store, autosave, clipper inbox, URL helpers
+app/js/toolbox.js         per-account toolbox store (tools you own; bought tools imported from shopping lists)
 data/manuals.json         registry of installed manuals (committed)
 data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for the Fleetwood: 1027381)
 data/users/local/garage.json                    the cars (committed)
@@ -270,7 +278,7 @@ Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timesta
                  "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }],
   "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
                  "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
-                 "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }] }] }
+                 "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }] }] }
 ```
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
@@ -278,6 +286,21 @@ Progress = checklist steps done + shopping items `have`, over the total; spent =
 wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
 A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
+
+### Toolbox: `data/users/<user>/toolbox.json` (per account, shared by all of that person's cars)
+```json
+{ "rev": 12, "deleted": { id: ISO },
+  "tools": [{ "id", "name", "brand", "pn", "price": "$42.99", "url", "img", "source", "notes", "acquired": "YYYY-MM-DD",
+              "from": null | { "car", "carName", "shop": shoppingItemId, "project": projectId|null, "projectTitle" }, "created", "updated" }] }
+```
+Saved like a workspace (`store.put_toolbox`: `{rev, doc}` → `{rev, merged}`, same `merge()` with collection `tools`). Client: `app/js/toolbox.js`
+(`Toolbox`: `load`, `refresh` on window focus, `add/update/remove`, `owned(name)` = the tool whose name has every meaningful word of `name`,
+`importBought(car, shopping, projects)`). **Import:** on the person's *own* cars (not shared ones), shopping items with `kind: "tool"` and status
+`ordered` or `have` become tools with the fixed id `shop-<carId>-<shopId>` (so a removed one isn't imported again: its tombstone stays in
+`deleted`). Runs when a car loads and on every workspace change/remote update (`importTools()` in main.js).
+**Projects and money:** `project.tools` holds refs `{id, name}` to toolbox tools (the name is kept for people the car is shared with, who can't
+see your toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
+it, so it's counted in `spent` like any part, and also shows in the project's Tools section and in the toolbox ("bought for <project>").
 
 ### `…/<carId>/inbox.json`
 Array of items POSTed by the clipper. The app polls every 5 s (and on window focus), adds them to `shopping`,
@@ -326,6 +349,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | GET/POST | `/api/admin/users` | admin: list / create `{ user, password, admin }` |
 | PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
 | GET | `/api/users` | names of all accounts (for the Share picker) |
+| GET/PUT | `/api/toolbox` | the signed-in person's toolbox / `{ rev, doc }` → `{ rev, merged }` |
+| GET | `/api/toolbox/rev` | its revision (checked on window focus) |
 | GET/POST | `/api/admin/roles` | admin: `{ roles: [{ id, name, perms }], permissions: { key: label } }` / create `{ name, perms }` |
 | PUT/DELETE | `/api/admin/roles/<id>` | admin: rename / change perms; delete (removed from every account) |
 | GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size }` → job |
@@ -369,6 +394,11 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
   `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
 - Checklists: `openChecklist`, `renderChecklist`.
+- Toolbox: left tab `toolbox` (`leftToolbox`), doc tab type `toolbox` (`openToolbox({focus})`, `renderToolbox`: add form with link lookup, editable
+  table, "From" / "Projects" columns), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("🧰 In your toolbox" / "you already have …").
+  Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
+  (`toolSel`, `toolHints` = owned tools the project's parts call for, `addProjectTool`); the project's "add a part or tool to get" form has a type,
+  and asks to use the owned tool instead when you add a Tool you already have. `refreshToolboxViews()` redraws on toolbox changes.
 - Projects: `openProjects()` (board tab `projects`: `renderProjects`, `projectCard`, HTML5 drag & drop between `.pj-col`s), `openProject(id)`
   (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
   (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
@@ -383,7 +413,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
   Pasted links: `lookupLink()` → `/api/link`, `linkFields()` (listing → shopping fields), `fillShopFromLink()` (a row's new link fills its
   blanks), `suggestParts({type, text})` (store part type → this car's parts, best first; the type decides, notes only rank; the scoring is
-  `rankParts()` in parts.js so clip.html uses it too). `partPicker()` is the searchable part field (`.value`, `.setSuggest(ids)`).
+  `rankParts()` in parts.js so clip.html uses it too). `partPicker()` is the searchable part field (`.value`, `.setSuggest(ids)`), grouped by layer; **every part list uses it** (no plain
+  `<select>` of parts): shopping add form + rows, the checklist's part, and – with `adder: true, exclude: [ids]` (empties after each pick,
+  hides parts already listed) – a note's "+ link part", the history form's and the project's "+ part".
 - Manual page → project: `renderPage` has `#pa-pj` ("+ Add to project" / "⚑ In N projects") → `pickProject(ref, onChange)` modal;
   `renderProject` lists them under "Manual pages" (`data-page` opens, `data-unman` removes).
 - Phone: `bindPhone()` (end of `bindChrome`), `PHONE` media query (max-width 760px), `isPhone()`, `setPane('left'|'center'|'right')` sets

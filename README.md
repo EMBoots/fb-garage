@@ -75,6 +75,15 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
   - Use the **＋ Send to Garage** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
 - **From your phone**: share a product page to the Garage (see below).
 
+## Toolbox
+Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Toolbox**).
+- Add the tools you own: name, brand, what you paid, when you got it, or paste a product link to fill it in.
+- Tools marked **Ordered** or **Have it** on your cars' shopping lists (type **Tool**) are added by themselves, noting which car and project they were bought for.
+- **Projects** have a **Tools** section: add tools from your toolbox and they cost that project nothing. A tool you buy *for* a project
+  (add it under *Parts & tools to get* as type Tool) counts in that project's spending, then joins your toolbox for the next job.
+- You get a heads-up when you're about to buy a tool you already have: on the shopping list, in a project's add form, and in the Part tab's
+  *Tools that help* (owned ones show as **✓**).
+
 ## On your phone
 Open the site in your phone's browser. Below 760 px wide it shows one area at a time, switched with the bar at the bottom:
 **Browse** (outliner, manuals, notes, lists…), **Car & pages** (3D view and open pages; tap again for the 3D view) and **Details**
@@ -96,6 +105,7 @@ data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and 
 data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
+data/users/<user>/toolbox.json            that person's tools (all their cars)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account; the only permission so far is **Upload manuals**.

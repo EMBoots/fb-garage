@@ -964,6 +964,10 @@ class Handler(SimpleHTTPRequestHandler):
             return SimpleHTTPRequestHandler.do_GET(self)
         if u.path == "/api/me":
             return self.send_json({"user": user, "admin": store.is_admin(user), "perms": sorted(store.permissions(user)), "login": True})
+        if u.path == "/api/toolbox":   # this person's tools (all their cars)
+            return self.send_json(store.get_toolbox(user))
+        if u.path == "/api/toolbox/rev":
+            return self.send_json({"rev": store.get_toolbox(user)["rev"]})
         if u.path == "/api/users":   # names only, for sharing
             return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
         if u.path == "/api/admin/users":
@@ -1165,6 +1169,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.need_admin(user)
             store.save_role(m.group(1), body.get("name"), body.get("perms"))
             return self.send_json({"ok": True})
+        if u.path == "/api/toolbox":   # { rev, doc } → { rev, merged }, like a workspace
+            rev, merged = store.put_toolbox(user, body.get("doc") or {}, body.get("rev"))
+            return self.send_json({"ok": True, "rev": rev, "merged": merged})
         if u.path == "/api/garage":   # car order + last open car
             g = store.garage(user)
             if "active" in body:

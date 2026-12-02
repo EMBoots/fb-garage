@@ -539,18 +539,18 @@ def _stamp(item):
     return item.get("updated") or item.get("created") or ""
 
 
-def merge(server_doc, incoming):
-    """Combine two versions of a workspace: union by id, newest edit wins, tombstones remove."""
+def merge(server_doc, incoming, collections=COLLECTIONS):
+    """Combine two versions of a workspace (or toolbox): union by id, newest edit wins, tombstones remove."""
     out = dict(server_doc)
     for k, v in incoming.items():
-        if k not in COLLECTIONS and k not in ("deleted", "rev"):
+        if k not in collections and k not in ("deleted", "rev"):
             out[k] = v
     deleted = dict(server_doc.get("deleted", {}))
     for k, ts in (incoming.get("deleted") or {}).items():
         deleted[k] = max(ts, deleted.get(k, ""))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 90 * 86400))
     out["deleted"] = {k: v for k, v in deleted.items() if v >= cutoff}
-    for c in COLLECTIONS:
+    for c in collections:
         srv = {x.get("id"): x for x in server_doc.get(c, [])}
         inc = {x.get("id"): x for x in incoming.get(c, [])}
         ids = [x.get("id") for x in incoming.get(c, [])] + [i for i in srv if i not in inc]
@@ -584,6 +584,41 @@ def put_workspace(user, car_id, doc, base_rev):
 
 def workspace_rev(car_id):
     return get_workspace(car_id)["rev"]
+
+
+# ================================================================ toolbox (per account, shared by all of that person's cars)
+TOOLBOX_COLLECTIONS = ("tools",)
+
+
+def toolbox_path(user):
+    return p("users", norm_user(user), "toolbox.json")
+
+
+def get_toolbox(user):
+    tb = read_json(toolbox_path(user), None) or {"rev": 0, "tools": [], "deleted": {}}
+    tb.setdefault("rev", 0)
+    tb.setdefault("tools", [])
+    tb.setdefault("deleted", {})
+    return tb
+
+
+def put_toolbox(user, doc, base_rev):
+    """Save a person's toolbox like a workspace: returns (rev, merged_doc_or_None)."""
+    if not isinstance(doc, dict) or not isinstance(doc.get("tools", []), list):
+        raise ValueError("bad toolbox")
+    with _lock:
+        cur = get_toolbox(user)
+        if base_rev is not None and int(base_rev) == int(cur["rev"]):
+            new, merged = dict(doc), None
+            new["deleted"] = {**cur.get("deleted", {}), **(doc.get("deleted") or {})}
+        else:
+            new = merge(cur, doc, TOOLBOX_COLLECTIONS)
+            merged = new
+        new["rev"] = int(cur["rev"]) + 1
+        write_json(toolbox_path(user), new)
+        if merged is not None:
+            merged["rev"] = new["rev"]
+        return new["rev"], merged
 
 
 def inbox_path(car_id):

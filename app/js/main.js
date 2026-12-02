@@ -3,6 +3,7 @@ import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps, manualFits } from './
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
 import { TEMPLATES, templateInfo, templateOptions } from './car.js';
+import { Toolbox } from './toolbox.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -68,14 +69,16 @@ const I = {
   garage: '<svg viewBox="0 0 24 24"><path d="M3 10 12 4l9 6v10H3z"/><path d="M7 20v-6h10v6"/></svg>',
   history: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
   projects: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>',
+  toolbox: '<svg viewBox="0 0 24 24"><path d="M3 9h18v11H3z"/><path d="M8 9V6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 14h18M10 14v2h4v-2"/></svg>',
 };
 
 // ================================================================ state
 const manual = new Manual();
 let viewer, garage, car, ws, me;
+const toolbox = new Toolbox();   // the signed-in person's tools, shared by all their cars
 const LEFT_TABS = [
   ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['search', 'Full-text search'],
-  ['projects', 'Projects'], ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'],
+  ['projects', 'Projects'], ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'], ['toolbox', 'Toolbox'],
 ];
 const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
 const state = {
@@ -97,7 +100,11 @@ const mBadge = (m) => `<span class="badge ${mClass(m)}">${esc(MANUAL_SHORT[m] ||
 // ================================================================ boot
 async function boot() {
   $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
-  [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load()]);
+  [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load(), toolbox.load()]);
+  toolbox.addEventListener('change', () => refreshToolboxViews());
+  toolbox.addEventListener('remote', () => refreshToolboxViews());
+  toolbox.addEventListener('error', (e) => toast('Toolbox save failed: ' + e.detail));
+  window.addEventListener('focus', () => toolbox.refresh());
   $('#username').textContent = me.user + (me.admin ? ' · admin' : '');
 
   viewer = new Viewer($('#viewport'), {
@@ -171,9 +178,10 @@ async function switchCar(id, { initial = false } = {}) {
     await ws.load();
     refreshAfterChange(true, true);
   });
-  ws.addEventListener('remote', () => refreshAfterChange(true));
-  ws.addEventListener('change', () => refreshAfterChange(false));
+  ws.addEventListener('remote', () => { importTools(); refreshAfterChange(true); });
+  ws.addEventListener('change', () => { importTools(); refreshAfterChange(false); });
   await ws.load();
+  importTools();
   ws.startSync();
   viewer.loadCar(car);
   viewer.preset('all');
@@ -221,12 +229,25 @@ function refreshAfterChange(remote, quiet = false) {
   updateStatus();
   if (remote && !editing && !quiet) toast('Updated with changes from another session');
 }
+/** tools bought on this car's shopping list (kind Tool, ordered or in hand) go into the owner's toolbox */
+function importTools() {
+  if (!ws || !isOwner() || !toolbox.loaded) return;
+  const added = toolbox.importBought(car, ws.shopping, ws.projects);
+  if (added.length) toast(added.length === 1 ? `“${added[0].name}” is now in your toolbox` : `${added.length} tools are now in your toolbox`);
+}
+function refreshToolboxViews() {
+  if (state.left === 'toolbox') renderLeft();
+  const ae = document.activeElement;
+  const editing = ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
+  const cur = state.tabs.find(x => x.id === state.active);
+  if (cur && ['toolbox', 'project', 'shopping'].includes(cur.type) && !editing) renderDoc(cur);
+}
 function validTab(t) {
   if (t.type === 'note') return !!ws.note(t.nid);
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return t.type === 'shopping' || t.type === 'history' || t.type === 'projects';
+  return ['shopping', 'history', 'projects', 'toolbox'].includes(t.type);
 }
 function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -492,6 +513,7 @@ function openMenu(name, anchor) {
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { label: 'Manuals…', go: openManuals },
       { label: 'Projects board', go: openProjects },
+      { label: 'Toolbox', go: () => openToolbox() },
       { sep: 1 },
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
     ],
@@ -826,7 +848,7 @@ function setLeft(mode) {
 function renderLeft() {
   const el = $('#leftpanel');
   const keepQ = el.querySelector('input.lp-q')?.value ?? '';
-  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, projects: leftProjects, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping })[state.left](el, keepQ);
+  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, projects: leftProjects, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping, toolbox: leftToolbox })[state.left](el, keepQ);
 }
 
 function linkedCounts(pid) {
@@ -1026,6 +1048,105 @@ function leftShopping(el) {
       row.onclick = () => openShopping();
       list.append(row);
     }
+  }
+}
+
+function leftToolbox(el, keepQ = '') {
+  const total = toolbox.tools.reduce((a, x) => a + money(x.price), 0);
+  el.innerHTML = `
+    <div class="lp-head"><div class="lp-row"><input class="field lp-q" placeholder="Filter tools…" value="${esc(keepQ)}"><button class="btn primary sm" id="tb-open">Open</button></div>
+      <div class="small" style="margin-top:4px">${toolbox.tools.length} tool${toolbox.tools.length === 1 ? '' : 's'}${total ? ' · ' + fmtMoney(total) + ' paid' : ''} · yours, on every car</div></div>
+    <div class="lp-body" id="tblist"></div>`;
+  $('#tb-open', el).onclick = () => openToolbox();
+  const draw = () => {
+    const q = $('.lp-q', el).value.toLowerCase().trim();
+    const list = $('#tblist', el);
+    const xs = toolbox.tools.filter(x => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes}`.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    list.innerHTML = toolbox.tools.length ? '' : '<div class="empty">No tools yet. Add the ones you own; tools marked bought on a shopping list show up here by themselves.</div>';
+    for (const x of xs) {
+      const row = h(`<div class="li li-col"><span>${esc(x.name || '(unnamed)')}</span><span class="sub">${[x.brand, x.price, toolFrom(x)].filter(Boolean).map(esc).join(' · ')}</span></div>`);
+      row.onclick = () => openToolbox({ focus: x.id });
+      list.append(row);
+    }
+  };
+  $('.lp-q', el).oninput = draw;
+  draw();
+}
+
+// ================================================================ toolbox
+function openToolbox(opts = {}) {
+  openTab({ id: 'toolbox', type: 'toolbox', title: 'Toolbox' });
+  if (opts.focus) setTimeout(() => { const r = $(`#view-doc [data-tool="${opts.focus}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } }, 30);
+}
+/** where a tool came from, in a few words */
+const toolFrom = (x) => x.from ? `bought for ${x.from.projectTitle || x.from.carName || 'a car'}` : (x.source || '');
+function renderToolbox(el, t) {
+  const q = (t.q || '').toLowerCase();
+  const xs = toolbox.tools.filter(x => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.source}`.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+  const total = toolbox.tools.reduce((a, x) => a + money(x.price), 0);
+  const bought = toolbox.tools.filter(x => x.from).length;
+  // projects on the open car that use a tool: added from the toolbox, or bought for that project
+  const usedIn = (id) => ws.projects.filter(p => (p.tools || []).some(r => r.id === id) || ws.linked(p.id).shopping.some(x => Toolbox.shopId(car.id, x.id) === id));
+  el.innerHTML = `<div class="shop tbx">
+    <h1>Toolbox</h1>
+    <div class="small" style="margin:-4px 0 10px">Your tools, shared by all your cars. Tools marked <b>Ordered</b> or <b>Have it</b> on your cars' shopping lists are added here by themselves.
+      Add a tool to a project from here and it costs that project nothing; a tool bought <i>for</i> a project still counts in that project's spending.</div>
+    <div class="shop-summary">
+      <div class="stat"><b>${toolbox.tools.length}</b><span>tools</span></div>
+      <div class="stat"><b>${fmtMoney(total)}</b><span>paid for them</span></div>
+      <div class="stat"><b>${bought}</b><span>from shopping lists</span></div>
+    </div>
+    <form class="tb-add" id="tbadd" autocomplete="off">
+      <input name="name" placeholder="Tool (e.g. 3/8 in. torque wrench)" required>
+      <input name="brand" placeholder="Brand">
+      <input name="url" placeholder="Paste a link: fills in the rest">
+      <input name="price" placeholder="Paid">
+      <input name="acquired" type="date" title="When you got it">
+      <button class="btn primary">Add</button>
+    </form>
+    <div class="filters"><input class="field" id="tbq" placeholder="Filter…" value="${esc(t.q || '')}" style="max-width:240px"></div>
+    <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th><th></th></tr></thead><tbody id="tbbody"></tbody></table>
+    ${xs.length ? '' : `<div class="empty">${toolbox.tools.length ? 'No tool matches.' : 'No tools yet. Add the ones you own above.'}</div>`}</div>`;
+  const form = $('#tbadd', el);
+  form.acquired.value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  let extra = {};
+  form.url.onchange = async () => {
+    const url = form.url.value.trim();
+    if (!isLink(url) || !car) return;
+    const r = await lookupLink(url);
+    if (r.error || r.blocked || r.note) { if (r.note || r.blocked) toast(r.note || 'That store blocks lookups: fill it in by hand'); return; }
+    const f = linkFields(r, r.choices?.length === 1 ? r.choices[0] : null);
+    if (!form.name.value) form.name.value = f.name || '';
+    if (!form.price.value) form.price.value = f.price || '';
+    extra = { pn: f.pn, img: f.img, source: f.source, notes: f.notes };
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const url = form.url.value.trim();
+    toolbox.add({ name: form.name.value.trim(), brand: form.brand.value.trim(), price: form.price.value.trim(), acquired: form.acquired.value,
+      url: url ? cleanUrl(url) : '', source: url ? sourceOf(url) : '', ...extra });
+    t.q = '';
+    renderToolbox(el, t);
+    $('#tbadd [name=name]', el)?.focus();
+  };
+  $('#tbq', el).oninput = debounce((e) => { t.q = e.target.value; renderToolbox(el, t); $('#tbq', el).focus(); $('#tbq', el).setSelectionRange(99, 99); }, 250);
+  const tb = $('#tbbody', el);
+  for (const x of xs) {
+    const pjs = usedIn(x.id);
+    const tr = h(`<tr data-tool="${esc(x.id)}">
+      <td class="name"><div>${x.img ? `<img src="${esc(x.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input data-k="name" value="${esc(x.name)}"></div>${x.pn ? `<div class="small mono" style="padding-left:${x.img ? 42 : 6}px">#${esc(x.pn)}</div>` : ''}
+        <div style="padding-left:${x.img ? 36 : 0}px"><input data-k="notes" value="${esc(x.notes || '')}" placeholder="notes (size, where it's kept…)" class="tb-notes"></div></td>
+      <td><input data-k="brand" value="${esc(x.brand || '')}" style="width:100px"></td>
+      <td><input data-k="acquired" type="date" value="${esc(x.acquired || '')}" style="width:120px"></td>
+      <td><input data-k="price" value="${esc(x.price || '')}" style="width:76px"></td>
+      <td class="small">${x.from ? `${x.from.car === car?.id && x.from.project && ws.project(x.from.project) ? `<a href="#" data-pj="${esc(x.from.project)}">${esc(x.from.projectTitle || 'project')}</a>` : esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : '<span class="faint">added by hand</span>'}
+        ${x.url ? `<br><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+      <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}</td>
+      <td><button class="hbtn" data-a="del" title="Remove from the toolbox">✕</button></td></tr>`);
+    $$('[data-k]', tr).forEach(inp => inp.onchange = () => toolbox.update(x.id, { [inp.dataset.k]: inp.value.trim() }));
+    $('[data-a=del]', tr).onclick = () => { if (confirm(`Remove “${x.name}” from your toolbox?`)) { toolbox.remove(x.id); renderToolbox(el, t); } };
+    $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
+    tb.append(tr);
   }
 }
 
@@ -1481,14 +1602,16 @@ function renderShop(p, box) {
       <a class="btn" target="_blank" rel="noopener" href="${harborFreightUrl(p.tools[0] || p.ra || p.name)}">Harbor Freight ↗</a>
       <button class="btn" id="s-add">+ Item</button>
     </div>
-    ${p.tools.length ? `<div class="small" style="margin:6px 0 4px">Tools that help:</div><div class="toolchips">${p.tools.map(t => `<a href="${harborFreightUrl(t)}" target="_blank" rel="noopener" title="Search Harbor Freight">${esc(t)} ↗</a>`).join('')}</div>
+    ${p.tools.length ? `<div class="small" style="margin:6px 0 4px">Tools that help:</div><div class="toolchips">${p.tools.map(t => { const o = toolbox.owned(t); return o ? `<a href="#" class="owned" data-tool="${esc(o.id)}" title="In your toolbox: ${esc(o.name)}">✓ ${esc(t)}</a>` : `<a href="${harborFreightUrl(t)}" target="_blank" rel="noopener" title="Search Harbor Freight">${esc(t)} ↗</a>`; }).join('')}</div>
     <div class="row" style="margin-top:6px"><button class="btn sm" id="s-tools">+ Add these tools to list</button></div>` : ''}`;
   $('#s-ra', box).onclick = () => openFinder({ q: p.ra || p.name, part: p.id });
   $('#s-add', box).onclick = () => openShopping({ prefill: { part: p.id, name: pname(p.id) } });
+  $$('.toolchips .owned', box).forEach(a => a.onclick = (e) => { e.preventDefault(); openToolbox({ focus: a.dataset.tool }); });
   const st = $('#s-tools', box);
   if (st) st.onclick = () => {
-    p.tools.forEach(t => { if (!ws.shopping.some(s => s.kind === 'tool' && s.name.toLowerCase() === t.toLowerCase())) ws.addShop({ name: t, kind: 'tool', part: p.id, url: harborFreightUrl(t), source: 'Harbor Freight' }); });
-    toast('Tools added to shopping list');
+    const owned = p.tools.filter(t => toolbox.owned(t));
+    p.tools.filter(t => !owned.includes(t)).forEach(t => { if (!ws.shopping.some(s => s.kind === 'tool' && s.name.toLowerCase() === t.toLowerCase())) ws.addShop({ name: t, kind: 'tool', part: p.id, url: harborFreightUrl(t), source: 'Harbor Freight' }); });
+    toast(owned.length === p.tools.length ? 'You already have all of these in your toolbox' : `Tools added to shopping list${owned.length ? ` (skipped ${owned.length} you already have)` : ''}`);
   };
 }
 
@@ -1681,6 +1804,7 @@ function tabInfo(t) {
   if (t.type === 'note') return [I.notes, ws.note(t.nid)?.title || 'Note'];
   if (t.type === 'checklist') return [I.checklists, ws.checklist(t.cid)?.title || 'Checklist'];
   if (t.type === 'shopping') return [I.shopping, 'Shopping list'];
+  if (t.type === 'toolbox') return [I.toolbox, 'Toolbox'];
   if (t.type === 'history') return [I.history, 'Service history'];
   if (t.type === 'projects') return [I.projects, 'Projects'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
@@ -1725,7 +1849,7 @@ function showTab(id) {
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, history: renderHistory, projects: renderProjects, project: renderProject })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject })[t.type](el, t);
 }
 
 // ================================================================ manual pages
@@ -1936,9 +2060,8 @@ function drawNoteChips(n, box) {
   const ti = h(`<input class="chip-input" placeholder="+ tag">`);
   ti.onkeydown = (e) => { if (e.key === 'Enter' && ti.value.trim()) { ws.updateNote(n.id, { tags: [...new Set([...n.tags, ti.value.trim().replace(/^#/, '')])] }); drawNoteChips(n, box); box.querySelector('.chip-input')?.focus(); } };
   box.append(ti);
-  const pi = h(`<select class="chip-input" style="width:auto"><option value="">+ link part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${carParts().filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
-  pi.onchange = () => { if (pi.value) { ws.updateNote(n.id, { parts: [...new Set([...(n.parts || []), pi.value])] }); drawNoteChips(n, box); } };
-  box.append(pi);
+  box.append(partPicker({ adder: true, placeholder: '+ link part', exclude: n.parts || [],
+    onChange: (id) => { ws.updateNote(n.id, { parts: [...new Set([...(n.parts || []), id])] }); drawNoteChips(n, box); } }));
 }
 let ac = null;
 function closeAc() { ac?.el.remove(); ac = null; }
@@ -1995,7 +2118,7 @@ function renderChecklist(el, t) {
   el.innerHTML = `<div class="ck">
     <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
     <div class="row small" style="margin-top:6px">
-      <span>Part</span><select id="cpart" class="field" style="width:auto"><option value="">— none —</option>${carParts().map(p => `<option value="${p.id}" ${c.part === p.id ? 'selected' : ''}>${esc(pname(p.id))}</option>`).join('')}</select>
+      <span>Part</span><span id="cpart" class="ck-part"></span>
       <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
       ${c.src ? `<a href="#" id="csrc">source procedure</a>` : ''}
       <span class="spacer"></span><span>${done}/${c.items.length} done</span><button class="hbtn" id="cclear">Uncheck all</button>
@@ -2005,7 +2128,7 @@ function renderChecklist(el, t) {
     <div class="ck-add"><input class="field" id="cnew" placeholder="Add a step and press Enter…" style="height:24px"><button class="btn primary" id="cadd" style="height:24px">Add</button></div>
     <div class="small" style="margin-top:12px">Click a step to edit it. Paste several lines to add several steps.</div></div>`;
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
-  $('#cpart', el).onchange = (e) => ws.updateChecklist(c.id, { part: e.target.value || null });
+  $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));
   $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
   $('#cdel', el).onclick = () => { if (confirm(`Delete checklist “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
   $('#clog', el).onclick = () => {
@@ -2124,9 +2247,7 @@ function historyForm(e, { onSave, onCancel }) {
     const c = $('#hparts', f);
     c.innerHTML = '';
     parts.forEach(pid => { const x = h(`<span class="chip-x part">${esc(pname(pid))}<button type="button">✕</button></span>`); $('button', x).onclick = () => { parts.splice(parts.indexOf(pid), 1); drawParts(); }; c.append(x); });
-    const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${carParts().filter(p => p.layer === L.id && !parts.includes(p.id)).map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
-    sel.onchange = () => { if (sel.value) { parts.push(sel.value); drawParts(); } };
-    c.append(sel);
+    c.append(partPicker({ adder: true, placeholder: '+ part', exclude: parts, onChange: (id) => { parts.push(id); drawParts(); } }));
   };
   drawParts();
   $('[data-a=now]', f).onclick = () => { const d = new Date(); f.date.value = localDay(); f.time.value = d.toTimeString().slice(0, 5); };
@@ -2386,7 +2507,12 @@ function renderProject(el, t) {
       ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row"><span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
       ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${unl('shopping', x.id)}</div>`).join('')}
-      <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
+      <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><select class="field" name="kind" style="width:auto"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.toolbox} Tools <span class="faint">${(p.tools || []).length + L.shopping.filter(x => x.kind === 'tool').length}</span><span class="spacer"></span>${toolSel(p, L)}<button class="btn sm" data-a="toolbox">Toolbox</button></div>
+      ${(p.tools || []).map(r => { const x = toolbox.tool(r.id); const forThis = x?.from?.project === p.id && x?.from?.car === car.id; return `<div class="pj-row"><span class="grow" data-tool="${esc(r.id)}">🧰 ${esc(x?.name || r.name)}</span><span class="small">${!x ? 'not in your toolbox' : forThis ? `bought for this project${x.price ? ' · ' + esc(x.price) : ''}` : 'owned · $0 here'}</span><button class="hbtn" data-untool="${esc(r.id)}" title="Take it off this project">✕</button></div>`; }).join('')}
+      ${L.shopping.filter(x => x.kind === 'tool').map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}</span><span class="small">${x.status === 'need' ? 'to buy' : 'bought for this project'}${x.price ? ' · ' + esc(x.price) : ''}</span></div>`).join('')}
+      ${toolHints(p, L)}
+      ${(p.tools || []).length || L.shopping.some(x => x.kind === 'tool') ? '' : '<div class="empty">No tools yet. Add the ones you own from your toolbox (they cost this project nothing). Tools you need to buy go under Parts &amp; tools to get as type Tool; they count in the spending and join your toolbox once bought.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.notes} Notes <span class="faint">${L.notes.length}</span><span class="spacer"></span>${linkSel('notes', 'note')}<button class="btn sm" data-a="newnote">+ New note</button></div>
       ${L.notes.map(n => `<div class="pj-row"><span class="grow" data-open="note:${esc(n.id)}">📝 ${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>`).join('') || '<div class="empty">No notes yet.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.history} Work logged <span class="faint">${L.history.length}</span><span class="spacer"></span>${linkSel('history', 'entry')}<button class="btn sm" data-a="log">+ Log a job</button></div>
@@ -2412,9 +2538,7 @@ function renderProject(el, t) {
     $('button', x).onclick = () => { ws.updateProject(p.id, { parts: p.parts.filter(z => z !== pid) }); rerender(); };
     pc.append(x);
   });
-  const sel = h(`<select class="chip-input" style="width:auto"><option value="">+ part</option>${LAYERS.map(Ly => `<optgroup label="${esc(Ly.name)}">${carParts().filter(x => x.layer === Ly.id && !(p.parts || []).includes(x.id)).map(x => `<option value="${x.id}">${esc(pname(x.id))}</option>`).join('')}</optgroup>`).join('')}</select>`);
-  sel.onchange = () => { if (sel.value) { ws.updateProject(p.id, { parts: [...(p.parts || []), sel.value] }); rerender(); } };
-  pc.append(sel);
+  pc.append(partPicker({ adder: true, placeholder: '+ part', exclude: p.parts || [], onChange: (id) => { ws.updateProject(p.id, { parts: [...(p.parts || []), id] }); rerender(); } }));
   const act = (a, fn) => { const b = $(`[data-a=${a}]`, el); if (b) b.onclick = fn; };
   act('done', () => finishProject(p, el, t));
   act('reopen', () => { setProjectStatus(p, 'active'); rerender(); });
@@ -2435,7 +2559,9 @@ function renderProject(el, t) {
     e.preventDefault();
     const f = e.target;
     if (!f.name.value.trim()) return;
-    ws.addShop({ name: f.name.value.trim(), price: f.price.value.trim(), part: p.parts?.[0] || null, project: p.id });
+    const own = f.kind.value === 'tool' && toolbox.owned(f.name.value);
+    if (own && confirm(`You already have “${own.name}” in your toolbox. Use that on this project instead of buying another?`)) { addProjectTool(p, own); rerender(); return; }
+    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, price: f.price.value.trim(), part: p.parts?.[0] || null, project: p.id });
     rerender();
     $('#pjshop [name=name]', el)?.focus();
   };
@@ -2444,11 +2570,34 @@ function renderProject(el, t) {
   $$('[data-unlink]', el).forEach(b => b.onclick = () => { const [k, id] = b.dataset.unlink.split(':'); ws.setProject(k, id, null); rerender(); });
   $$('[data-page]', el).forEach(r => r.onclick = () => { const [m, pg] = r.dataset.page.split(':'); openPage(m, +pg, r.textContent.replace('📖', '').trim()); });
   $$('[data-unman]', el).forEach(b => b.onclick = () => { const [m, pg] = b.dataset.unman.split(':'); ws.toggleProjectManual(p.id, { m, p: +pg }); rerender(); });
+  act('toolbox', () => openToolbox());
+  $$('.pj-toolsel', el).forEach(x => x.onchange = () => { const tl = toolbox.tool(x.value); if (tl) { addProjectTool(p, tl); rerender(); } });
+  $$('[data-addtool]', el).forEach(b => b.onclick = () => { const tl = toolbox.tool(b.dataset.addtool); if (tl) { addProjectTool(p, tl); rerender(); } });
+  $$('[data-untool]', el).forEach(b => b.onclick = () => { ws.updateProject(p.id, { tools: (p.tools || []).filter(r => r.id !== b.dataset.untool) }); rerender(); });
+  $$('[data-tool]', el).forEach(r => r.onclick = () => openToolbox({ focus: r.dataset.tool }));
   act('findman', () => { setLeft('search'); if (isPhone()) setPane('left'); toast('Search the manual, open a page, then “+ Add to project”'); });
   $$('[data-open]', el).forEach(r => r.onclick = () => {
     const [k, id] = r.dataset.open.split(':');
     if (k === 'ck') openChecklist(id); else if (k === 'note') openNote(id); else if (k === 'hist') openHistory({ focus: id }); else openShopping();
   });
+}
+// ---- project tools: refs to the person's toolbox ({ id, name }; the name is kept for people the car is shared with)
+function addProjectTool(p, tl) {
+  if ((p.tools || []).some(r => r.id === tl.id)) return;
+  ws.updateProject(p.id, { tools: [...(p.tools || []), { id: tl.id, name: tl.name }] });
+}
+/** toolbox tools already on the project: added from the toolbox, or bought on its own shopping items */
+const projectToolIds = (p, L) => new Set([...(p.tools || []).map(r => r.id), ...L.shopping.map(x => Toolbox.shopId(car.id, x.id))]);
+function toolSel(p, L) {
+  const on = projectToolIds(p, L);
+  const xs = toolbox.tools.filter(x => !on.has(x.id)).sort((a, b) => a.name.localeCompare(b.name));
+  return xs.length ? `<select class="field pj-link pj-toolsel"><option value="">Add from toolbox…</option>${xs.map(x => `<option value="${esc(x.id)}">${esc(x.name)}${x.brand ? ' (' + esc(x.brand) + ')' : ''}</option>`).join('')}</select>` : '';
+}
+/** tools the project's parts call for that are already in the toolbox: one click to add */
+function toolHints(p, L) {
+  const have = projectToolIds(p, L), seen = new Set();
+  const hits = (p.parts || []).flatMap(pid => PART_BY_ID[pid]?.tools || []).map(n => toolbox.owned(n)).filter(x => x && !have.has(x.id) && !seen.has(x.id) && seen.add(x.id));
+  return hits.length ? `<div class="small" style="margin-top:4px">From your toolbox for these parts: ${hits.map(x => `<button class="btn sm" data-addtool="${esc(x.id)}">+ ${esc(x.name)}</button>`).join(' ')}</div>` : '';
 }
 function finishProject(p, el, t) {
   setProjectStatus(p, 'done');
@@ -2488,15 +2637,19 @@ function openShopping(opts = {}) {
 }
 // ---------------------------------------------------------------- part picker: type to search, grouped by layer
 const partHay = (p) => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ') + ' ' + (p.ra || '') + ' ' + (LAYER_BY_ID[p.layer]?.name || '')).toLowerCase();
-function partPicker({ value = '', suggest = [], placeholder = 'For part… type to search', onChange } = {}) {
-  const el = h(`<div class="ppick"><input class="ppick-in" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"><button type="button" class="ppick-x" title="No part" tabindex="-1">✕</button></div>`);
+/** `adder: true` = an "+ part" field for lists: it empties again after each pick and hides `exclude` (the parts already listed). */
+function partPicker({ value = '', suggest = [], placeholder = 'For part… type to search', onChange, adder = false, exclude = [] } = {}) {
+  const el = h(`<div class="ppick${adder ? ' adder' : ''}"><input class="ppick-in" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"><button type="button" class="ppick-x" title="No part" tabindex="-1">✕</button></div>`);
   const inp = $('input', el), dd = h('<div class="ppick-dd"></div>');
   let cur = value || '', sug = suggest, items = [], kb = 0, typed = false;
   const label = () => { inp.value = cur ? pname(cur) : ''; inp.title = inp.value; el.classList.toggle('set', !!cur); typed = false; };
   const isOpen = () => dd.isConnected;
   const onScroll = (e) => { if (!dd.contains(e.target)) place(); };
   const close = () => { dd.remove(); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onScroll); };
-  const set = (id, fire = true) => { const changed = (id || '') !== cur; cur = id || ''; label(); close(); if (fire && changed) onChange?.(cur); };
+  const set = (id, fire = true) => {
+    if (adder) { cur = ''; label(); close(); if (fire && id) onChange?.(id); return; }
+    const changed = (id || '') !== cur; cur = id || ''; label(); close(); if (fire && changed) onChange?.(cur);
+  };
   const place = () => {
     const r = inp.getBoundingClientRect(), w = Math.max(r.width, 280), below = innerHeight - r.bottom - 8;
     dd.style.left = Math.max(4, Math.min(r.left, innerWidth - w - 6)) + 'px';
@@ -2513,7 +2666,7 @@ function partPicker({ value = '', suggest = [], placeholder = 'For part… type 
   const draw = () => {
     const words = typed ? inp.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
     const hit = (p) => words.every(w => partHay(p).includes(w));
-    const parts = carParts();
+    const parts = carParts().filter(p => !exclude.includes(p.id));
     items = [];
     dd.innerHTML = '';
     const add = (id, html) => {
@@ -2523,7 +2676,7 @@ function partPicker({ value = '', suggest = [], placeholder = 'For part… type 
       dd.append(row);
     };
     const addPart = (p) => add(p.id, `<span class="sw" style="background:${LAYER_BY_ID[p.layer]?.color || '#888'}"></span>${esc(pname(p.id))}`);
-    if (!words.length) add('', '<span class="faint">— no part —</span>');
+    if (!words.length && !adder) add('', '<span class="faint">— no part —</span>');
     const sg = sug.map(id => parts.find(p => p.id === id)).filter(p => p && hit(p));
     if (sg.length) { dd.append(h('<div class="ppick-g">Suggested</div>')); sg.forEach(addPart); }
     for (const L of LAYERS) {
@@ -2591,6 +2744,14 @@ async function fillShopFromLink(s, url) {
   if (Object.keys(patch).length) { ws.updateShop(s.id, patch); toast('Filled in from the link'); }
 }
 
+/** a shopping row for a tool: "in your toolbox" once bought, or a warning that you already own one before buying */
+function toolNote(s, pad) {
+  if (s.kind !== 'tool') return '';
+  const mine = car && toolbox.fromShop(car.id, s.id);
+  if (mine) return `<div class="small tb-note" style="padding-left:${pad}px">🧰 In your toolbox</div>`;
+  const o = s.status === 'need' && toolbox.owned(s.name);
+  return o ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 You already have “${esc(o.name)}” in your toolbox</div>` : '';
+}
 function renderShopping(el, t) {
   const filter = t.filter || 'all';
   const items = ws.shopping.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
@@ -2701,7 +2862,7 @@ function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${s.status}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${s.part}" title="Show on the car">◎</button>` : ''}</td>
       <td>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
