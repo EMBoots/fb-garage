@@ -1084,6 +1084,35 @@ export function buildCar(car = {}) {
   add('abs-modulator', box(0.14, 0.12, 0.14).translate(cowlX + 0.25, 0.62 + dy, Z(-0.66)), { color: '#ef476f' });
   add('parking-brake', box(0.04, 0.1, 0.06).rotateZ(0.5).translate(cowlX - 0.19, 0.5 + dy, Z(-0.66)), { color: '#333' });
   both(s => add('parking-brake', tube([[X(0.2), 0.31 + dy, Z(-0.25)], [X(-0.8), 0.3 + dy, s * Z(0.35)], [xR + 0.05, 0.33 + dw, s * ZT(0.64)]], 0.006), { color: '#ced4da', edges: false }));
+  // brake lines: hard lines from the master cylinder to the ABS unit, out to each front wheel, back along the driver-side rail to the rear,
+  // then a short rubber hose at every wheel
+  {
+    const bl = { color: '#b9a27a', metal: 0.6, edges: false }, hose = { color: '#222', edges: false };
+    const mc = [cowlX + 0.24, 0.8 + dy, Z(-0.48)], abs = [cowlX + 0.25, 0.62 + dy, Z(-0.66) + 0.07];
+    const line = (pts) => add('brake-lines', tube(pts, 0.005, 5), bl);
+    const flex = (a, b) => add('brake-lines', tube([a, b], 0.009, 6), hose);
+    line([mc, [cowlX + 0.28, 0.78 + dy, Z(-0.56)], abs]);
+    both(s => {
+      const end = [xF + 0.08, WR + 0.16, s * ZT(0.52)];
+      line([abs, s < 0 ? [xF + 0.25, 0.5 + dy, Z(-0.56)] : [cowlX + 0.2, 0.56 + dy, 0], ...(s > 0 ? [[xF + 0.25, 0.5 + dy, Z(0.56)]] : []), end]);
+      flex(end, [xF + 0.02, WR + 0.08, s * ZT(0.66)]);
+    });
+    const back = [xR + 0.5, 0.34 + dy, Z(-0.56)];
+    line([abs, [cowlX + 0.12, 0.36 + dy, Z(-0.56)], [cowlX - 0.3, 0.33 + dy, Z(-0.56)], back]);
+    const live = S.rearSusp === 'solid' || S.rearSusp === 'leaf';
+    if (live) {
+      // to the T-fitting on the axle, then along the axle tube to each wheel
+      const t = [xR + 0.06, WR + 0.08, -0.08];
+      flex(back, t);
+      both(s => { line([t, [xR + 0.06, WR + 0.06, s * ZT(0.55)], [xR + 0.03, WR + 0.04, s * ZT(0.66)]]); });
+    } else {
+      both(s => {
+        const end = [xR + 0.2, WR + 0.12, s * ZT(0.5)];
+        line([back, ...(s > 0 ? [[xR + 0.42, 0.36 + dy, 0]] : []), end]);
+        flex(end, [xR + 0.04, WR + 0.08, s * ZT(0.66)]);
+      });
+    }
+  }
 
   // ================= EXHAUST =================
   const exh = { color: '#a5714a', metal: 0.4, rough: 0.7 };
