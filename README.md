@@ -94,6 +94,18 @@ Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Too
   (add it under *Parts & tools to get* as type Tool) counts in that project's spending, then joins your toolbox for the next job.
 - You get a heads-up when you're about to buy a tool you already have: on the shopping list, in a project's add form, and in the Part tab's
   *Tools that help* (owned ones show as **✓**).
+- **Share tools**: the **Share…** button on a tool picks who can see it; **Share toolbox…** shares all of them (including ones you add later).
+  Their toolbox lists them under **Shared with you** with who bought them. A friend's shared tool counts as "you have one": the heads-ups
+  above mention it, and you can add it to a project.
+- A tool bought on a car's shopping list goes into the toolbox of whoever bought it (see *Shared cars* below).
+
+## Shared cars: who bought what
+When a car is shared (Car tab › Sharing), money is tracked per person:
+- Shopping items marked **Ordered** or **Have it** get a **bought by** picker under the status. Whoever marks an item bought is filled in;
+  change it if someone else paid.
+- Service history jobs have **Paid by**.
+- Every **total spent** (shopping list, project board, a project's page, service history) shows the total plus who spent what
+  ("You", the others, and "Not marked" for things nobody was named on).
 
 ## On your phone
 Open the site in your phone's browser. Below 760 px wide it shows one area at a time, switched with the bar at the bottom:

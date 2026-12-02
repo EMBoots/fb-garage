@@ -964,10 +964,10 @@ class Handler(SimpleHTTPRequestHandler):
             return SimpleHTTPRequestHandler.do_GET(self)
         if u.path == "/api/me":
             return self.send_json({"user": user, "admin": store.is_admin(user), "perms": sorted(store.permissions(user)), "login": True})
-        if u.path == "/api/toolbox":   # this person's tools (all their cars)
-            return self.send_json(store.get_toolbox(user))
+        if u.path == "/api/toolbox":   # this person's tools (all their cars) + tools others share with them
+            return self.send_json(dict(store.get_toolbox(user), shared=store.shared_tools(user)))
         if u.path == "/api/toolbox/rev":
-            return self.send_json({"rev": store.get_toolbox(user)["rev"]})
+            return self.send_json({"rev": store.get_toolbox(user)["rev"], "shared": store.shared_tools_sig(user)})
         if u.path == "/api/users":   # names only, for sharing
             return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
         if u.path == "/api/admin/users":
