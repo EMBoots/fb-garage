@@ -20,7 +20,7 @@ COPY data/partsgeek ./seed/partsgeek
 
 RUN useradd --system --uid 1000 --home /app garage \
  && mkdir -p /data /manuals \
- && chown garage /data
+ && chown garage /data /manuals
 USER garage
 
 EXPOSE 8765

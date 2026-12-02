@@ -7,6 +7,7 @@ export class Manual {
   async load() {
     const [tree, reg] = await Promise.all([fetch('/data/tree.json').then(r => r.json()), fetch('/api/manuals').then(r => r.json())]);
     this.data = tree;
+    for (const k of Object.keys(MANUAL_LABEL)) { delete MANUAL_LABEL[k]; delete MANUAL_SHORT[k]; }
     for (const [k, v] of Object.entries(reg)) { MANUAL_LABEL[k] = v.label; MANUAL_SHORT[k] = v.short; }
     this.use(Object.keys(tree.manuals));
     return this;

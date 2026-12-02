@@ -3,7 +3,7 @@ Garage storage: accounts, sessions, cars (with sharing) and per-car workspaces.
 
 Everything is plain JSON under the data folder (GARAGE_DATA, default ./data):
 
-    accounts.json                    users: name -> scrypt password hash, admin flag
+    accounts.json                    users: name -> scrypt password hash, admin flag, role ids; roles: id -> name, permissions
     sessions.json                    sha256(session token) -> user, expiry
     users/<user>/garage.json         that user's car order + last open car
     cars/<carId>/car.json            the car (details, paint, manuals, owner, shares)
@@ -170,8 +170,93 @@ def set_admin(name, flag):
 
 
 def list_users():
-    return [{"user": k, "admin": bool(v.get("admin")), "display": v.get("display", k), "created": v.get("created")}
+    return [{"user": k, "admin": bool(v.get("admin")), "display": v.get("display", k), "created": v.get("created"),
+             "roles": v.get("roles", [])}
             for k, v in sorted(_accounts()["users"].items())]
+
+
+# ================================================================ roles
+# A role is a named set of permissions that admins give to accounts. Admins have every permission.
+PERMISSIONS = {"manuals.upload": "Upload manuals"}
+DEFAULT_ROLES = {"uploader": {"name": "Manual uploader", "perms": ["manuals.upload"]}}
+
+
+def _roles(acc):
+    if "roles" not in acc:   # first use: start with a ready-made role (deleting it later sticks)
+        acc["roles"] = json.loads(json.dumps(DEFAULT_ROLES))
+    return acc["roles"]
+
+
+def list_roles():
+    with _lock:
+        acc = _accounts()
+        if "roles" not in acc and acc["users"]:
+            _roles(acc)
+            write_json(p("accounts.json"), acc)
+    return [{"id": k, "name": v.get("name", k), "perms": [x for x in v.get("perms", []) if x in PERMISSIONS]}
+            for k, v in sorted(acc.get("roles", {}).items(), key=lambda kv: kv[1].get("name", "").lower())]
+
+
+def save_role(role_id, name, perms):
+    """Creates (role_id None) or updates a role; returns its id."""
+    name = " ".join(str(name or "").split())[:40]
+    if not name:
+        raise Denied("give the role a name")
+    perms = sorted({x for x in (perms or []) if x in PERMISSIONS})
+    with _lock:
+        acc = _accounts()
+        roles = _roles(acc)
+        if any(v.get("name", "").lower() == name.lower() and k != role_id for k, v in roles.items()):
+            raise Denied("there's already a role with that name")
+        if role_id is None:
+            role_id = secrets.token_hex(4)
+        elif role_id not in roles:
+            raise Denied("no such role")
+        roles[role_id] = {"name": name, "perms": perms}
+        write_json(p("accounts.json"), acc)
+    return role_id
+
+
+def delete_role(role_id):
+    with _lock:
+        acc = _accounts()
+        roles = _roles(acc)
+        if role_id not in roles:
+            raise Denied("no such role")
+        del roles[role_id]
+        for rec in acc["users"].values():
+            if role_id in rec.get("roles", []):
+                rec["roles"] = [r for r in rec["roles"] if r != role_id]
+        write_json(p("accounts.json"), acc)
+
+
+def set_roles(name, role_ids):
+    with _lock:
+        acc = _accounts()
+        rec = acc["users"].get(norm_user(name))
+        if not rec:
+            raise Denied("no such user")
+        roles = _roles(acc)
+        role_ids = sorted({str(r) for r in (role_ids or [])})
+        if any(r not in roles for r in role_ids):
+            raise Denied("unknown role")
+        rec["roles"] = role_ids
+        write_json(p("accounts.json"), acc)
+
+
+def permissions(name):
+    acc = _accounts()
+    rec = acc["users"].get(norm_user(name))
+    if not rec:
+        return set()
+    if rec.get("admin"):
+        return set(PERMISSIONS)
+    roles = acc.get("roles", {})
+    return {x for r in rec.get("roles", []) for x in roles.get(r, {}).get("perms", []) if x in PERMISSIONS}
+
+
+def has_perm(name, perm):
+    return perm in permissions(name)
 
 
 def delete_user(name, by):

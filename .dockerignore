@@ -8,6 +8,7 @@ data/cars
 data/accounts.json
 data/sessions.json
 data/removed-cars
+data/uploads
 data/manual.db*
 data/tree.json
 **/__pycache__

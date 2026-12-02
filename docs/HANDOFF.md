@@ -46,6 +46,9 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 7. **Local logins + Docker**: run the server via Portainer on the owner's NAS, reachable at **garage.frankbrown.it** (owner owns
    frankbrown.it); accounts (names + passwords) stored on the NAS; share cars with other accounts. → login/sharing/sync, Dockerfile,
    compose with a Cloudflare Tunnel container, GHCR image workflow, and `docs/HOSTING.md` (step-by-step owner guide).
+8. Deployed on the NAS. Then: **upload manuals through the web UI** (the Python tool was "basically inaccessible"), **custom roles** to
+   give and take away the ability to upload manuals, and the account menu was cut off at the right edge (fixed: menus open leftwards
+   when they'd run off-screen). Also fixed: with no manuals, `/data/tree.json` 404'd and the app failed to start.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -84,8 +87,10 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | **Accounts**: sign-in page, first-run setup with a one-time code from the server log (or `GARAGE_ADMIN_USER/PASSWORD`), scrypt hashes, 30-day sessions, login throttling, admin "Manage accounts", change password | done |
 | **Car sharing**: owner + shares (edit / view); shared cars in the Garage menu; view-only enforced server-side; leave a shared car | done |
 | **Multi-user sync**: workspace revisions, server-side merge (union by id, newest wins, tombstones), tabs poll every 8 s | done |
-| **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image build not yet run (needs a push), not deployed |
-| `tools/add_manual.py` to add any LEMON zip | done (tested on detection; full run not needed yet) |
+| **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
+| `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
+| **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
+| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Dedicated 3D models for other cars | **not done** – other cars use the Fleetwood body as a stand-in |
 | Local login for friends | **not done** (structure ready) |
@@ -182,10 +187,13 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 `crumbs` = breadcrumb path without the first 4 crumbs (Home › Make › Year › Model), joined by " > ".
 
 ### Accounts & sessions (`store.py`)
-- `data/accounts.json`: `{ "users": { "<name>": { "password": {algo:"scrypt", n, r, p, salt, hash}, "admin": bool, "display", "created" } } }`
+- `data/accounts.json`: `{ "users": { "<name>": { "password": {algo:"scrypt", n, r, p, salt, hash}, "admin": bool, "display", "created", "roles": [roleId] } },
+  "roles": { "<roleId>": { "name", "perms": ["manuals.upload"] } } }`. Permissions are listed in `store.PERMISSIONS`; admins have all of them.
+  `roles` is created on first use with a default `uploader` role ("Manual uploader"); deleting it sticks.
   User names: `^[a-z0-9][a-z0-9_.-]{1,31}$` (lower-cased). Passwords ≥ 8 chars.
 - `data/sessions.json`: `{ sha256(token): { user, created, expires, seen, info } }`; the cookie `garage_session` holds the raw token
   (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
+- `data/uploads/<id>.zip`: manual zips while they're being uploaded (deleted after install; the folder is cleared on start; git-ignored).
 
 ### Cars (current layout – one folder per car, shared between accounts)
 - `data/cars/<carId>/car.json`: the car fields below **plus** `"owner": "<user>"`, `"shares": [{ "user", "role": "edit"|"view" }]`, `"created"`.
@@ -243,7 +251,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/` , `/js/*`, `/css/*`, `/clip.html` | static from `app/` (sent with `Cache-Control: no-cache`) |
 | GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
 | GET | `/data/tree.json` | manual trees |
-| GET | `/api/me` | `{ user, login:false }` |
+| GET | `/api/me` | `{ user, admin, perms: [...], login }` |
 | GET | `/api/manuals` | registry labels `{ key: { label, short } }` |
 | GET/PUT | `/api/garage` | the user's garage.json |
 | POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active |
@@ -275,6 +283,13 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | GET/POST | `/api/admin/users` | admin: list / create `{ user, password, admin }` |
 | PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
 | GET | `/api/users` | names of all accounts (for the Share picker) |
+| GET/POST | `/api/admin/roles` | admin: `{ roles: [{ id, name, perms }], permissions: { key: label } }` / create `{ name, perms }` |
+| PUT/DELETE | `/api/admin/roles/<id>` | admin: rename / change perms; delete (removed from every account) |
+| GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size }` → job |
+| PUT | `/api/manuals/uploads/<id>?offset=N` | raw bytes of the next chunk (≤ 64 MB; client sends 8 MB); 409 + `received` if out of order; after the last byte the zip is checked → state `ready` with `info` + `suggest` |
+| POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`) |
+| DELETE | `/api/manuals/uploads/<id>` | cancel / dismiss |
+| DELETE | `/api/manuals/<key>` | admin: unregister, drop from index, delete files |
 | GET | `/api/garage` | `{ active, cars: [car + role] }` (own + shared) |
 | PUT | `/api/garage` | `{ active, order }` |
 | GET/PUT | `/api/cars/<id>` | car (+ role) / update fields (edit+; owner/shares/id ignored) |

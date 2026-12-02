@@ -36,7 +36,10 @@ In the **Garage** menu, choose **Add car…**:
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
 3. Tick the manuals the car uses.
 
-A new manual comes from a LEMON zip:
+A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zip…**, check the name, **Install**.
+The server unpacks and indexes it, and can link it to the open car. Uploading needs the **Upload manuals** permission
+(admins have it; give it to others with a role under your name › **Manage accounts** › Roles).
+From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
 ```
@@ -59,4 +62,5 @@ data/cars/<car>/workspace.json            its notes, checklists, shopping list, 
 data/users/<user>/garage.json             that person's car order
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
+Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account; the only permission so far is **Upload manuals**.
 Before the first sign-in, a single-user garage may still be in `data/users/local/`; it moves into the first admin account.

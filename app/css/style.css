@@ -465,3 +465,9 @@ table.cmp td { vertical-align: top; }
 .sticky.hist li small { opacity: .7; font-size: 10.5px; }
 .leaders path.h { stroke: rgba(150,195,240,.85); }
 .stickies { overflow-y: auto; overflow-x: visible; padding: 8px 6px 8px 8px; margin: -8px -6px 0 -8px; scrollbar-width: none; }
+
+/* ---------- accounts / manuals dialogs */
+.acc-sec { font-weight: 500; color: var(--text); margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid #3c3c3c; }
+.up-job { background: var(--panel); border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; }
+.up-job .progress { margin: 6px 0 3px; }
+.stable input[type=checkbox] { width: auto; height: auto; accent-color: var(--blue); }

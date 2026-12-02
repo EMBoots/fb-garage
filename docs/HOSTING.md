@@ -48,16 +48,21 @@ Because the repo is private, the image is private too. Give Portainer read acces
 (Alternative: GitHub → your profile → Packages → `fb-garage` → Package settings → make it public. The image has the app code only: no manuals, accounts or notes.)
 
 ## 4. Folders on the NAS
-Create two folders, e.g. on Synology `/volume1/docker/garage/data` and `/volume1/docker/garage/manuals`. Then copy these from the laptop (`C:\Users\fbrown\type shi\garag`):
+Create two folders, e.g. on Synology `/volume1/docker/garage/data` and `/volume1/docker/garage/manuals`.
+
+**Manuals:** you don't have to copy them. Once the site is up, upload each LEMON zip in the app (**Garage › Manuals…** › Choose zip… › Install);
+the server unpacks it into the manuals folder and indexes it. The two Fleetwood zips are recognised and fill in the manuals the Fleetwood
+already uses. (Copying the extracted `v8` and `base` folders into `garage/manuals/` by hand also still works.)
+
+Optionally copy these from the laptop (`C:\Users\fbrown\type shi\garag`):
 
 | From the laptop | To the NAS | Why |
 |---|---|---|
-| everything inside `manuals\` (the `v8` and `base` folders) | `garage/manuals/` | manual pages and diagrams |
 | `data\manuals.json`, `data\rockauto\`, `data\partsgeek\` | `garage/data/` | manual list + cached store catalogs (also created automatically if missing) |
 | `data\users\` (plus `data\cars\` and `data\accounts.json` if they exist) | `garage/data/` (same names) | **your current Fleetwood, notes, lists and history.** They move into your account at first sign-in. If you already set up an account on the laptop, `cars` + `accounts.json` bring that account along |
 | `data\manual.db`, `data\tree.json` (optional) | `garage/data/` | search index; if you skip them the container builds them on first start (a few minutes on a NAS) |
 
-The app runs as user id **1000** inside the container, and it needs write access to the `data` folder. Either give that folder to uid 1000, or set `user:` in the compose file to the folder owner's `uid:gid`. On Synology, SSH in and run `id <your user>`; that's often `1026:100`. If it's wrong, the container log says so.
+The app runs as user id **1000** inside the container, and it needs write access to the `data` **and** `manuals` folders (manual uploads are unpacked into `manuals`). Either give that folder to uid 1000, or set `user:` in the compose file to the folder owner's `uid:gid`. On Synology, SSH in and run `id <your user>`; that's often `1026:100`. If it's wrong, the container log says so.
 
 ## 5. Deploy the stack in Portainer
 1. **Stacks → Add stack** → name `garage` → **Web editor** → paste [`docker-compose.yml`](../docker-compose.yml).
@@ -88,6 +93,10 @@ The setup code keeps a stranger who finds the URL before you from claiming the a
   - Only the owner can share, un-share or remove the car. Someone you shared with can **Leave** it.
   - If two people edit the same car at once, the server merges both sets of changes, and open tabs pick up the other person's edits within ~10 s.
 
+- **Roles**: under **Manage accounts › Roles**, a role is a set of permissions (so far: **Upload manuals**). A "Manual uploader" role exists
+  from the start. Tick a role next to an account to give it that permission, untick to take it away; it applies the next time they load the page.
+  Admins always have every permission. Only admins can remove manuals.
+
 Names and password hashes (scrypt, never plain text) live in `data/accounts.json` on the NAS. Sign-ins last 30 days. Repeated wrong passwords are slowed down (after 5 tries: 30 s, doubling, up to 15 min) and logged with the visitor's IP.
 
 ## Updating
@@ -107,5 +116,7 @@ Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds ever
 | `garage.frankbrown.it` shows a Cloudflare 502 / 1033 | tunnel service URL must be `http://garage:8765`; both containers must be in the same stack; check the `garage-tunnel` log |
 | `pull access denied` / `unauthorized` when deploying | add the ghcr.io registry credentials (step 3), or make the package public |
 | Signed in fine at home over `http://NAS-IP:8765` but not via the domain (or the reverse) | don't set `GARAGE_SECURE_COOKIE`; the app works out https vs http itself |
-| Manual sections empty | the manuals folder must contain `v8/1994 Cadillac Fleetwood V8-5.7L VIN P/…` and `base/1994 Cadillac Fleetwood Base/…` exactly as on the laptop |
+| Manual sections empty | upload the manual zips under Garage › Manuals… (the list shows which are "not installed"), then tick them under Car settings › Manuals |
+| Manual upload says the manuals folder isn't writable | remove `:ro` from the manuals volume in the stack and give the folder to uid 1000 (or the `user:` you set) |
+| Manual upload stops partway through | each piece is 8 MB, well under Cloudflare's 100 MB request limit; check the `garage` log, and that the NAS has free space for the zip plus its unpacked copy |
 | Forgot the only admin password | stop the stack, delete `data/accounts.json` (cars and notes stay), start again, and use the new setup code. Cars stay owned by your old user name, so pick the same name. |
