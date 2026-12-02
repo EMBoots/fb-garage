@@ -3,65 +3,131 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#262626">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Garage">
   <title>Send to Garage</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/style.css">
   <script src="/js/theme.js"></script>
   <style>
-    body { display: block; overflow: auto; background: var(--area); padding: 0; }
-    .wrap { padding: 12px 14px 18px; }
-    .hdr { height: 28px; background: var(--hdr); display: flex; align-items: center; padding: 0 10px; font-weight: 500; gap: 8px; }
-    .hdr svg { color: var(--orange); width: 16px; height: 16px; }
+    body { display: block; overflow: auto; background: var(--area); padding: 0; height: auto; min-height: 100%; }
+    .wrap { padding: 12px 14px 18px; max-width: 560px; margin: 0 auto; }
+    .hdr { height: 36px; background: var(--hdr); display: flex; align-items: center; padding: 0 12px; font-weight: 500; gap: 8px; }
+    .hdr svg { color: var(--orange); width: 18px; height: 18px; }
     .pic { width: 100%; height: 150px; object-fit: contain; background: #fff; border-radius: 4px; margin-bottom: 10px; }
     .prop { grid-template-columns: 70px 1fr; }
     .prop > .src { justify-self: start; }
-    textarea.field { height: 46px; padding: 4px 6px; resize: vertical; }
+    textarea.field { height: 52px; padding: 4px 6px; resize: vertical; }
     .done { text-align: center; padding: 40px 10px; font-size: 14px; }
     .done b { color: var(--green); font-size: 18px; display: block; margin-bottom: 6px; }
+    .done .btn { margin-top: 14px; }
+    .looking { color: var(--text2); font-size: 12px; margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
+    .acts { margin: 12px 0 0 76px; }
+    @media (max-width: 420px) { .acts, .hint { margin-left: 0 !important; } .acts .btn { flex: 1; height: 38px; } }
   </style>
 </head>
 <body>
   <div class="hdr"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg>Send to Garage</div>
   <div class="wrap" id="app"><span class="spinner"></span></div>
   <script type="module">
-    import { PARTS, LAYERS, partName } from '/js/parts.js';
+    // Two ways in:
+    //  - the "＋ Send to Garage" bookmarklet: product details as JSON in the #hash (read on the store's page);
+    //  - a phone's Share menu (installed app's share_target, or an iPhone Shortcut): ?url=&title=&text=.
+    //    Then the server reads the link (/api/link) for the name, price and picture, like a link pasted in the shopping list.
+    import { PARTS, LAYERS, partName, rankParts } from '/js/parts.js';
     import { sourceOf, cleanUrl, asin } from '/js/workspace.js';
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const $ = (id) => document.getElementById(id);
     let d = {};
     try { d = JSON.parse(decodeURIComponent(location.hash.slice(1) || '{}')); } catch { /* opened directly */ }
-    const app = document.getElementById('app');
+    const q = new URLSearchParams(location.search);
+    const shared = !d.url && !!(q.get('url') || q.get('text'));
+    if (shared) {
+      // Android often puts the link inside `text` ("Product name https://…")
+      const text = q.get('text') || '';
+      const url = q.get('url') || (text.match(/https?:\/\/\S+/) || [''])[0];
+      d = { url, name: (q.get('title') || text.replace(url, '')).trim() };
+    }
+    const app = $('app');
     const gr = await fetch('/api/garage');
-    if (gr.status === 401) { location.href = '/login.html?next=' + encodeURIComponent('/clip.html' + location.hash); throw new Error('sign in'); }
+    if (gr.status === 401) { location.href = '/login.html?next=' + encodeURIComponent('/clip.html' + location.search + location.hash); throw new Error('sign in'); }
     const garage = await gr.json();
     garage.cars = garage.cars.filter(c => c.role !== 'view');
-    const src = d.url ? sourceOf(d.url) : '';
-    const isTool = /harbor freight/i.test(src);
-    const partOptions = (car) => `<option value="">— any part —</option>${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(partName(p, car))}</option>`).join('')}</optgroup>`).join('')}`;
+    if (!garage.cars.length) { app.innerHTML = '<div class="done">You have no car you can add to yet.<br><a class="btn" href="/">Open the Garage</a></div>'; throw new Error('no car'); }
+    let src = d.url ? sourceOf(d.url) : '';
+    let suggested = [];
+    const partOptions = (car) => `<option value="">— any part —</option>${suggested.length ? `<optgroup label="Suggested">${suggested.map(id => PARTS.find(p => p.id === id)).filter(Boolean).map(p => `<option value="${p.id}">${esc(partName(p, car))}</option>`).join('')}</optgroup>` : ''}${LAYERS.map(L => `<optgroup label="${esc(L.name)}">${PARTS.filter(p => p.layer === L.id).map(p => `<option value="${p.id}">${esc(partName(p, car))}</option>`).join('')}</optgroup>`).join('')}`;
     app.innerHTML = `
-      ${d.img ? `<img class="pic" src="${esc(d.img)}" referrerpolicy="no-referrer" alt="">` : ''}
+      <div id="pic"></div>
+      <div class="looking hidden" id="looking"></div>
       <div class="prop"><label>Item</label><textarea class="field" id="name">${esc((d.name || '').slice(0, 300))}</textarea></div>
-      <div class="prop"><label>Price</label><input class="field" id="price" value="${esc(d.price || '')}"></div>
-      <div class="prop"><label>From</label><span class="src ${esc(src.split(' ')[0])}">${esc(src || 'unknown site')}</span></div>
+      <div class="prop hidden" id="choice-row"><label>Listing</label><select class="field" id="choice"></select></div>
+      <div class="prop"><label>Price</label><input class="field" id="price" value="${esc(d.price || '')}" inputmode="decimal"></div>
+      <div class="prop"><label>From</label><span class="src" id="src"></span></div>
       <div class="prop"><label>Car</label><select class="field" id="car">${garage.cars.map(c => `<option value="${c.id}" ${c.id === garage.active ? 'selected' : ''}>${esc(c.name)}${c.role === 'edit' ? ' (shared by ' + esc(c.owner) + ')' : ''}</option>`).join('')}</select></div>
       <div class="prop"><label>For part</label><select class="field" id="part"></select></div>
-      <div class="prop"><label>Type</label><select class="field" id="kind"><option value="part">Part</option><option value="tool" ${isTool ? 'selected' : ''}>Tool</option><option value="supply">Supply / fluid</option></select></div>
-      <div class="row" style="margin:12px 0 0 76px"><button class="btn primary" id="go">Add to shopping list</button><button class="btn" onclick="window.close()">Cancel</button></div>
-      <div class="small" style="margin:10px 0 0 76px">It shows up in the Garage within a few seconds.</div>`;
-    const carSel = document.getElementById('car');
-    const fillParts = () => { document.getElementById('part').innerHTML = partOptions(garage.cars.find(c => c.id === carSel.value)); };
+      <div class="prop"><label>Type</label><select class="field" id="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply / fluid</option></select></div>
+      <div class="row acts"><button class="btn primary" id="go">Add to shopping list</button><button class="btn" id="cancel">Cancel</button></div>
+      <div class="small hint" style="margin:10px 0 0 76px">It shows up on that car's shopping list within a few seconds.</div>`;
+    const carSel = $('car');
+    const fillParts = () => { const keep = $('part').value; $('part').innerHTML = partOptions(garage.cars.find(c => c.id === carSel.value)); $('part').value = keep || suggested[0] || ''; };
+    const showSrc = () => { $('src').className = 'src ' + src.split(' ')[0]; $('src').textContent = src || 'unknown site'; };
+    const showPic = () => { $('pic').innerHTML = d.img ? `<img class="pic" src="${esc(d.img)}" referrerpolicy="no-referrer" alt="">` : ''; };
     carSel.onchange = fillParts;
-    fillParts();
-    document.getElementById('go').onclick = async () => {
+    if (/harbor freight/i.test(src)) $('kind').value = 'tool';
+    showSrc(); showPic(); fillParts();
+
+    // a shared link: let the server read it
+    if (shared && d.url) {
+      const lk = $('looking');
+      lk.classList.remove('hidden');
+      lk.innerHTML = '<span class="spinner"></span> Reading the link…';
+      const r = await fetch(`/api/link?car=${encodeURIComponent(carSel.value)}&url=${encodeURIComponent(d.url)}`).then(x => x.json()).catch(e => ({ error: String(e) }));
+      const apply = (it) => {
+        const x = it || r, mp = [x.mfr, x.pn].filter(Boolean).join(' ');
+        const name = it ? `${r.type?.name || r.name || 'Part'} – ${mp}` : (r.name || mp);
+        if (name) $('name').value = name;
+        if (x.price) $('price').value = x.price;
+        d.img = x.img || d.img; d.pn = x.pn || d.pn;
+        d.notes = [it ? it.desc : '', x.notes].filter(Boolean).join(' · ').slice(0, 300);
+        if (it?.info) d.url = it.info;
+        src = r.source || sourceOf(d.url) || src;
+        suggested = rankParts(PARTS, { type: r.type?.name || '', text: [r.type?.cat, x.desc, x.notes, x.name, name].join(' ') });
+        $('part').value = '';
+        fillParts();
+        if (r.kind) $('kind').value = r.kind;
+        showSrc(); showPic();
+      };
+      if (r.error || r.blocked || r.note) lk.textContent = r.error ? `Couldn't read the link (${r.error}). Fill in the name and price.` : r.note;
+      else {
+        lk.classList.add('hidden');
+        apply(r.choices?.length === 1 ? r.choices[0] : null);
+        if (r.choices?.length > 1) {
+          $('choice-row').classList.remove('hidden');
+          $('choice').innerHTML = `<option value="">${r.choices.length} listings on that page: pick yours…</option>` + r.choices.map((it, i) => `<option value="${i}">${esc([it.mfr, it.pn].filter(Boolean).join(' '))}${it.price ? ' – ' + esc(it.price) : ''}${it.desc ? ' – ' + esc(it.desc.slice(0, 60)) : ''}</option>`).join('');
+          $('choice').onchange = () => { if ($('choice').value !== '') apply(r.choices[+$('choice').value]); };
+        }
+      }
+    }
+
+    const leave = () => { if (window.opener) window.close(); else location.href = '/'; };
+    $('cancel').onclick = leave;
+    $('go').onclick = async () => {
       const url = d.url ? cleanUrl(d.url) : '';
       const body = {
-        name: document.getElementById('name').value.trim(), price: document.getElementById('price').value.trim(),
-        url, img: d.img || '', source: src, kind: document.getElementById('kind').value,
-        part: document.getElementById('part').value, pn: (src === 'Amazon' ? asin(url) : '') || d.pn || '',
+        name: $('name').value.trim() || url, price: $('price').value.trim(),
+        url, img: d.img || '', source: src, kind: $('kind').value, notes: d.notes || '',
+        part: $('part').value, pn: (src === 'Amazon' ? asin(url) : '') || d.pn || '',
       };
+      if (!body.name) return alert('Give it a name first');
       const r = await fetch(`/api/cars/${carSel.value}/inbox`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) });
       if (!r.ok) { alert('Could not add: ' + (await r.text())); return; }
-      app.innerHTML = `<div class="done"><b>✓ Added</b>${esc(garage.cars.find(c => c.id === carSel.value).name)} · shopping list</div>`;
-      setTimeout(() => window.close(), 1200);
+      app.innerHTML = `<div class="done"><b>✓ Added</b>${esc(garage.cars.find(c => c.id === carSel.value).name)} · shopping list<br><a class="btn" href="/">Open the Garage</a></div>`;
+      if (window.opener) setTimeout(() => window.close(), 1200);
     };
   </script>
 </body>

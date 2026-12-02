@@ -247,6 +247,16 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     it.updated = now();
     this.changed(kind);
   }
+  /** manual pages (articles) kept on a project: p.manuals = [{ m, p, title, added }] */
+  toggleProjectManual(pid, ref) {
+    const p = this.project(pid);
+    if (!p) return false;
+    const has = (p.manuals || []).some(x => x.m === ref.m && +x.p === +ref.p);
+    const manuals = has ? p.manuals.filter(x => !(x.m === ref.m && +x.p === +ref.p)) : [...(p.manuals || []), { m: ref.m, p: +ref.p, title: ref.title || '', added: now() }];
+    this.updateProject(pid, { manuals });
+    return !has;
+  }
+  projectsWithPage(m, pg) { return this.projects.filter(p => (p.manuals || []).some(x => x.m === m && +x.p === +pg)); }
   linked(pid) { return Object.fromEntries(PROJECT_LINKS.map(k => [k, (this.data[k] || []).filter(x => x.project === pid)])); }
   /** steps done (checklist items) + parts in hand, money spent / still to spend */
   projectStats(pid) {

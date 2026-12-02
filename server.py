@@ -774,7 +774,7 @@ def setup_code():
 
 # ---------------------------------------------------------------- server ----
 COOKIE = "garage_session"
-PUBLIC = ("/login.html", "/css/", "/js/", "/favicon.ico", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
+PUBLIC = ("/login.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
 CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave))?")
 
 

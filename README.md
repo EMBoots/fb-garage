@@ -57,6 +57,8 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
   New ones made from the project page join it; existing ones can be linked from the dropdowns (or a checklist's Project picker).
 - **Progress** = checklist steps done + parts in hand. It also shows what's still to buy, what's spent and whether it's heading over budget.
 - **Mark done** offers to add the whole project to the service history in one go. Parts in an open project list it in their Part tab.
+- **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
+  lists them under **Manual pages**; the button then reads "⚑ In N projects".
 
 ## Shopping
 - **RockAuto** results load inside the app for the selected car.
@@ -67,6 +69,19 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
   - Use the **＋ Send to Garage** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
+- **From your phone**: share a product page to the Garage (see below).
+
+## On your phone
+Open the site in your phone's browser. Below 760 px wide it shows one area at a time, switched with the bar at the bottom:
+**Browse** (outliner, manuals, notes, lists…), **Car & pages** (3D view and open pages; tap again for the 3D view) and **Details**
+(the selected part's properties; it shows the part's name). Tapping a part in Browse shows it on the car. The magnifier at the top searches.
+Post-its sit in a row along the bottom of the 3D view, and dialogs fill the screen.
+
+**Share links to the Garage** (Help › *Send links from your phone…* has the same steps):
+- **Android / Chrome**: ⋮ › **Add to Home screen** › Install. The Garage then appears in the **Share** menu; sharing a product page opens a
+  small form that reads the link (like pasting it in the shopping list), and you pick the car and part.
+- **iPhone**: websites can't join the iOS Share menu, so make a Shortcut: **Show in Share Sheet** (URLs, Safari pages) → **URL Encode** the
+  input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Garage*.
 
 ## Data
 ```

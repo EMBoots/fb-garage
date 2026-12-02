@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#262626">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Garage">
   <title>Garage</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23303030'/><path d='M5 20h22l-2-5-5-1-3-4h-7l-3 4-2 1z' fill='%23ffa033'/><circle cx='10' cy='21' r='3' fill='%23111'/><circle cx='22' cy='21' r='3' fill='%23111'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,6 +39,7 @@
       <input id="gsearch" placeholder="Search parts, manual, notes   Ctrl+K" autocomplete="off" spellcheck="false">
       <div id="gresults" class="dropdown hidden"></div>
     </div>
+    <button class="hbtn tb-msearch" id="m-search" title="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
     <div class="tb-right">
       <span id="savestate" class="savestate">…</span>
       <span class="userchip" id="userchip" title="Signed-in user (local only for now)"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span id="username">local</span></span>
@@ -112,6 +119,13 @@
     <span id="sb-mid" class="sb-mid"></span>
     <span id="sb-right" class="sb-right"></span>
   </footer>
+
+  <!-- phone: one area at a time -->
+  <nav id="mnav">
+    <button data-pane="left"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Browse</button>
+    <button data-pane="center"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.6-4.2L15 10l-2.5-3.5h-5L5 10l-1.6 1z"/><circle cx="7.5" cy="16" r="2.2"/><circle cx="16.5" cy="16" r="2.2"/></svg>Car &amp; pages</button>
+    <button data-pane="right"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span id="mnav-r">Details</span></button>
+  </nav>
 
   <div id="menupop" class="menupop hidden"></div>
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-h"><b id="modal-title"></b><button class="hbtn" id="modal-close">✕</button></div><div id="modal-body"></div></div></div>

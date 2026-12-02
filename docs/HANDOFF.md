@@ -51,6 +51,11 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
    when they'd run off-screen). Also fixed: with no manuals, `/data/tree.json` 404'd and the app failed to start.
 9. Asked how to request more car models token-efficiently (answer: a parametric body builder first, then 1-3 cars per request in
    fresh sessions). Then: **a planner / projects tab to track what's being worked towards** → per-car projects with a status board.
+10. A buddy testing it wanted a RockAuto kit link to fill itself in → **paste any product link** (Find box, add form, a row) and a searchable
+    **part picker**; manual breadcrumbs made clickable; a **light theme** (View › Light theme).
+11. **Add manual pages to projects** ("add to project" button on the manual page), a **phone version** for Chrome on their phone, and a way to
+    **share a link from the phone's Share button** to the Garage like the clipper → installable web app with a Web Share Target (Android) and
+    an iOS Shortcut recipe (iOS has no share target for websites).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -83,6 +88,9 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Browser clipper bookmarklet → `clip.html` → per-car inbox → merged into shopping list | done |
 | **Paste a link** (Find box, add form's link field, a row's link): server reads RockAuto `moreinfo.php` pages (brand, part #, price, picture, specs, part type), RockAuto / PartsGeek catalog pages (pick one of the listings), other stores' JSON-LD / OpenGraph; suggests Part/Tool/Supply and the car part | done |
 | Searchable **part picker** (`partPicker()`: type to filter, grouped by layer, suggestions first, keyboard) for the shopping add form and each row's "For" | done |
+| **Manual pages on projects**: "+ Add to project" on a manual page (tick projects / new project with the page), "Manual pages" section on the project page | done |
+| **Phone layout** (≤ 760 px): one area at a time with a bottom bar (Browse / Car & pages / Details), search behind a button, post-its in a bottom row, full-screen dialogs, bigger touch targets | done (checked at 375 px in the browser pane; not yet on a real phone) |
+| **Installable web app + Share to Garage**: `manifest.json` (icons, `share_target` → `/clip.html?url=&title=&text=`), `sw.js`, `clip.html` reads shared links via `/api/link`; iOS Shortcut recipe in Help › Send links from your phone | done; share flow tested by opening `clip.html?text=…`; install + Android Share menu not yet tried on a real phone |
 | Multi-car garage (add/switch/remove), per-car manuals/RockAuto/template/paint/workspace | done |
 | Paint: body color+finish, vinyl top, interior, per-panel overrides (incl. primer finish) | done |
 | Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
@@ -149,8 +157,13 @@ server.py                 HTTP server + all API endpoints (stdlib only)
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 tools/build_index.py      indexes registered manuals -> data/manual.db (FTS5) + data/tree.json
 tools/add_manual.py       extract + register + index a LEMON zip
+tools/make_icons.py       draws app/icons/*.png (stdlib PNG writer); rerun if the icon changes
 app/index.html            app shell (top bar, 3 areas, viewport overlays, status bar)
-app/clip.html             landing page for the "Send to Garage" bookmarklet
+app/clip.html             "Send to Garage" form: bookmarklet (#json) or a phone share (?url=&title=&text=)
+app/manifest.json         web app manifest (install + share_target); public
+app/sw.js                 service worker (needed to install; only an offline page, caches nothing); public
+app/icons/                app icons (made by tools/make_icons.py); public
+app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
 app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, shopping, finder, post-its, gizmo
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
@@ -240,9 +253,11 @@ Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timesta
   "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
                  "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }],
   "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
-                 "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated" }] }
+                 "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
+                 "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }] }] }
 ```
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
+Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
 Progress = checklist steps done + shopping items `have`, over the total; spent = shopping not `need` + linked history costs, except the
 wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
@@ -259,6 +274,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/` , `/js/*`, `/css/*`, `/clip.html` | static from `app/` (sent with `Cache-Control: no-cache`) |
+| GET | `/manifest.json`, `/sw.js`, `/icons/*` | public (Chrome fetches the manifest without cookies) |
 | GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
 | GET | `/data/tree.json` | manual trees |
 | GET | `/api/me` | `{ user, admin, perms: [...], login }` |
@@ -281,7 +297,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 | GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
-**Auth model:** everything except `/login.html`, `/css/*`, `/js/*`, `/api/health` and `/api/auth/*` requires a signed-in session
+**Auth model:** everything except `/login.html`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
 (pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
 front end's `window.fetch` wrapper in main.js adds it). Directory listings are disabled; manual files under `/m/` are protected.
 
@@ -345,8 +361,15 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
   Pasted links: `lookupLink()` → `/api/link`, `linkFields()` (listing → shopping fields), `fillShopFromLink()` (a row's new link fills its
-  blanks), `suggestParts({type, text})` (store part type → this car's parts, best first; the type decides, notes only rank). `partPicker()` is the
-  searchable part field (`.value`, `.setSuggest(ids)`).
+  blanks), `suggestParts({type, text})` (store part type → this car's parts, best first; the type decides, notes only rank; the scoring is
+  `rankParts()` in parts.js so clip.html uses it too). `partPicker()` is the searchable part field (`.value`, `.setSuggest(ids)`).
+- Manual page → project: `renderPage` has `#pa-pj` ("+ Add to project" / "⚑ In N projects") → `pickProject(ref, onChange)` modal;
+  `renderProject` lists them under "Manual pages" (`data-page` opens, `data-unman` removes).
+- Phone: `bindPhone()` (end of `bindChrome`), `PHONE` media query (max-width 760px), `isPhone()`, `setPane('left'|'center'|'right')` sets
+  `body[data-pane]` (CSS shows that area only) and the bottom nav `#mnav`. `showTab` → center, `setProp(tab, reveal)` → right; `selectPart`
+  from the Browse pane focuses the part on the car and puts its name on the Details button. `#m-search` toggles `body.msearch`.
+  Registers `/sw.js` in a secure context. Help › `showPhoneHelp()` (Android install + iOS Shortcut steps with a copyable link).
+  `.desk-only` / `.phone-only` classes hide things per layout (the bookmarklet block is desk-only).
 - Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
@@ -355,6 +378,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   (re-render after a local change or a remote save/merge), account menu (`openMenu('account')` from the user chip).
 - workspace.js: `rev`, `readOnly`, `startSync()/stopSync()` (poll `/rev`), `_adopt(doc)`, `_tomb(id)` (deletes record tombstones), `save()` handles `merged`.
 - `app/login.html`: sign-in + first-run setup page (plain script, no modules).
+- `app/clip.html`: module page. `#<json>` from the bookmarklet, or `?url=&title=&text=` from the share target / iOS Shortcut (Android often
+  puts the link inside `text`); a shared link is read with `/api/link` (catalog pages → pick a listing), part suggested with `rankParts`.
+  Signed out → `/login.html?next=` keeps the query. Without `window.opener` it shows "✓ Added" + Open the Garage instead of closing.
 
 ### viewer.js
 - `new Viewer(el, { onSelect, onHover(id, event, point), onFrame, onView })`; `loadCar(car)` rebuilds the model.
@@ -437,6 +463,9 @@ Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner ro
 `js/theme.js` (plain script in each page's `<head>`) applies the saved choice (`localStorage garage:theme`) before the page draws;
 `setTheme()` in main.js switches it. **New CSS must use the variables, not literal grays**, or it will look wrong in one theme.
 Literal colours are fine only on fixed backgrounds (post-its, white product pictures, text on `--blue`).
+**Phone CSS**: `@media (max-width:760px)` block (one area per `body[data-pane]`, `#mnav`, compact top bar, bottom post-it row, full-screen
+modals) and `@media (pointer:coarse)` (touch sizes, 16 px fields so iOS doesn't zoom). The body grid column is `minmax(0, 1fr)`: grid/flex
+children default to `min-width: auto` and a wide input or button row would otherwise widen the whole page past the screen.
 
 ---
 
@@ -561,7 +590,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
    - Print a job sheet (checklist + manual pages + parts list).
    - Torque-spec quick panel per part.
    - Photo attachments on notes (stored per car).
-   - Mobile-friendly layout for use in the garage.
+   - ~~Mobile-friendly layout~~ (done). Next: try it on a real phone; offline copies of open pages; photo attachments from the phone camera.
    - Offline vendoring of the CDN libraries.
 
 ---
