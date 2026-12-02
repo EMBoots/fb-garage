@@ -70,6 +70,8 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
     (6MT, SPT CVT), GTI Mk4 (2.0 8v 1999-2001, 1.8T 2000-05, VR6 12v 1999-2002, VR6 24v 2002-05; 5MT, 6MT, 4AT to 2002, 5-speed Tiptronic
     from 2002), WRX wagon (EJ205 2002-05, EJ255 2006-07; 5MT, 4AT). Fleetwood, Roadmaster and STI had one engine/transmission per year.
     Year boundaries come from mixed web sources; the GTI and E36 automatic details are the least certain.
+15. With 8+ manuals installed, the **Manuals** list in Add car showed all of them → it now shows only the manuals that fit the car
+    (make + model words in the manual's name, its year within the 3D model's generation), plus any already ticked, with "Show all N manuals" (§7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -292,7 +294,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
 | GET | `/data/tree.json` | manual trees |
 | GET | `/api/me` | `{ user, admin, perms: [...], login }` |
-| GET | `/api/manuals` | registry labels `{ key: { label, short } }` |
+| GET | `/api/manuals` | registry labels `{ key: { label, short, name } }`; `name` = the LEMON folder name (last part of `dir`), used to match manuals to cars |
 | GET/PUT | `/api/garage` | the user's garage.json |
 | POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active |
 | DELETE | `/api/cars/<id>` | remove car (≥1 must remain) |
@@ -345,6 +347,11 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 
 ### main.js structure (search these function names)
 - Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
+- Manuals per car: `manualChecks(box, {checked, label, foot, onChange})` draws the manual checkboxes in Add car (`#nc-manuals`) and Car tab ›
+  Manuals; `.set(manualCrit(car))` shows only the manuals that fit, plus ticked ones (greyed if they don't fit), and a "Show all N manuals" link.
+  `manualFits(key, {year, make, model, years})` (manual.js): every make word (or alias VW/Volkswagen, Chevy/Chevrolet, Mercedes) and model word
+  must appear in the manual's label or LEMON folder name (`MANUAL_NAME`); its first year must be within `years` (the template's `info.years`, used
+  when the template is the same make) or within 2 years of the car's year. A manual name without a year matches on make + model.
 - Garage: `switchCar(id)`, `carChanged({model})`, `saveGarage` (debounced PUT), `openAddCar()`, `removeCar()`.
 - Chrome: `bindChrome()` (splitters, collapse, menus), `togglePanel('left'|'right')`, `openMenu(name, anchor)`.
 - Left panel modes (`LEFT_TABS`): `leftOutliner`, `leftManual`, `leftSearch`, `leftNotes`, `leftChecklists`, `leftShopping`; `setLeft(mode)`.

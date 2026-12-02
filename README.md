@@ -40,7 +40,8 @@ In the **Garage** menu, choose **Add car…**:
    later under the Car tab.
    Otherwise choose **Other car**, type year, make and model, and pick the closest 3D body as a stand-in.
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
-3. Tick the manuals the car uses.
+3. Tick the manuals the car uses. The list only shows manuals for this car: same make and model, from the same generation
+   (or within two years for a car without its own 3D model). **Show all manuals** lists the rest.
 
 A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zip…**, check the name, **Install**.
 The server unpacks and indexes it, and can link it to the open car. Uploading needs the **Upload manuals** permission

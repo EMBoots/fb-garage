@@ -977,7 +977,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.need(user, "manuals.upload")
             return self.send_json([job_view(j) for j in sorted(UPLOADS.values(), key=lambda j: j["started"])])
         if u.path == "/api/manuals":
-            return self.send_json({k: {"label": v["label"], "short": v.get("short", k)} for k, v in registry()["reg"].items()})
+            # name = the LEMON site's own folder name ("2022 Subaru WRX Premium …"); the app matches manuals to cars with it
+            return self.send_json({k: {"label": v["label"], "short": v.get("short", k),
+                                       "name": os.path.basename(str(v.get("dir", "")).replace("\\", "/").rstrip("/"))}
+                                   for k, v in registry()["reg"].items()})
         if u.path == "/api/garage":
             return self.send_json(store.cars_for(user))
         m = CAR_RE.fullmatch(u.path)
