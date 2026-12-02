@@ -13,7 +13,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 ## Layout (Blender-style)
 - **Top bar**:
   - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car.
-  - **View** menu: panels, X-ray, explode, overlays and camera views.
+  - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
   - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.

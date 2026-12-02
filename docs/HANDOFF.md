@@ -432,6 +432,11 @@ Blender-ish tokens in `:root`: `--hdr #262626`, `--area #2b2b2b`, `--panel #333`
 `--blue #4772b3` (active), `--sel-row #334d80`, `--orange #ffa033` (selection/accent), `--viewport #393939`. 12px Inter, mono = JetBrains Mono.
 Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner rows, `.sticky` post-its (`.shop` = green, default yellow, pin = red, shop pin = blue).
 **Gotcha:** global `svg { width:14px; height:14px }` – any larger SVG needs an explicit CSS size (the gizmo has one).
+**Light / dark theme** (View › Light theme): every gray and pastel accent is a variable in `:root` (roles like `--line`, `--line-d`, `--sub`,
+`--pop`, `--chip`, `--hover`, `--text-body`, store colours `--c-ra`, `--c-amz` …), and `:root[data-theme=light]` redefines them all.
+`js/theme.js` (plain script in each page's `<head>`) applies the saved choice (`localStorage garage:theme`) before the page draws;
+`setTheme()` in main.js switches it. **New CSS must use the variables, not literal grays**, or it will look wrong in one theme.
+Literal colours are fine only on fixed backgrounds (post-its, white product pictures, text on `--blue`).
 
 ---
 
