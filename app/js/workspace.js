@@ -8,9 +8,10 @@ const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects'];
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
 
 export class Workspace extends EventTarget {
-  constructor(car) {
+  constructor(car, me = '') {
     super();
     this.car = car;
+    this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
     this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], deleted: {}, version: 1 };
     this.rev = 0;
@@ -182,7 +183,8 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     const today = new Date();
     const e = {
       id: uid(), date: new Date(today - today.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), time: '', end: '', mileage: '', title: '', by: 'me', who: '',
-      status: 'done', kind: 'repair', cost: '', parts: [], notes: '', log: [], refs: {}, created: now(), updated: now(), ...fields,
+      status: 'done', kind: 'repair', cost: '', parts: [], notes: '', log: [], refs: {}, created: now(), updated: now(),
+      buyer: fields.by === 'previous-owner' ? '' : this.me, ...fields,
     };
     this.history.unshift(e);
     this.changed('history');
@@ -273,6 +275,8 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
       toBuyCost: l.shopping.filter(s => s.status === 'need').reduce((a, s) => a + price(s), 0),
       // history entries count too, except the wrap-up entry made when the project is finished (it repeats the parts total)
       spent: l.shopping.filter(s => s.status !== 'need').reduce((a, s) => a + price(s), 0) + l.history.filter(e => !e.refs?.projectSummary).reduce((a, e) => a + cost(e), 0),
+      // the same money as [buyer, amount] pairs ('' = nobody named), for "who spent what" on shared cars
+      spentBy: [...l.shopping.filter(s => s.status !== 'need').map(s => [s.buyer || '', price(s)]), ...l.history.filter(e => !e.refs?.projectSummary).map(e => [e.buyer || '', cost(e)])],
       pct: p?.status === 'done' ? 1 : total ? done / total : 0, total, done,
     };
   }
@@ -281,6 +285,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   get shopping() { return this.data.shopping; }
   addShop(fields = {}) {
     const s = { id: uid(), name: '', kind: 'part', part: null, url: '', price: '', qty: 1, status: 'need', source: '', pn: '', notes: '', img: '', created: now(), updated: now(), ...fields };
+    if (s.status !== 'need' && !s.buyer && this.me) s.buyer = this.me;
     if (s.url) s.url = cleanUrl(s.url);
     if (!s.source && s.url) s.source = sourceOf(s.url);
     if (!s.pn && s.source === 'Amazon') s.pn = asin(s.url);
@@ -292,6 +297,8 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     const s = this.data.shopping.find(x => x.id === id);
     if (!s) return;
     Object.assign(s, fields, { updated: now() });
+    // whoever marks it ordered / in hand bought it, unless someone was already named
+    if (fields.status && fields.status !== 'need' && !s.buyer && !('buyer' in fields) && this.me) s.buyer = this.me;
     if ('url' in fields && fields.url) { s.url = cleanUrl(fields.url); if (!fields.source) s.source = sourceOf(s.url); }
     this.changed('shopping');
   }

@@ -602,10 +602,24 @@ def get_toolbox(user):
     return tb
 
 
+def _share_list(names, owner, valid):
+    """A clean list of account names to share with: real accounts, not the owner, no repeats."""
+    out = []
+    for n in names if isinstance(names, list) else []:
+        n = norm_user(n) if isinstance(n, str) else ""
+        if n in valid and n != owner and n not in out:
+            out.append(n)
+    return out
+
+
 def put_toolbox(user, doc, base_rev):
-    """Save a person's toolbox like a workspace: returns (rev, merged_doc_or_None)."""
+    """Save a person's toolbox like a workspace: returns (rev, merged_doc_or_None).
+    Sharing: `shareAll` (the whole toolbox) and each tool's `shares` list account names that can see it."""
     if not isinstance(doc, dict) or not isinstance(doc.get("tools", []), list):
         raise ValueError("bad toolbox")
+    doc = {k: v for k, v in doc.items() if k != "shared"}   # other people's tools come with GET; never stored here
+    owner = norm_user(user)
+    valid = set(_accounts()["users"])
     with _lock:
         cur = get_toolbox(user)
         if base_rev is not None and int(base_rev) == int(cur["rev"]):
@@ -614,11 +628,41 @@ def put_toolbox(user, doc, base_rev):
         else:
             new = merge(cur, doc, TOOLBOX_COLLECTIONS)
             merged = new
+        new["shareAll"] = _share_list(new.get("shareAll"), owner, valid)
+        for t in new.get("tools", []):
+            if "shares" in t:
+                t["shares"] = _share_list(t.get("shares"), owner, valid)
         new["rev"] = int(cur["rev"]) + 1
         write_json(toolbox_path(user), new)
         if merged is not None:
             merged["rev"] = new["rev"]
         return new["rev"], merged
+
+
+def shared_tools(user):
+    """Tools other accounts share with `user` (their whole toolbox, or single tools), each with `owner` = who has it."""
+    user = norm_user(user)
+    names = sorted(_accounts()["users"])
+    out = []
+    for name in names:
+        if name == user:
+            continue
+        tb = read_json(toolbox_path(name), None)
+        if not tb:
+            continue
+        everything = user in (tb.get("shareAll") or [])
+        for t in tb.get("tools", []):
+            if t.get("gone"):
+                continue
+            if everything or user in (t.get("shares") or []):
+                out.append(dict(t, owner=name))
+    return out
+
+
+def shared_tools_sig(user):
+    """Changes when a tool shared with `user` changes (polled with the toolbox revision)."""
+    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}" for t in shared_tools(user))
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
 def inbox_path(car_id):

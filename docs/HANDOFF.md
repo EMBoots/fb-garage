@@ -84,6 +84,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 18. **Expand a checklist or note inside a project** (▸ on its row; open state in localStorage `garage:pjExp`; note `- [ ]` boxes are tickable).
 19. **Total spent on the project board** (stat + per-column totals) and **a board for the service history** like the projects one, with a total
     spent counter. Total spent there counts done + in-progress jobs; planned jobs' costs are shown apart as "planned (estimate)".
+20. **Sharing, part 2**: share a tool (or the whole toolbox) with another account, and label who bought a shared tool; on a **shared car**,
+    label who bought each shopping item / paid for each history job, and split every "total spent" into who spent what (+ the total) (§5).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -131,7 +133,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
-| **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported from your own cars, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
+| **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
+| **Tool sharing**: share single tools or the whole toolbox with other accounts; their toolbox lists them under "Shared with you" with who bought them; shared tools count as "you have one" in every hint and can go on projects | done |
+| **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
@@ -289,9 +293,10 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
   "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
                 "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
-                "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id, "projectSummary"?: true }, "project"?: id, "created", "updated" }],
+                "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id, "projectSummary"?: true }, "project"?: id, "buyer"?: user, "created", "updated" }],
   "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
-                 "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }],
+                 "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"?,
+                 "buyer"?: user }],
   "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
                  "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
                  "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }] }] }
@@ -300,6 +305,10 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
 **History money:** the history page's "total spent" = `cost` of entries that are `done` or `in-progress`; `planned` costs are shown apart as an
 estimate (board column "est. $…"). The project board's total = sum of `projectStats(id).spent` over all projects.
+**Who spent what:** `buyer` (account name) on shopping items and history entries. `Workspace(car, me)` knows the signed-in account:
+`updateShop` sets `buyer = me` when an item first goes to ordered/have without one, `addShop` likewise, `addHistory` defaults it to `me`
+(not for previous-owner jobs). `projectStats(pid).spentBy` = `[[buyer, amount]]` for the same money as `spent`. The pickers and the
+splits only show while the car is shared (`carPeople()` = owner + shares, empty otherwise); an item with no buyer counts as "Not marked".
 UI state that isn't shared lives in localStorage (`garage:` prefix): `histView` (timeline | board), `pjExp` (expanded checklists/notes on
 project pages), `tabs:<carId>`, `pp`, `left`, `theme` …
 Progress = checklist steps done + shopping items `have`, over the total; spent = shopping not `need` + linked history costs, except the
@@ -313,13 +322,19 @@ A note is linked to a part if `parts` contains it **or** its body contains `[[pa
   "tools": [{ "id", "name", "brand", "pn", "price": "$42.99", "url", "img", "source", "notes", "acquired": "YYYY-MM-DD",
               "from": null | { "car", "carName", "shop": shoppingItemId, "project": projectId|null, "projectTitle" }, "created", "updated" }] }
 ```
+Sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools) and a tool's `"shares": [user]`. `put_toolbox`
+cleans both (real accounts only, not yourself). `GET /api/toolbox` adds `"shared": [tool + "owner"]` = other people's tools you can see
+(`store.shared_tools`: scans every account's toolbox.json); it is never stored (`put_toolbox` drops it). `/api/toolbox/rev` also returns
+`shared` (a hash of those tools' ids + updated stamps) so a change by the owner is picked up on window focus. Shared tools are read-only.
 Saved like a workspace (`store.put_toolbox`: `{rev, doc}` → `{rev, merged}`, same `merge()` with collection `tools`). Client: `app/js/toolbox.js`
 (`Toolbox`: `load`, `refresh` on window focus, `add/update/remove`, `owned(name)` = the tool whose name has every meaningful word of `name`,
-`importBought(car, shopping, projects)`). **Import:** on the person's *own* cars (not shared ones), shopping items with `kind: "tool"` and status
-`ordered` or `have` become tools with the fixed id `shop-<carId>-<shopId>` (so a removed one isn't imported again: its tombstone stays in
-`deleted`). Runs when a car loads and on every workspace change/remote update (`importTools()` in main.js).
-**Projects and money:** `project.tools` holds refs `{id, name}` to toolbox tools (the name is kept for people the car is shared with, who can't
-see your toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
+`importBought(car, shopping, projects, me)`, `all` = own + shared, `tool(id)` finds both, `sharedWith(t)`, `setShareAll(users)`).
+**Import:** shopping items with `kind: "tool"` and status `ordered` or `have` become tools in the toolbox of the item's `buyer` (or, with no
+buyer, the car's owner), with the fixed id `shop-<carId>-<shopId>` (so a removed one isn't imported again: its tombstone stays in `deleted`).
+If the buyer is changed to someone else, the imported tool gets `"gone": true` (hidden, not tombstoned) and comes back if the buyer is
+changed back. Runs on any car you can open, when it loads and on every workspace change/remote update (`importTools()` in main.js).
+**Projects and money:** `project.tools` holds refs `{id, name, owner}` to toolbox tools (yours or shared with you; name + owner are kept for
+people the car is shared with, who may not see that toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
 it, so it's counted in `spent` like any part, and also shows in the project's Tools section and in the toolbox ("bought for <project>").
 
 ### `…/<carId>/inbox.json`
@@ -369,8 +384,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | GET/POST | `/api/admin/users` | admin: list / create `{ user, password, admin }` |
 | PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
 | GET | `/api/users` | names of all accounts (for the Share picker) |
-| GET/PUT | `/api/toolbox` | the signed-in person's toolbox / `{ rev, doc }` → `{ rev, merged }` |
-| GET | `/api/toolbox/rev` | its revision (checked on window focus) |
+| GET/PUT | `/api/toolbox` | the signed-in person's toolbox + `shared` (tools others share with them, each with `owner`) / `{ rev, doc }` → `{ rev, merged }` |
+| GET | `/api/toolbox/rev` | `{ rev, shared }`: own revision + a hash of the shared tools (checked on window focus) |
 | GET/POST | `/api/admin/roles` | admin: `{ roles: [{ id, name, perms }], permissions: { key: label } }` / create `{ name, perms }` |
 | PUT/DELETE | `/api/admin/roles/<id>` | admin: rename / change perms; delete (removed from every account) |
 | GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size }` → job |
@@ -421,6 +436,11 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
   (`toolSel`, `toolHints` = owned tools the project's parts call for, `addProjectTool`); the project's "add a part or tool to get" form has a type,
   and asks to use the owned tool instead when you add a Tool you already have. `refreshToolboxViews()` redraws on toolbox changes.
+  Sharing: "Shared with" column (a tool's Share… button) and **Share toolbox…** both open `shareTools(tool | null)` (checkbox per account);
+  a "Shared with you" table lists others' tools with an `.owner-tag` for who bought them. Shared tools show "(bob's)" in pickers and hints.
+- Shared cars: `carPeople()`, `youOr(u)`, `spentSplit(pairs, inline)` (`.spent-split` lines "You / bob / Not marked" under a total),
+  `buyerSel(val, attrs)` ("bought by" / "paid by" select). Used by the shopping table (under Status), project page rows (`data-shopbuy`),
+  the history form ("Paid by") and cards ("paid by …"), and the totals on the shopping list, project board, project page and history.
 - Projects: `openProjects()` (board tab `projects`: `renderProjects`, `projectCard`, HTML5 drag & drop between `.pj-col`s), `openProject(id)`
   (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
   (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
@@ -668,7 +688,8 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - The old server process keeps running old code while serving new front-end files from disk. After server-side API changes,
   stop any running instance before the owner uses the new pages (a stale server could save the new `{rev, doc}` body verbatim).
 - No Docker on the owner's work laptop: the image can't be built locally; GitHub Actions builds it.
-- CSS class names collide: the shopping page's container is `.shop` (padding 14px 20px 80px), and history entries/dots by a shop also get the
+- CSS class names collide: `.split` is the panel splitter (4 px wide, hidden on phones) – that's why the spending lines are `.spent-split`.
+  The shopping page's container is `.shop` (padding 14px 20px 80px), and history entries/dots by a shop also get the
   class `shop` (`.hdot.shop`, `.tl-card.shop`, `.h-card.shop`). Anything new that takes `e.by` as a class must reset padding, or be more specific.
 - PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
   stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
@@ -725,6 +746,10 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
 - Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
   tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".
+- Sharing (two accounts on a scratch copy; the second account can be driven with urllib + a cookie jar): share a tool and the whole toolbox →
+  the other account's `GET /api/toolbox` has them in `shared`; bogus / own names are dropped from `shares`. Share the car → shopping Status
+  gets a "bought by" picker (auto-filled when you mark it bought); totals split per person; switching a Tool item's buyer moves it between
+  the two toolboxes (hidden with `gone`, back when switched back); history form has "Paid by".
 - Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
   never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without
   `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the

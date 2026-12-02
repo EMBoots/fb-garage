@@ -92,6 +92,8 @@ The setup code keeps a stranger who finds the URL before you from claiming the a
   - **View only**: they can look at everything but nothing they change is saved.
   - Only the owner can share, un-share or remove the car. Someone you shared with can **Leave** it.
   - If two people edit the same car at once, the server merges both sets of changes, and open tabs pick up the other person's edits within ~10 s.
+  - On a shared car, shopping items and jobs can be marked with who bought / paid for them, and the spending totals split per person.
+- **Tools**: in the Toolbox, **Share…** on a tool (or **Share toolbox…** for all of them) lets a buddy see it, so they don't buy one too.
 
 - **Roles**: under **Manage accounts › Roles**, a role is a set of permissions (so far: **Upload manuals**). A "Manual uploader" role exists
   from the start. Tick a role next to an account to give it that permission, untick to take it away; it applies the next time they load the page.
