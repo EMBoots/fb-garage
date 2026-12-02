@@ -10,14 +10,17 @@ known gotchas, and what's next. Keep it updated when you change something import
 
 A **local web app ("Garage") for organizing car repair information**, built for the owner's
 **1994 Cadillac Fleetwood (5.7L LT1 V8, VIN code P, 4L60-E auto)**, designed to grow to
-**multiple cars (owner has 3)** and eventually **a few friends with their own garages (local logins)**.
+**multiple cars (owner has 3)** and **a few friends with their own garages** (accounts + car sharing, done).
+
+Besides the 3D car it has per-car **projects** (planner board), **service history** (timeline or board), notes, checklists, a shopping
+list with live RockAuto / PartsGeek lookups, and a per-account **toolbox**.
 
 Core idea: a stylized **low-poly 3D model of the car** where you click a part (or peel away layers like
 body panels) and get everything about that part: service-manual sections, labor times, OEM part numbers,
 parts lookups, and your own notes / checklists / shopping items.
 
-Runs entirely on the owner's Windows PC: `python server.py` → http://localhost:8765.
-Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the browser. No build step, no Node.
+Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765) and, deployed with Docker, on their NAS at
+**https://garage.frankbrown.it** (see `docs/HOSTING.md`). Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the browser. No build step, no Node.
 
 ### Owner's requests so far (chronological)
 1. Turn two LEMON manual zips into an Obsidian-like app; 3D low-poly Fleetwood with clickable parts and
@@ -62,7 +65,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 13. Three more cars from photos: **2003 Volkswagen GTI** (Mk4 3-door, grey), **2002 Subaru WRX wagon** (WR Blue, gold wheels) and
     **2007 Subaru WRX STI** (white, wing, gold wheels) → templates `gti-mk4`, `wrx-gg`, `sti-gd`, plus builder options `spoiler`
     (`wing` / `lip` / `roof`) and `intercooler: 'side'` (the GTI's bumper-corner intercooler). GTI engine assumed 1.8T (the photo
-    doesn't show whether it's the VR6). Not pushed yet at the owner's request.
+    doesn't show whether it's the VR6). (Held back at first at the owner's request; pushed since.)
 14. **"If there are different engine/transmission options, please add all"** → templates got `engines` / `transmissions` lists (by year) and
     Add car / Car settings show them as dropdowns with "Other…" (§7). Options added (US market): Civic 8th gen (R18, Si K20Z3 from 2007 with
     rear discs, Hybrid, GX CNG; 5AT, 5MT, Si 6MT, Hybrid CVT), E36 328is (5MT, 4AT), S5 (2012 = 4.2 V8 with 6MT / 6-speed Tiptronic; 2013-17
@@ -91,12 +94,12 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 
 ---
 
-## 2. Current status (all verified in a browser at the end of the last session)
+## 2. Current status (each feature was checked in a browser when it was built; last full review of this file: Dec 2026)
 
 | Feature | State |
 |---|---|
 | Manual indexing (both LEMON manuals, ~21.6k pages, FTS5 search) | done |
-| 3D low-poly Fleetwood, ~90 clickable parts in 14 layers | done |
+| 3D low-poly Fleetwood, clickable parts in 14 layers (118 in the `PARTS` catalog; each car shows the ones its layout builds) | done |
 | Layers: outliner eye toggles, presets (Full / Body off / Engine bay / Chassis / Interior), X-ray, Explode, Isolate | done |
 | Part → manual sections matching, labor times (both table formats), OEM GM part numbers | done |
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
@@ -112,7 +115,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Harbor Freight: search links, clipper | done |
 | Browser clipper bookmarklet → `clip.html` → per-car inbox → merged into shopping list | done |
 | **Paste a link** (Find box, add form's link field, a row's link): server reads RockAuto `moreinfo.php` pages (brand, part #, price, picture, specs, part type), RockAuto / PartsGeek catalog pages (pick one of the listings), other stores' JSON-LD / OpenGraph; suggests Part/Tool/Supply and the car part | done |
-| Searchable **part picker** (`partPicker()`: type to filter, grouped by layer, suggestions first, keyboard) for the shopping add form and each row's "For" | done |
+| Searchable **part picker** (`partPicker()`: type to filter, grouped by layer, suggestions first, keyboard) for **every** part list: shopping add form + rows, checklist part, note "+ link part", history and project "+ part" | done |
 | **Manual pages on projects**: "+ Add to project" on a manual page (tick projects / new project with the page), "Manual pages" section on the project page | done |
 | **Phone layout** (≤ 760 px): one area at a time with a bottom bar (Browse / Car & pages / Details), search behind a button, post-its in a bottom row, full-screen dialogs, bigger touch targets | done (checked at 375 px in the browser pane; not yet on a real phone) |
 | **Installable web app + Share to Garage**: `manifest.json` (icons, `share_target` → `/clip.html?url=&title=&text=`), `sw.js`, `clip.html` reads shared links via `/api/link`; iOS Shortcut recipe in Help › Send links from your phone | done; share flow tested by opening `clip.html?text=…`; install + Android Share menu not yet tried on a real phone |
@@ -120,7 +123,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Paint: body color+finish, vinyl top, interior, per-panel overrides (incl. primer finish) | done |
 | Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
 | Collapsible (T / N) + resizable side panels | done |
-| Post-its in viewport with leader lines (notes & checklists yellow, shopping green) + Pins overlay | done |
+| Post-its in viewport with leader lines (notes & checklists yellow, shopping green, service history pale blue) + Pins overlay | done |
 | **Accounts**: sign-in page, first-run setup with a one-time code from the server log (or `GARAGE_ADMIN_USER/PASSWORD`), scrypt hashes, 30-day sessions, login throttling, admin "Manage accounts", change password | done |
 | **Car sharing**: owner + shares (edit / view); shared cars in the Garage menu; view-only enforced server-side; leave a shared car | done |
 | **Multi-user sync**: workspace revisions, server-side merge (union by id, newest wins, tombstones), tabs poll every 8 s | done |
@@ -129,10 +132,10 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported from your own cars, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
-| **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
+| **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
-| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006); engine / transmission choices per year on most templates (§7), `sti-gd` (2004-07 Impreza WRX STI sedan with wing) |
-| Local login for friends | **not done** (structure ready) |
+| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
+| **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
 | Automated tests | none (manual browser testing only) |
 
 ---
@@ -179,29 +182,39 @@ Environment variables: `GARAGE_PORT`, `GARAGE_HOST` (default 127.0.0.1; Docker 0
 ## 4. Repository layout
 
 ```
+README.md                 user guide (features, how to use them)
+AGENTS.md / CLAUDE.md     working rules for agents (CLAUDE.md just includes AGENTS.md + this file)
+docs/HANDOFF.md           this file
+docs/HOSTING.md           owner's step-by-step NAS / Portainer / Cloudflare Tunnel guide
 server.py                 HTTP server + all API endpoints (stdlib only)
+store.py                  accounts, roles, sessions, cars (owner/shares), workspaces + toolbox with merge
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
+Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
+.github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
 tools/build_index.py      indexes registered manuals -> data/manual.db (FTS5) + data/tree.json
 tools/add_manual.py       extract + register + index a LEMON zip
 tools/make_icons.py       draws app/icons/*.png (stdlib PNG writer); rerun if the icon changes
 app/index.html            app shell (top bar, 3 areas, viewport overlays, status bar)
+app/login.html            sign-in + first-run setup page
 app/clip.html             "Send to Garage" form: bookmarklet (#json) or a phone share (?url=&title=&text=)
 app/manifest.json         web app manifest (install + share_target); public
 app/sw.js                 service worker (needed to install; only an offline page, caches nothing); public
 app/icons/                app icons (made by tools/make_icons.py); public
 app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
-app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, shopping, finder, post-its, gizmo
+app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, projects, history, shopping, finder, toolbox, post-its, gizmo
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
 app/js/car.js             parametric low-poly car builder + TEMPLATES (one parameter set per model) + shared edge materials
 app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
-app/js/workspace.js       per-car notes/checklists/shopping store, autosave, clipper inbox, URL helpers
+app/js/workspace.js       per-car store (notes, checklists, shopping, history, projects), autosave + sync, clipper inbox, URL helpers
 app/js/toolbox.js         per-account toolbox store (tools you own; bought tools imported from shopping lists)
 data/manuals.json         registry of installed manuals (committed)
 data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for the Fleetwood: 1027381)
-data/users/local/garage.json                    the cars (committed)
-data/users/local/cars/fleetwood94/workspace.json the owner's notes etc. (committed; private repo)
+data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed for the Fleetwood)
+data/users/local/garage.json                    legacy single-user garage (committed; claimed by the first admin at setup)
+data/users/local/cars/fleetwood94/workspace.json the owner's original notes etc. (committed; private repo)
+data/cars/, data/accounts.json, data/sessions.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
 data/manual.db, data/tree.json                  generated, git-ignored
 manuals/                                        extracted LEMON sites, git-ignored
 .claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
@@ -266,17 +279,17 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   }] }
 ```
 Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g. `hondacivic06`).
-Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timestamp>` (not deleted).
+(In this legacy layout, removing a car moved its folder to `data/users/<user>/removed-cars/<id>-<timestamp>`.)
 
-### `data/users/<user>/cars/<carId>/workspace.json`
+### `data/cars/<carId>/workspace.json` (legacy: `data/users/<user>/cars/<carId>/workspace.json`)
 ```json
-{ "version": 1, "seeded": true,
+{ "version": 1, "seeded": true, "rev": 42, "deleted": { "<recordId>": ISO time },
   "notes": [{ "id", "title", "body" (markdown), "tags": [], "parts": [partId], "pinned": bool, "created", "updated" }],
   "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "created", "updated" }],
   "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
                 "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
-                "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id }, "created", "updated" }],
+                "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id, "projectSummary"?: true }, "project"?: id, "created", "updated" }],
   "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
                  "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }],
   "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
@@ -285,6 +298,10 @@ Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timesta
 ```
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
+**History money:** the history page's "total spent" = `cost` of entries that are `done` or `in-progress`; `planned` costs are shown apart as an
+estimate (board column "est. $…"). The project board's total = sum of `projectStats(id).spent` over all projects.
+UI state that isn't shared lives in localStorage (`garage:` prefix): `histView` (timeline | board), `pjExp` (expanded checklists/notes on
+project pages), `tabs:<carId>`, `pp`, `left`, `theme` …
 Progress = checklist steps done + shopping items `have`, over the total; spent = shopping not `need` + linked history costs, except the
 wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
@@ -321,10 +338,10 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/data/tree.json` | manual trees |
 | GET | `/api/me` | `{ user, admin, perms: [...], login }` |
 | GET | `/api/manuals` | registry labels `{ key: { label, short, name } }`; `name` = the LEMON folder name (last part of `dir`), used to match manuals to cars |
-| GET/PUT | `/api/garage` | the user's garage.json |
-| POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active |
-| DELETE | `/api/cars/<id>` | remove car (≥1 must remain) |
-| GET/PUT | `/api/cars/<id>/workspace` | per-car workspace |
+| GET | `/api/health` | public `{ ok: true }` (Docker health check) |
+| POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active; you are the owner |
+| DELETE | `/api/cars/<id>` | owner: remove car (moved to `data/removed-cars/<id>-<time>/`, dropped from every garage) |
+| GET | `/api/cars/<id>/workspace` | per-car workspace (+ `role`) |
 | GET/POST/DELETE | `/api/cars/<id>/inbox` | clipper inbox |
 | GET | `/api/search?q=&ms=v8,base&limit=` | FTS search; prefix-matched AND of words; dedupes by (m,title,snippet) |
 | GET | `/api/page?m=&p=` | `{ title, crumbs, html, tree }` – main content with links rewritten (`data-page="m:p"`, assets → `/m/…`) |
@@ -382,7 +399,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   when the template is the same make) or within 2 years of the car's year. A manual name without a year matches on make + model.
 - Garage: `switchCar(id)`, `carChanged({model})`, `saveGarage` (debounced PUT), `openAddCar()`, `removeCar()`.
 - Chrome: `bindChrome()` (splitters, collapse, menus), `togglePanel('left'|'right')`, `openMenu(name, anchor)`.
-- Left panel modes (`LEFT_TABS`): `leftOutliner`, `leftManual`, `leftSearch`, `leftNotes`, `leftChecklists`, `leftShopping`; `setLeft(mode)`.
+- Left panel modes (`LEFT_TABS`): outliner, manual, search, projects, notes, checklists, history, shopping, toolbox (`leftOutliner`, `leftManual`, …,
+  `leftToolbox`); `setLeft(mode)`.
 - Properties tabs (`PROP_TABS`): `propsPart`, `propsCar`, `propsPaint`; `setProp(tab)`; `panel(parent, key, title, badge)` makes a
   collapsible sub-panel whose open state persists in localStorage key `garage:pp`.
 - Part properties helpers: `matchItem`, `chip`, `renderLabor`, `renderShop`, `renderLinks`, `panelColor`.
@@ -391,8 +409,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Per-frame: `onFrame()` → gizmo (every 2nd frame), `drawLeaders()`, `movePins()`.
 - Post-its: `renderStickies()` (notes + checklists fill up to 5 slots; the shopping card (green) and the service-history card (pale blue, "Work done": last 5 jobs on the part) always show, in that order; then "+N more" and "+ note"), `drawLeaders()` (SVG cubic curves from each sticky to the part's
   near-side screen position), `renderPins()`/`movePins()`.
-- Tabs (document tabs over the center area): `openTab`, `closeTab`, `showTab`, `renderTabs`, `renderDoc`; types `garage | page | section | note | checklist | shopping`.
-  Open tabs persist per car in localStorage `garage:tabs:<carId>`.
+- Tabs (document tabs over the center area): `openTab`, `closeTab`, `showTab`, `renderTabs`, `renderDoc`; types `garage | page | section | note |
+  checklist | shopping | history | projects | project | toolbox`. Open tabs persist per car in localStorage `garage:tabs:<carId>`. Tabs shrink to
+  96 px, then the bar scrolls (mouse wheel scrolls it sideways, the active tab is scrolled into view); middle click closes a tab.
 - Reader: `openPage(m,p,title)`, `renderPage`, `renderSection`, `pickNote(linkText)`.
 - Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
   `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
@@ -406,6 +425,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
   (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
   `addProjectLog`, `deleteProject`, `setProject(kind, itemId, pid)`, `linked(pid)`, `projectStats(pid)`. History drafts may carry `project`.
+  Board: drag type `text/x-project`; stat "total spent on projects" + `colSpent()` in each column header. Project page: checklist and note rows have
+  a ▸ (`expBtn` / `expBody`) that opens the checklist (tickable steps) or the rendered note under the row; open ones are kept in `store` key
+  `pjExp`. Note `- [ ]` task boxes are tickable everywhere (enabled unless the car is view-only) and update the note's markdown.
 - Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline or board – `store` key `histView` –, stats, filters, copy as text),
   `historyBoard(el, t, items)` (columns by status, drag type `text/x-history`, a clicked card opens as the full `historyCard` with "▴ Less"),
   `setHistoryStatus(e, st)` (logs "Status: A → B", sets `end` when done), `colSpent(n, est)` (board column header totals, also on the projects board), `historyForm(entry, {onSave, onCancel})`,
@@ -524,7 +546,7 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 
 ### parts.js
 - `LAYERS` (14): body, glass, lights, interior, engine, cooling, fuel, electrical, drivetrain, suspension, brakes, exhaust, frame, wheels.
-- `PARTS` (~90): `{ id, name, layer, terms: [exact manual component titles], kw: [looser "title contains" keywords], ra: 'RockAuto query', tools: ['Harbor Freight queries'] }`.
+- `PARTS` (118): `{ id, name, layer, terms: [exact manual component titles], kw: [looser "title contains" keywords], ra: 'RockAuto query', tools: ['Harbor Freight queries'] }`.
   `terms` were taken from the V8 manual's actual component folder names (e.g. "Brake Rotor/Disc", "Air Flow Meter/Sensor").
 - Names may contain `{engine}` / `{trans}`; use `partName(part, car)`.
 - Adding a part = add an entry here **and** geometry in car.js with the same id. `virtual: true` marks a part with no mesh (Alignment) that every car lists.
@@ -646,13 +668,16 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - The old server process keeps running old code while serving new front-end files from disk. After server-side API changes,
   stop any running instance before the owner uses the new pages (a stale server could save the new `{rev, doc}` body verbatim).
 - No Docker on the owner's work laptop: the image can't be built locally; GitHub Actions builds it.
+- CSS class names collide: the shopping page's container is `.shop` (padding 14px 20px 80px), and history entries/dots by a shop also get the
+  class `shop` (`.hdot.shop`, `.tl-card.shop`, `.h-card.shop`). Anything new that takes `e.by` as a class must reset padding, or be more specific.
+- PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
+  stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
 
 ---
 
 ## 12. Roadmap / ideas (not started unless noted)
-0. **Hosting it as a website** – logins, sharing and Docker are built; deploying is the owner's step (`docs/HOSTING.md`:
-   Cloudflare Tunnel → garage.frankbrown.it, Portainer stack, GHCR image). Remaining considerations:
-   - the image build only runs after a push to GitHub; nobody has watched it succeed yet;
+0. **Hosting it as a website** – done: deployed on the owner's NAS (Portainer stack, GHCR image, Cloudflare Tunnel → garage.frankbrown.it;
+   `docs/HOSTING.md`). After each push the owner re-pulls the image in Portainer. Remaining considerations:
    - the manuals are copyrighted LEMON content – keep them private to logged-in users, don't make them publicly crawlable;
    - RockAuto/PartsGeek may treat a datacenter IP differently from a home PC – keep request volume low, keep caching, and be ready
      for them to block; never work around a block;
@@ -660,7 +685,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
    - move the per-user JSON files to SQLite if several people edit at once (the whole-document PUT is last-write-wins).
 1. ~~Local login for friends~~ (done). Ideas: self-service invite links, "last seen" in Manage accounts, per-car activity log
    ("Bob added a note"), email/password reset (needs a mail service).
-2. **More cars**: owner has 3. For each: get its LEMON zip → `tools/add_manual.py`; Add car → Find on RockAuto; tick manuals.
+2. **More cars**: owner has 3. For each: upload its LEMON zip (Garage › Manuals…, or `tools/add_manual.py`); Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry
    (wheelbase, overhangs, track, heights, layout options). Ideas: per-car parameter overrides stored on the car (tweak dimensions in
    Car settings without code), more engine shapes (rotary, diesel; boxer is done), dual-rear-wheel pickups, a van style.
@@ -694,6 +719,12 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Compare: select Front calipers & pads → Parts & tools › Compare prices → ~94 listings (RockAuto 44 + PartsGeek 50), lowest marked; Front/Rear filter; switch PartsGeek type.
 - Service history: History tab › + Log → add a previous-owner entry and an in-progress project → add a progress update → Mark done; the part's Properties
   shows "Last done"; a checklist's **Log in history** prefills the done steps. Logging a mileage higher than the car's raises `car.mileage` – reset it after tests.
+  **Board** toggle: three columns with counts and cost totals (planned = "est."); drag a card to Done → "Status: … → Done" in its log and an end
+  date; click a card → full card with "▴ Less"; "total spent" excludes planned jobs. Drags can be simulated in the console by dispatching
+  `dragstart` / `dragover` / `drop` with one `DataTransfer` (types `text/x-history`, `text/x-project`).
+- Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
+- Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
+  tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".
 - Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
   never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without
   `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the

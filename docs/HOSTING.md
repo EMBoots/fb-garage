@@ -103,7 +103,7 @@ Names and password hashes (scrypt, never plain text) live in `data/accounts.json
 Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Portainer → **Stacks → garage → Editor → Update the stack** with **Re-pull image** switched on. Data and manuals are untouched.
 
 ## Backups
-Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list and history entry. The `manuals` folder can always be rebuilt from the LEMON zips.
+Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list, project, history entry and toolbox. The `manuals` folder can always be rebuilt from the LEMON zips.
 
 ## Optional extra protection
 - **Cloudflare Access** (Zero Trust → Access → Applications, free for up to 50 users) can require an emailed one-time code *before* anyone reaches the Garage's sign-in page.

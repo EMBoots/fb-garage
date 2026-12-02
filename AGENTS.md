@@ -3,7 +3,7 @@
 **Read `docs/HANDOFF.md` first.** It has the owner's requests, architecture, data model, API, decisions and roadmap.
 
 ## What it is
-A local car-repair workspace. You click parts on a low-poly 3D car and get service-manual sections (LEMON manuals), labor times, OEM part numbers, RockAuto parts, notes, checklists and a shopping list. It supports multiple cars, with data stored per user. It was built around a 1994 Cadillac Fleetwood (5.7L LT1).
+A car-repair workspace in the browser. You click parts on a low-poly 3D car and get service-manual sections (LEMON manuals), labor times, OEM part numbers, RockAuto / PartsGeek parts, notes, checklists and a shopping list. Each car also has projects (a planner board) and a service history (timeline or board); each account has a toolbox. It supports multiple cars and accounts, and cars can be shared between accounts. It was built around a 1994 Cadillac Fleetwood (5.7L LT1). It runs locally and on the owner's NAS (garage.frankbrown.it, Docker).
 
 ## Run
 ```powershell
