@@ -13,17 +13,21 @@ Settings (environment variables, all optional):
 
     python server.py            -> http://localhost:8765
 """
+import glob
 import html
 import http.cookies
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import sqlite3
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -442,6 +446,203 @@ def compare(car, q):
     return res
 
 
+# --------------------------------------------------------- link lookup ----
+# Paste a product link into the shopping list and the server reads the page once for the name, brand, part number,
+# price and picture. RockAuto pages are parsed directly; RockAuto / PartsGeek catalog pages come back as a list of
+# listings to pick from; other stores are read from their product metadata (JSON-LD / OpenGraph) when they allow it.
+# Amazon, Harbor Freight and Summit block automated access, so they are not fetched (the clipper handles them).
+NO_FETCH = ("amazon.", "amzn.", "a.co", "harborfreight.com", "summitracing.com")
+LINK_MAX = 3 * 1024 * 1024
+
+
+def check_link(url):
+    """Only public http(s) sites: the server must not be usable to reach the NAS or the home network."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("that isn't a web link")
+    if u.port not in (None, 80, 443):
+        raise ValueError("links on unusual ports aren't read")
+    try:
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        raise ValueError("couldn't find that site")
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            raise ValueError("links to private addresses aren't read")
+    return u
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_link(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_link_opener = urllib.request.build_opener(_CheckedRedirect)
+
+
+def fetch_page(url):
+    check_link(url)
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9",
+                                               "Accept": "text/html,application/xhtml+xml"})
+    with _link_opener.open(req, timeout=15) as r:
+        if "html" not in (r.headers.get("Content-Type") or "html"):
+            raise ValueError("that link isn't a web page")
+        data = r.read(LINK_MAX)
+        return r.geturl(), data.decode(r.headers.get_content_charset() or "utf-8", errors="ignore")
+
+
+def guess_kind(*text):
+    t = " ".join(text).lower()
+    if re.search(r"\btools?\b|wrench|socket set|plier|puller|compressor tool|jack stand|multimeter", t):
+        return "tool"
+    if re.search(r"\b(oil|fluid|coolant|antifreeze|grease|sealant|cleaner|lubricant|adhesive|threadlocker|chemicals?)\b", t):
+        return "supply"
+    return "part"
+
+
+def ra_type_by_id(pt, car_url=""):
+    """RockAuto part-type ids (e.g. 15174 = Strut & Coil Spring Assembly) are the same for every car; find the name
+    in any cached catalog, reading this car's catalog if none has it yet."""
+    if not pt:
+        return None
+    own = os.path.join(DATA, "rockauto", (ra_code(car_url) or "-") + ".json")
+    files = sorted(glob.glob(os.path.join(DATA, "rockauto", "*.json")), key=lambda f: f != own)
+    for f in files:
+        try:
+            with open(f, encoding="utf-8") as fh:
+                for t in json.load(fh):
+                    if t["url"].endswith("," + pt):
+                        return {"cat": t["cat"].title(), "name": t["name"].title()}
+        except (OSError, ValueError, KeyError):
+            continue
+    if car_url and not os.path.exists(own):
+        for t in ra_types(car_url):
+            if t["url"].endswith("," + pt):
+                return {"cat": t["cat"].title(), "name": t["name"].title()}
+    return None
+
+
+def ra_moreinfo(page):
+    def grab(pat):
+        m = re.search(pat, page, re.S)
+        return " ".join(html.unescape(TAG_RE.sub(" ", m.group(1))).split()) if m else ""
+    mfr = grab(r'class="listing-final-manufacturer[^"]*">(.*?)</span>')
+    pn = grab(r'class="listing-final-partnumber[^"]*"[^>]*>(.*?)</span>')
+    if not pn:
+        title = grab(r"<title>More Information for (.*?)</title>")
+        mfr, _, pn = title.partition(" ") if title else ("", "", "")
+    img = re.search(r'src="(/info/[^"]+)"', page)
+    tbl = re.search(r'<table class="moreinfotable".*?</table>', page, re.S)
+    specs = re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td></tr>", tbl.group(0)) if tbl else []
+    desc = grab(r'aria-label="Part Description">(.*?)</section>')
+    spec_txt = "; ".join(f"{html.unescape(TAG_RE.sub('', k)).strip()}: {html.unescape(TAG_RE.sub('', v)).strip()}" for k, v in specs)
+    return {"mfr": mfr, "pn": pn, "price": grab(r'id="dprice\[\d+\]\[v\]">(.*?)</span>'),
+            "img": ("https://www.rockauto.com" + img.group(1)) if img else "",
+            "desc": desc, "notes": " · ".join(x for x in (desc, spec_txt) if x)[:300]}
+
+
+def _ld_nodes(d):
+    if isinstance(d, list):
+        for x in d:
+            yield from _ld_nodes(x)
+    elif isinstance(d, dict):
+        yield d
+        for k in ("@graph", "mainEntity", "itemListElement"):
+            if k in d:
+                yield from _ld_nodes(d[k])
+
+
+def _first(v):
+    while isinstance(v, list):
+        v = v[0] if v else ""
+    if isinstance(v, dict):
+        return v.get("url") or v.get("name") or v.get("contentUrl") or ""
+    return str(v or "")
+
+
+def generic_product(page):
+    """Product details from schema.org JSON-LD, falling back to OpenGraph / meta tags."""
+    out = {}
+    for m in re.finditer(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page, re.S | re.I):
+        try:
+            data = json.loads(m.group(1).strip())
+        except ValueError:
+            continue
+        for n in _ld_nodes(data):
+            t = n.get("@type")
+            if "Product" not in (t if isinstance(t, list) else [t]):
+                continue
+            offers = n.get("offers") or {}
+            offers = offers[0] if isinstance(offers, list) and offers else offers
+            if isinstance(offers, dict) and not offers.get("price") and isinstance(offers.get("offers"), list) and offers["offers"]:
+                offers = offers["offers"][0]
+            price = ""
+            if isinstance(offers, dict):
+                price = offers.get("price") or offers.get("lowPrice") or (offers.get("priceSpecification") or {}).get("price", "")
+            out = {"name": _first(n.get("name")), "mfr": _first(n.get("brand")), "pn": _first(n.get("mpn") or n.get("sku")),
+                   "img": _first(n.get("image")), "price": str(price or ""),
+                   "notes": " ".join(html.unescape(TAG_RE.sub(" ", _first(n.get("description")))).split())[:300]}
+            break
+        if out:
+            break
+    meta = {}
+    for tag in re.findall(r"<meta\s[^>]+>", page, re.I):
+        a = {k.lower(): v1 or v2 for k, v1, v2 in re.findall(r'([\w:.-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', tag)}
+        key = a.get("property") or a.get("name") or a.get("itemprop")
+        if key and "content" in a:
+            meta.setdefault(key.lower(), html.unescape(a["content"]))
+    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+    out.setdefault("name", "")
+    out["name"] = out["name"] or meta.get("og:title") or meta.get("twitter:title") or (" ".join(html.unescape(title.group(1)).split()) if title else "")
+    out["img"] = out.get("img") or meta.get("og:image") or meta.get("twitter:image") or ""
+    out["price"] = out.get("price") or meta.get("product:price:amount") or meta.get("og:price:amount") or meta.get("price") or ""
+    out["notes"] = out.get("notes") or " ".join((meta.get("og:description") or meta.get("description") or "").split())[:300]
+    out.setdefault("mfr", meta.get("product:brand", ""))
+    out.setdefault("pn", "")
+    p = re.sub(r"[^\d.]", "", str(out["price"]))
+    out["price"] = f"${float(p):.2f}" if re.fullmatch(r"\d+(\.\d+)?", p or "x") else ""
+    return out
+
+
+def link_info(url, car=None):
+    """Everything we can tell about a pasted product link, for the shopping list."""
+    url = url.strip()
+    u = check_link(url)
+    host = u.hostname.lower()
+    car_url = (car or {}).get("rockauto", "")
+    q = urllib.parse.parse_qs(u.query)
+    if any(host == b or host.endswith("." + b) or (b.endswith(".") and b in host) for b in NO_FETCH):
+        return {"url": url, "blocked": True,
+                "note": "This store blocks automated lookups. Fill in the name and price, or use the Send to Garage clipper on the product page."}
+    if host.endswith("rockauto.com"):
+        if "/moreinfo.php" in u.path:
+            info = ra_cached("link:" + url, lambda x: ra_moreinfo(fetch_page(url)[1]))
+            typ = ra_type_by_id(re.sub(r"\D", "", (q.get("pt") or [""])[0]), car_url)
+            name = " ".join(x for x in (info["mfr"], info["pn"]) if x)
+            return {**info, "url": url, "source": "RockAuto", "type": typ, "kind": guess_kind((typ or {}).get("cat", ""), (typ or {}).get("name", "")),
+                    "name": f"{typ['name']} – {name}" if typ else (name or "RockAuto part")}
+        if "/catalog/" in u.path or "/partsearch/" in u.path:
+            segs = urllib.parse.unquote_plus(u.path.split("/catalog/")[-1]).split(",") if "/catalog/" in u.path else []
+            typ = {"cat": segs[-3].title(), "name": segs[-2].title()} if len(segs) >= 3 and segs[-1].isdigit() else None
+            items = ra_cached(url, lambda x: ra_parse_listing(fetch_page(x)[1]))
+            for it in items:
+                it.update(src="RockAuto", url=url)
+            return {"url": url, "source": "RockAuto", "type": typ, "kind": guess_kind(*(typ or {}).values()),
+                    "name": typ["name"] if typ else "", "choices": items}
+    if host.endswith("partsgeek.com") and "/catalog/" in u.path:
+        m = re.search(r"/catalog/\d{4}/[^/]+/[^/]+/([a-z0-9_-]+)/([a-z0-9_-]+)\.html", u.path)
+        typ = {"cat": m.group(1).replace("_", " ").capitalize(), "name": ((q.get("rp") or [m.group(2)])[0]).replace("_", " ").capitalize()} if m else None
+        items = ra_cached(url, lambda x: pg_parse_listing(fetch_page(x)[1], x))
+        return {"url": url, "source": "PartsGeek", "type": typ, "kind": guess_kind(*(typ or {}).values()),
+                "name": typ["name"] if typ else "", "choices": items}
+    final, page = fetch_page(url)
+    info = generic_product(page)
+    if not (info["name"] or info["price"]):
+        return {"url": url, "note": "Couldn't read product details from that page. Fill them in, or use the clipper."}
+    return {**info, "url": url, "kind": guess_kind(info["name"])}
+
+
 # ------------------------------------------------------- manual uploads ----
 # The browser sends a LEMON zip in chunks (each well under Cloudflare's 100 MB request limit), the server checks
 # what's inside, and after the user confirms the name it unpacks and indexes it in a background thread.
@@ -797,6 +998,16 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(labor(q.get("m"), q.get("p", 0)) or {"rows": []})
         if u.path == "/api/partsinfo":
             return self.send_json(parts_info(q.get("q", ""), manuals=ms))
+        if u.path == "/api/link":
+            car = self.car_for(user, q["car"]) if q.get("car") else None
+            try:
+                return self.send_json(link_info(q.get("url", ""), car))
+            except ValueError as e:
+                return self.send_json({"error": str(e)})
+            except urllib.error.HTTPError as e:
+                return self.send_json({"error": f"the site refused the lookup (HTTP {e.code}). Fill in the details, or use the clipper."})
+            except Exception as e:  # network trouble, timeouts …
+                return self.send_json({"error": f"couldn't read that page ({type(e).__name__})"})
         if u.path.startswith("/api/partsgeek/") or u.path == "/api/compare":
             car = self.car_for(user, q.get("car", ""))
             if u.path == "/api/compare":
