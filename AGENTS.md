@@ -20,6 +20,7 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Shopping sites:** Amazon, Harbor Freight, Summit Racing and most parts stores block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto and PartsGeek are fine to fetch politely: keep the delays and the caching.
 - **Manuals:** don't automate bulk downloads from the LEMON manual site. The owner provides the zips.
 - **Design:** Blender/CAD look (tokens in `app/css/style.css` `:root`). Post-its stay yellow for notes/checklists and green for shopping.
+  There's a light theme too: use the CSS variables for every gray/border/accent (never a literal gray) so both themes work.
 - **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.
 - **Accounts & sharing:** `store.py` (accounts, roles/permissions, sessions, cars with owner/shares, workspace merge). New permissions go in `store.PERMISSIONS`; check them server-side with `Handler.need(user, perm)`. Every API write needs the `X-Garage: 1` header and a signed-in session. Never commit `data/accounts.json` / `sessions.json`.
 - **Manual uploads:** chunked upload → `tools/add_manual.py` (`inspect_zip`, `install_zip`, `remove_manual`) in a background thread; the CLI uses the same functions.

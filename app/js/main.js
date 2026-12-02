@@ -20,6 +20,12 @@ function toast(msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.add('hidden'), 2600);
 }
+// light / dark (js/theme.js applies the saved one before the page draws)
+const theme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+function setTheme(t) {
+  if (t === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
+  store.set('theme', t);
+}
 function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 const money = (v) => { const n = parseFloat(String(v).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
 const fmtMoney = (n) => '$' + n.toFixed(2);
@@ -421,6 +427,8 @@ function openMenu(name, anchor) {
       { label: 'Post-its', check: state.ov.stickies, go: () => setOverlay('stickies', !state.ov.stickies) },
       { label: 'Note pins', check: state.ov.pins, go: () => setOverlay('pins', !state.ov.pins) },
       { label: 'Floor grid', check: state.ov.grid, go: () => setOverlay('grid', !state.ov.grid) },
+      { sep: 1 },
+      { label: 'Light theme', check: theme() === 'light', go: () => setTheme(theme() === 'light' ? 'dark' : 'light') },
       { sep: 1 },
       { label: 'Front', sc: '1', go: () => goView('front') }, { label: 'Back', sc: 'Ctrl 1', go: () => goView('rear') },
       { label: 'Right (passenger)', sc: '3', go: () => goView('right') }, { label: 'Left (driver)', sc: 'Ctrl 3', go: () => goView('left') },
@@ -976,7 +984,7 @@ function linkedSummary(pid) {
 }
 function updateVpInfo() {
   if (!car) return;
-  $('#vp-info').innerHTML = `${esc(viewer.viewName)}${car.role !== 'owner' ? ` · <span style="color:#8cc8ff">shared by ${esc(car.owner)}${car.role === 'view' ? ', view only' : ''}</span>` : ''}<br>(${esc(car.nickname || car.model)}) | ${state.part ? `<span class="sel">${esc(pname(state.part))}</span>` : 'nothing selected'}`;
+  $('#vp-info').innerHTML = `${esc(viewer.viewName)}${car.role !== 'owner' ? ` · <span style="color:var(--c-ra)">shared by ${esc(car.owner)}${car.role === 'view' ? ', view only' : ''}</span>` : ''}<br>(${esc(car.nickname || car.model)}) | ${state.part ? `<span class="sel">${esc(pname(state.part))}</span>` : 'nothing selected'}`;
 }
 
 // navigation gizmo (Blender style: X red, Y green, Z blue; click an axis to look down it)
