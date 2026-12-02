@@ -1,6 +1,7 @@
 # Garage
 
-A local repair workspace for your cars. Each car keeps its own manuals, 3D model, paint, notes, checklists and shopping list.
+A repair workspace for your cars, in the browser. Each car keeps its own manuals, 3D model, paint, projects, notes, checklists,
+service history and shopping list; your tools live in a toolbox shared by all your cars. Friends can have accounts, and cars can be shared.
 
 Picking this up in a new Claude / Codex session or on another machine? Read **[docs/HANDOFF.md](docs/HANDOFF.md)** for the full picture, and **[AGENTS.md](AGENTS.md)** for the working rules. After cloning, the manuals have to be rebuilt from the LEMON zips (HANDOFF §3).
 
@@ -12,18 +13,21 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 
 ## Layout (Blender-style)
 - **Top bar**:
-  - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car.
+  - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Toolbox, Manuals….
+  - Your name (top right): change password, Manage accounts (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
   - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.
-  - **Manual browser**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**.
+  - **Manual browser**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**, **Toolbox**.
+- **Tabs** over the middle area hold open pages, notes, lists and boards. With many open they shrink, then scroll (mouse wheel); middle click closes one.
 - **Viewport**:
   - Presets, X-ray, Explode and Isolate buttons.
   - Overlays: **Post-its**, **Pins**, **Grid**.
   - Navigation gizmo: click an axis to look down it.
   - Hit coordinates show in the status bar.
-- **Post-its**: when you select a part, its notes (yellow), checklists (yellow, tickable) and shopping items (green) appear as pinned post-its next to the car, with leader lines to the part.
+- **Post-its**: when you select a part, its notes (yellow), checklists (yellow, tickable), shopping items (green) and work done on it (pale blue)
+  appear as pinned post-its next to the car, with leader lines to the part.
 - **Properties** (hide with `N`):
   - **Part**: manual sections, labor times, OEM numbers, parts and tools, linked notes, and that panel's own color.
   - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
