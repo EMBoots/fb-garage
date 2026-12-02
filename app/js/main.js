@@ -2,7 +2,7 @@ import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName } from './parts.js';
-import { TEMPLATES } from './car.js';
+import { TEMPLATES, templateInfo } from './car.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -233,9 +233,14 @@ function carChanged({ model = false } = {}) {
 }
 
 function openAddCar() {
+  // cars that have their own 3D model, by make / model
+  const known = Object.entries(TEMPLATES).filter(([, t]) => t.info)
+    .sort(([, a], [, b]) => `${a.info.make} ${a.info.model}`.localeCompare(`${b.info.make} ${b.info.model}`));
   openModal('Add a car to the garage', `
     <div class="form-grid">
-      <label>Year</label><input class="field" id="nc-year" type="number" min="1950" max="2030" placeholder="2006">
+      <label>Car</label><select class="field" id="nc-pick"><option value="">Other car: type it in below</option>${known.map(([k, t]) => `<option value="${k}">${esc(t.info.make)} ${esc(t.info.model)} (${esc(t.info.gen)}, ${t.info.years[0]}–${t.info.years[1]})</option>`).join('')}</select>
+      <label></label><span class="small" id="nc-pick-s">Cars with their own 3D model. Pick yours to fill in the details, then choose its model year.</span>
+      <label>Year</label><div><input class="field" id="nc-year" type="number" min="1950" max="2030" placeholder="2006"><select class="field hidden" id="nc-ysel"></select></div>
       <label>Make</label><input class="field" id="nc-make" placeholder="Honda">
       <label>Model</label><input class="field" id="nc-model" placeholder="Civic">
       <label>Trim</label><input class="field" id="nc-trim" placeholder="EX">
@@ -247,14 +252,41 @@ function openAddCar() {
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
       <label>Manuals</label><div class="checklist-box" id="nc-manuals">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}"> ${esc(MANUAL_LABEL[k])}</label>`).join('')}
         <span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span></div>
-      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join('')}</select>
-      <label></label><span class="small">Only the Fleetwood body exists so far, so other cars use it as a stand-in until they get their own model.</span>
+      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${k === 'compact-fwd' ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+      <label></label><span class="small">Set by the Car pick above. For a car without its own model, choose the closest body as a stand-in.</span>
     </div>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nc-cancel">Cancel</button><button class="btn primary" id="nc-go">Add car</button></div>`, true);
   let raUrl = '';
+  // fields we filled in from the picked car; only those get replaced when the pick or year changes
+  const auto = { 'nc-paint': $('#nc-paint').value };
+  const fill = (id, v) => { const el = $('#' + id); if (!el.value || el.value === auto[id]) { el.value = v || ''; auto[id] = el.value; } };
+  const yearVal = () => ($('#nc-pick').value ? $('#nc-ysel').value : $('#nc-year').value);
+  const fillYear = () => {
+    const k = $('#nc-pick').value, info = k && templateInfo(k, $('#nc-ysel').value);
+    if (!info) return;
+    fill('nc-engine', info.engine);
+    fill('nc-trans', info.trans);
+  };
+  $('#nc-pick').onchange = () => {
+    const k = $('#nc-pick').value, t = TEMPLATES[k];
+    $('#nc-year').classList.toggle('hidden', !!k);
+    $('#nc-ysel').classList.toggle('hidden', !k);
+    if (!k) return;
+    const [a, b] = t.info.years, keep = +(yearVal() || $('#nc-year').value);
+    const years = Array.from({ length: b - a + 1 }, (_, i) => b - i);
+    $('#nc-ysel').innerHTML = `<option value="">Model year…</option>` + years.map(y => `<option value="${y}" ${y === keep ? 'selected' : ''}>${y}</option>`).join('');
+    $('#nc-tpl').value = k;
+    fill('nc-make', t.info.make);
+    fill('nc-model', t.info.model);
+    fill('nc-trim', t.info.trim);
+    if (t.paint) fill('nc-paint', t.paint);
+    fillYear();
+    if (!$('#nc-ysel').value) $('#nc-ysel').focus();
+  };
+  $('#nc-ysel').onchange = fillYear;
   $('#nc-cancel').onclick = closeModal;
   $('#nc-ra').onclick = async () => {
-    const y = $('#nc-year').value, mk = $('#nc-make').value, md = $('#nc-model').value;
+    const y = yearVal(), mk = $('#nc-make').value, md = $('#nc-model').value;
     if (!y || !mk || !md) return toast('Fill in year, make and model first');
     $('#nc-ra-s').innerHTML = '<span class="spinner"></span> asking RockAuto…';
     try {
@@ -269,8 +301,8 @@ function openAddCar() {
     } catch (e) { $('#nc-ra-s').textContent = 'Lookup failed: ' + e.message; }
   };
   $('#nc-go').onclick = async () => {
-    const y = +$('#nc-year').value, mk = $('#nc-make').value.trim(), md = $('#nc-model').value.trim();
-    if (!y || !mk || !md) return toast('Year, make and model are required');
+    const y = +yearVal(), mk = $('#nc-make').value.trim(), md = $('#nc-model').value.trim();
+    if (!y || !mk || !md) return toast($('#nc-pick').value && !y ? 'Pick the model year' : 'Year, make and model are required');
     const body = {
       year: y, make: mk, model: md, trim: $('#nc-trim').value.trim(), engine: $('#nc-engine').value.trim(), trans: $('#nc-trans').value.trim(),
       nickname: $('#nc-nick').value.trim(), name: `${y} ${mk} ${md}${$('#nc-trim').value.trim() ? ' ' + $('#nc-trim').value.trim() : ''}`,
@@ -1363,7 +1395,7 @@ function propsCar(sc) {
   $$('input', v).forEach(inp => inp.oninput = debounce(() => {
     const k = inp.dataset.k;
     car[k] = k === 'year' ? (+inp.value || inp.value) : inp.value;
-    carChanged();
+    carChanged({ model: k === 'year' && !!TEMPLATES[car.template]?.variants });
     if (['engine', 'trans'].includes(k) && state.left === 'outliner') renderLeft();
   }, 300));
 
