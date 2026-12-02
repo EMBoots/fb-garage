@@ -56,6 +56,9 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 11. **Add manual pages to projects** ("add to project" button on the manual page), a **phone version** for Chrome on their phone, and a way to
     **share a link from the phone's Share button** to the Garage like the clipper → installable web app with a Web Share Target (Android) and
     an iOS Shortcut recipe (iOS has no share target for websites).
+12. **A 2022 Subaru WRX** from a photo (World Rally Blue, hood scoop, black cladding, dark wheels). The builder had no boxer engine, scoop or
+    cladding; the owner chose to **add builder options** rather than a plain template → `engine: 'boxer'`, `turbo`, `hoodScoop`, `cladding`,
+    `wheelColor` and the `wrx-vb` template (§7), plus parts `rocker-panels`, `turbocharger`, `intercooler`.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -105,7 +108,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
-| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan) |
+| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding) |
 | Local login for friends | **not done** (structure ready) |
 | Automated tests | none (manual browser testing only) |
 
@@ -403,12 +406,23 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   - size: `wheelbase`, `overhangF` / `overhangR` (axle → body nose / tail panel; bumpers extra), `track`, `width`, `wheelR`, `tireWidth`, `rideHeight` (bottom of the body sides);
   - profile: `hoodLen`, `hoodY` / `noseY`, `beltY` + `beltRise`, `roofY`, `roofLen`, `deckY` / `tailY`, `windshieldRake` / `backlightRake` (degrees from horizontal);
   - body: `style` (`sedan | coupe | hatchback | wagon | suv | pickup`), `doors` (2 | 4);
-  - mechanical: `drive` (`rwd | fwd | awd | 4x4`), `engine` (`v | inline`) + `cylinders`, `engineMount` (`longitudinal | transverse`),
+  - mechanical: `drive` (`rwd | fwd | awd | 4x4`), `engine` (`v | inline | boxer`) + `cylinders`, `engineMount` (`longitudinal | transverse`), `turbo`,
     `ignition` (`optispark | distributor | coilpack | coils`), `frontBrakes` / `rearBrakes` (`disc | drum`), `frontSusp` (`sla | strut`),
     `rearSusp` (`solid | leaf | beam | independent | strut`), `steering` (`box | rack`), `frame` (`ladder | unibody`), `fuelTank` (`behind | ahead`),
     `exhaust` (`dual | single`), `fans` (1 | 2);
   - look: `bumpers` (`chrome | body | black`), `sideMolding` (default: with chrome bumpers), `grille` (`chrome | black | kidney | singleframe`), `ornament`, `skirts`, `vinylTop`, `wheels` (`wire | alloy | steel`), `whitewalls`,
+    `hoodScoop`, `cladding` (black arch flares + sills + front lip / rear diffuser), `wheelColor`,
     default colours `paint`, `roofColor`, `interior` (the car's Paint tab overrides them).
+  - **Boxer** (`engine: 'boxer'`, added for the WRX): crankcase in the middle, heads and valve covers out to the sides, plugs/coils pointing sideways,
+    exhaust crossover under the front, oil pan biased forward. It sits low (`yE = min(RH + 0.24, hood − 0.3)`) and, because boxer cars have short
+    noses, the radiator / condenser / fans move 7 cm forward (`cs`) so the engine can sit further ahead of the front axle. The front diff still sits
+    on the axle line and overlaps the back of the block a little (the S5's V6 overlaps it far more). Passenger side: turbo, inlet duct, alternator;
+    driver side: A/C compressor, starter.
+  - **Turbo** (`turbo: true`): turbine + compressor under the passenger bank (boxer), on the exhaust side (inline) or outboard of the right bank (V).
+    The air cleaner duct then feeds the compressor, not the throttle body, and the downpipe starts at the turbine. With `hoodScoop` (and a longitudinal
+    engine) the intercooler is top-mount, right under the scoop, feeding straight down into the throttle body; otherwise it's a front-mount ahead of the condenser.
+  - Adding the boxer / turbo / scoop / cladding / wheel colour left every existing template's meshes identical (per-part mesh count, vertex count and
+    bounding box compared against the previous car.js, all years).
 - Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**; ground y = 0; the front axle sits at
   x = (wheelbase + overhangR − overhangF)/2 − 0.13 (Fleetwood: front axle 1.52, rear axle −1.57, track ±0.80, wheel radius 0.36, roof y≈1.40).
 - How it works: `specFor(car)` merges `DEFAULTS` + the car's template. `buildCar` derives stations (axles, nose, tail, cowl, A/B/C pillars,
@@ -421,7 +435,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Only the meshes that fit the layout are built (comment block at the top of car.js): rwd → transmission + driveshaft + rear-axle;
   fwd → transaxle + half-shafts; awd → transaxle + half-shafts + driveshaft + rear-axle; 4x4 → transmission + transfer-case + driveshaft + front-axle +
   half-shafts + rear-axle; steering box → steering-gear, rack → steering-rack; front-rotors + front-calipers | front-drums; rear-drums | rear-discs;
-  optispark | distributor; trunk-lid | liftgate | bed by style; rear-doors only with 4 doors; fender-skirts only with `skirts`.
+  optispark | distributor; trunk-lid | liftgate | bed by style; rear-doors only with 4 doors; fender-skirts only with `skirts`;
+  rocker-panels only with `cladding`; turbocharger + intercooler only with `turbo`.
   main.js lists only those parts (`carParts()` = parts with meshes on the open car + `virtual` parts like Alignment) in the outliner, pins,
   part pickers, search and status bar.
 - Helpers: `box`, `cylX/Y/Z`, `tube(points)`, `slab(x1,y1,x2,y2,width)` (tilted plate), `beam(a,b)` (3D bar), `rod(a,b,r)` (round bar, any direction),
@@ -444,7 +459,7 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Names may contain `{engine}` / `{trans}`; use `partName(part, car)`.
 - Adding a part = add an entry here **and** geometry in car.js with the same id. `virtual: true` marks a part with no mesh (Alignment) that every car lists.
 - Layout-specific parts (built only when the template's parameters call for them): `transaxle`, `half-shafts`, `transfer-case`, `front-axle`,
-  `steering-rack`, `rear-discs`, `front-drums`, `distributor`, `liftgate`, `bed` (alongside the Fleetwood's `transmission`, `driveshaft`, `rear-axle`,
+  `steering-rack`, `rear-discs`, `front-drums`, `distributor`, `liftgate`, `bed`, `rocker-panels`, `turbocharger`, `intercooler` (alongside the Fleetwood's `transmission`, `driveshaft`, `rear-axle`,
   `steering-gear`, `rear-drums`, `optispark`, `trunk-lid`, `fender-skirts`, `rear-doors`).
 
 ### manual.js – part → manual matching (`matchPart`)
@@ -578,7 +593,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 2. **More cars**: owner has 3. For each: get its LEMON zip → `tools/add_manual.py`; Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry
    (wheelbase, overhangs, track, heights, layout options). Ideas: per-car parameter overrides stored on the car (tweak dimensions in
-   Car settings without code), more engine shapes (boxer, rotary, diesel), dual-rear-wheel pickups, a van style.
+   Car settings without code), more engine shapes (rotary, diesel; boxer is done), dual-rear-wheel pickups, a van style.
 4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
    - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
    - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.
