@@ -503,3 +503,26 @@ table.cmp td { vertical-align: top; }
 .pj-row .grow { flex: 1; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pj-row .progress { width: 80px; margin: 0; height: 3px; flex: none; }
 .pj-row select.field { width: auto; }
+
+/* part picker (type to search) */
+.ppick { position: relative; display: flex; min-width: 0; }
+.ppick-in { flex: 1; min-width: 0; height: 20px; border-radius: 3px; border: 1px solid var(--field-b); background: var(--field); color: var(--text); padding: 0 5px; outline: none; font-size: 11.5px; text-overflow: ellipsis; }
+.ppick-in:focus { border-color: var(--blue); }
+.ppick.set .ppick-in { padding-right: 17px; }
+.ppick-x { display: none; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: none; background: none; color: var(--text3); cursor: pointer; font-size: 10px; padding: 0 3px; }
+.ppick.set .ppick-x { display: block; }
+.ppick-x:hover { color: var(--text); }
+.ppick-dd { position: fixed; z-index: 130; background: #1f1f1f; border: 1px solid #3c3c3c; border-radius: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.6); overflow-y: auto; padding: 3px; font-size: 12px; }
+.ppick-g { color: var(--text3); font-size: 10.5px; padding: 6px 7px 2px; }
+.ppick-it { padding: 3px 7px; border-radius: 3px; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ppick-it .sw { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+.ppick-it.cur { color: var(--orange); }
+.ppick-it:hover, .ppick-it.kb { background: var(--blue); color: #fff; }
+.stable td.for { min-width: 150px; max-width: 210px; }
+.stable td.for > * { vertical-align: middle; }
+.stable td.for .ppick { display: inline-flex; width: calc(100% - 22px); }
+/* what a pasted link turned into */
+.shop-look { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; padding: 5px 4px 2px; border-top: 1px solid #3c3c3c; margin-top: 2px; }
+.shop-look img { width: 54px; height: 54px; object-fit: contain; background: #fff; border-radius: 3px; flex: none; }
+.shop-look-b { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.shop-look-b .small { white-space: normal; }

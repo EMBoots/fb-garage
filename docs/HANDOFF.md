@@ -81,6 +81,8 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | Amazon: search links, pasted-link cleanup (→ `/dp/ASIN`), clipper | done |
 | Harbor Freight: search links, clipper | done |
 | Browser clipper bookmarklet → `clip.html` → per-car inbox → merged into shopping list | done |
+| **Paste a link** (Find box, add form's link field, a row's link): server reads RockAuto `moreinfo.php` pages (brand, part #, price, picture, specs, part type), RockAuto / PartsGeek catalog pages (pick one of the listings), other stores' JSON-LD / OpenGraph; suggests Part/Tool/Supply and the car part | done |
+| Searchable **part picker** (`partPicker()`: type to filter, grouped by layer, suggestions first, keyboard) for the shopping add form and each row's "For" | done |
 | Multi-car garage (add/switch/remove), per-car manuals/RockAuto/template/paint/workspace | done |
 | Paint: body color+finish, vinyl top, interior, per-panel overrides (incl. primer finish) | done |
 | Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
@@ -277,6 +279,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/partsgeek/types?car=<id>&q=` | matching PartsGeek part types for the car (catalog cached 30 days in `data/partsgeek/<year>_<make>_<model>.json`) |
 | GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
+| GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
 **Auth model:** everything except `/login.html`, `/css/*`, `/js/*`, `/api/health` and `/api/auth/*` requires a signed-in session
 (pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
@@ -341,6 +344,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   Amazon / Harbor Freight / Summit panes (`storePane`).
 - Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
+  Pasted links: `lookupLink()` → `/api/link`, `linkFields()` (listing → shopping fields), `fillShopFromLink()` (a row's new link fills its
+  blanks), `suggestParts({type, text})` (store part type → this car's parts, best first; the type decides, notes only rank). `partPicker()` is the
+  searchable part field (`.value`, `.setSuggest(ids)`).
 - Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
@@ -486,6 +492,13 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   It then opens `/clip.html#<json>` in a popup. That page picks the car and part and POSTs to `/api/cars/<id>/inbox`; the app merges it within ~5 s.
   The bookmarklet hard-codes the origin it was dragged from (`location.origin`), so re-drag it if the port changes.
 - Amazon links are normalized by `cleanUrl()` to `https://<host>/dp/<ASIN>`; `asin()` extracts the id into `pn`.
+- **Pasted links** (`link_info()` in server.py, one fetch per link, cached 6 h): RockAuto `moreinfo.php?pk=&cc=&pt=` pages have
+  `.listing-final-manufacturer` / `-partnumber`, `#dprice[1][v]`, `/info/…` image, `aria-label="Part Description"` and a `moreinfotable` of specs.
+  `pt` is RockAuto's part-type id, the same for every car, so `ra_type_by_id()` names it from any cached `data/rockauto/*.json` (or reads this car's
+  catalog once). PartsGeek has no per-product pages, so a PartsGeek (or RockAuto catalog) link returns its listings as `choices`.
+  Other hosts: JSON-LD `Product`, then `og:*` / `product:price:amount` meta; many stores answer 403 and the user fills it in or uses the clipper.
+  Amazon, Harbor Freight and Summit (`NO_FETCH`) are never fetched. `check_link()` only allows http(s) on ports 80/443 to public IPs
+  (redirects re-checked) so the hosted server can't be used to reach the NAS or the home network.
 - Possible future: Amazon Product Advertising API if the owner gets associate keys (would give real search results).
 
 ---

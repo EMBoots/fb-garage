@@ -2274,13 +2274,147 @@ function clipperBlock() {
 function openShopping(opts = {}) {
   openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list' });
   if (opts.prefill) setTimeout(() => {
+    const t = state.tabs.find(x => x.id === 'shopping');
+    if (t) { t.draftPart = opts.prefill.part || ''; if (state.active === 'shopping') renderDoc(t); }
     const f = $('#shopadd');
     if (!f) return;
     f.name.value = opts.prefill.name || '';
-    f.part.value = opts.prefill.part || '';
     f.name.focus();
   }, 30);
 }
+// ---------------------------------------------------------------- part picker: type to search, grouped by layer
+const partHay = (p) => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ') + ' ' + (p.ra || '') + ' ' + (LAYER_BY_ID[p.layer]?.name || '')).toLowerCase();
+function partPicker({ value = '', suggest = [], placeholder = 'For part… type to search', onChange } = {}) {
+  const el = h(`<div class="ppick"><input class="ppick-in" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"><button type="button" class="ppick-x" title="No part" tabindex="-1">✕</button></div>`);
+  const inp = $('input', el), dd = h('<div class="ppick-dd"></div>');
+  let cur = value || '', sug = suggest, items = [], kb = 0, typed = false;
+  const label = () => { inp.value = cur ? pname(cur) : ''; inp.title = inp.value; el.classList.toggle('set', !!cur); typed = false; };
+  const isOpen = () => dd.isConnected;
+  const onScroll = (e) => { if (!dd.contains(e.target)) place(); };
+  const close = () => { dd.remove(); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onScroll); };
+  const set = (id, fire = true) => { const changed = (id || '') !== cur; cur = id || ''; label(); close(); if (fire && changed) onChange?.(cur); };
+  const place = () => {
+    const r = inp.getBoundingClientRect(), w = Math.max(r.width, 280), below = innerHeight - r.bottom - 8;
+    dd.style.left = Math.max(4, Math.min(r.left, innerWidth - w - 6)) + 'px';
+    dd.style.width = w + 'px';
+    const up = below < 240 && r.top > below;
+    dd.style.top = up ? '' : r.bottom + 2 + 'px';
+    dd.style.bottom = up ? innerHeight - r.top + 2 + 'px' : '';
+    dd.style.maxHeight = Math.min(380, up ? r.top - 8 : below) + 'px';
+  };
+  const mark = () => {
+    $$('.ppick-it', dd).forEach(r => r.classList.toggle('kb', +r.dataset.i === kb));
+    $('.ppick-it.kb', dd)?.scrollIntoView({ block: 'nearest' });
+  };
+  const draw = () => {
+    const words = typed ? inp.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+    const hit = (p) => words.every(w => partHay(p).includes(w));
+    const parts = carParts();
+    items = [];
+    dd.innerHTML = '';
+    const add = (id, html) => {
+      const row = h(`<div class="ppick-it ${id === cur ? 'cur' : ''}" data-i="${items.length}">${html}</div>`);
+      items.push(id);
+      row.onmousedown = (e) => { e.preventDefault(); set(id); };
+      dd.append(row);
+    };
+    const addPart = (p) => add(p.id, `<span class="sw" style="background:${LAYER_BY_ID[p.layer]?.color || '#888'}"></span>${esc(pname(p.id))}`);
+    if (!words.length) add('', '<span class="faint">— no part —</span>');
+    const sg = sug.map(id => parts.find(p => p.id === id)).filter(p => p && hit(p));
+    if (sg.length) { dd.append(h('<div class="ppick-g">Suggested</div>')); sg.forEach(addPart); }
+    for (const L of LAYERS) {
+      const ps = parts.filter(p => p.layer === L.id && hit(p));
+      if (!ps.length) continue;
+      dd.append(h(`<div class="ppick-g">${esc(L.name)}</div>`));
+      ps.forEach(addPart);
+    }
+    if (!items.length) dd.append(h('<div class="ppick-g">No part matches</div>'));
+    kb = words.length ? 0 : Math.max(0, items.indexOf(cur));
+    mark();
+  };
+  const open = () => {
+    if (!isOpen()) { document.body.append(dd); window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', onScroll); }
+    place();
+    draw();
+  };
+  inp.onfocus = () => { inp.select(); open(); };
+  inp.onmousedown = () => { if (document.activeElement === inp && !isOpen()) open(); };
+  inp.oninput = () => { typed = true; open(); };
+  inp.onblur = () => setTimeout(() => { if (document.activeElement !== inp) { close(); label(); } }, 100);
+  inp.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen()) return open();
+      if (items.length) { kb = (kb + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; mark(); }
+    } else if (e.key === 'Enter' && isOpen() && items.length) { e.preventDefault(); set(items[kb]); }
+    else if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close(); label(); }
+  };
+  $('.ppick-x', el).onclick = () => set('');
+  label();
+  Object.defineProperty(el, 'value', { get: () => cur, set: (id) => set(id, false) });
+  el.setSuggest = (ids) => { sug = ids || []; if (isOpen()) draw(); };
+  return el;
+}
+
+// which of this car's parts a store listing is for, best first. `type` is the store's part type
+// ("Shock / Strut & Coil Spring Assembly"), `text` anything else (category, description, notes).
+const PP_STOP = new Set(['and', 'the', 'of', 'for', 'with', 'assembly', 'kit', 'set', 'system', 'front', 'rear', 'left', 'right', 'upper', 'lower', 'inner', 'outer', 'driver', 'passenger', 'side', 'new']);
+const ppNorm = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean)
+  .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+function suggestParts({ type = '', text = '' }, limit = 3) {
+  const T = new Set(ppNorm(type)), A = new Set([...T, ...ppNorm(text)]);
+  for (const S of [T, A]) if (S.has('strut')) S.add('shock');   // a strut is the shock on most cars
+  const head = ppNorm(type).find(w => !PP_STOP.has(w));          // stores name the main thing first
+  const front = A.has('front'), rear = A.has('rear');
+  const scored = carParts().filter(p => !p.virtual).map(p => {
+    const keys = new Set([p.ra, ...p.kw, ...p.terms, pname(p.id)].map(k => ppNorm(k).filter(w => !PP_STOP.has(w)).join(' ')).filter(Boolean));
+    let st = 0, sa = 0, hd = false;
+    for (const k of keys) {
+      const ws = k.split(' ');
+      if (ws.every(w => T.has(w))) st += 3 * ws.length; else if (ws.every(w => A.has(w))) sa += ws.length;
+      if (head && ws.includes(head)) hd = true;
+    }
+    // with a store part type, the type decides; descriptions and notes only rank among the parts it matched
+    let sc = T.size ? (st ? st + sa : 0) : sa;
+    if (!sc) return [0, p];
+    if (hd) sc += 2;
+    if (ppNorm(LAYER_BY_ID[p.layer]?.name).some(w => A.has(w))) sc += 1;
+    const isF = /front/.test(p.id), isR = /rear/.test(p.id);
+    if ((isF && rear && !front) || (isR && front && !rear)) sc *= 0.3;
+    else if (isR && !front && !rear) sc -= 2;
+    return [sc, p];
+  }).filter(([sc]) => sc >= 3).sort((a, b) => b[0] - a[0]);
+  return scored.slice(0, limit).map(([, p]) => p.id);
+}
+
+// read a pasted product link on the server (RockAuto, PartsGeek, other stores' product metadata)
+const lookupLink = (url) => fetch(`/api/link?car=${encodeURIComponent(car.id)}&url=${encodeURIComponent(url)}`).then(r => r.json()).catch(e => ({ error: String(e) }));
+const isLink = (v) => /^https?:\/\/\S+$/i.test(String(v).trim());
+// one listing (a whole product page, or one row picked from a catalog page) → shopping fields
+function linkFields(r, it) {
+  const d = it || r;
+  const typeName = r.type?.name || '';
+  const mp = [d.mfr, d.pn].filter(Boolean).join(' ');
+  return {
+    name: it ? `${typeName || r.name || 'Part'} – ${mp}`.trim() : (r.name || mp),
+    price: d.price || '', pn: d.pn || '', img: d.img || '', source: r.source || sourceOf(r.url) || '',
+    notes: [it ? it.desc : '', d.notes].filter(Boolean).join(' · ').slice(0, 300),
+    url: (it && it.info) || r.url, kind: r.kind || 'part',
+    parts: suggestParts({ type: typeName, text: [r.type?.cat, d.desc, d.notes, d.name, it ? '' : r.name].join(' ') }),
+  };
+}
+async function fillShopFromLink(s, url) {
+  const r = await lookupLink(url);
+  if (r.error || r.blocked || r.note) { toast(r.error ? 'Link: ' + r.error : r.note); return; }
+  const f = linkFields(r, r.choices?.length === 1 ? r.choices[0] : null);
+  const patch = {};
+  if (!s.price && f.price) patch.price = f.price;
+  for (const k of ['pn', 'img', 'notes']) if (!s[k] && f[k]) patch[k] = f[k];
+  if (f.source) patch.source = f.source;
+  if (!s.part && f.parts[0]) patch.part = f.parts[0];
+  if (Object.keys(patch).length) { ws.updateShop(s.id, patch); toast('Filled in from the link'); }
+}
+
 function renderShopping(el, t) {
   const filter = t.filter || 'all';
   const items = ws.shopping.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
@@ -2296,26 +2430,78 @@ function renderShopping(el, t) {
     </div>
     <div class="shop-tools">
       <div><h4>Find parts & tools</h4>
-        <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench" style="flex:1"></div>
+        <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench, or paste a product link" style="flex:1"></div>
         <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">Compare prices</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button><button class="btn" id="f-sm">Summit ↗</button></div>
-        <div class="small" style="margin-top:5px">Compare puts RockAuto and PartsGeek listings for this car side by side. Amazon, Harbor Freight and Summit open in a new tab; clip items back with the bookmark on the right.</div></div>
+        <div class="small" style="margin-top:5px">Compare puts RockAuto and PartsGeek listings for this car side by side. Paste a RockAuto or PartsGeek link (or most store links) to fill in the item below. Amazon, Harbor Freight and Summit open in a new tab; clip items back with the bookmark on the right.</div></div>
       <div><h4>Clip from any store</h4>${clipperBlock()}</div>
     </div>
     <form class="shop-add" id="shopadd" autocomplete="off">
       <input name="name" placeholder="Item (e.g. front brake pads)" required>
       <select name="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply / fluid</option></select>
-      <input name="url" placeholder="Paste a link (Amazon, HF, RockAuto…)">
+      <input name="url" placeholder="Paste a link: fills in the rest">
       <input name="price" placeholder="Price">
       <input name="qty" type="number" min="1" value="1">
-      <select name="part"><option value="">— for part —</option>${carParts().map(p => `<option value="${p.id}">${esc(pname(p.id))}</option>`).join('')}</select>
+      <span id="sa-part"></span>
       <button class="btn primary">Add</button>
+      <div class="shop-look hidden" id="sa-look"></div>
     </form>
     <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
       <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     <table class="stable"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status</th><th></th></tr></thead><tbody id="sbody"></tbody></table>
     ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
   const fq = () => $('#fq', el).value.trim();
-  $('#f-ra', el).onclick = () => openFinder({ q: fq() });
+  const form = $('#shopadd', el), look = $('#sa-look', el);
+  const picker = partPicker({ value: t.draftPart || '', onChange: (id) => { t.draftPart = id; } });
+  $('#sa-part', el).replaceWith(picker);
+  // details read from a pasted link; `auto` remembers what we filled so a user's own edits are never overwritten
+  let extra = null, seq = 0;
+  const auto = {};
+  const put = (k, v) => { const inp = form[k]; if (v && (!inp.value || inp.value === auto[k])) { inp.value = v; auto[k] = v; } };
+  const apply = (f) => {
+    put('name', f.name);
+    put('price', f.price);
+    if (form.kind.value === (auto.kind || 'part')) { form.kind.value = f.kind; auto.kind = f.kind; }
+    picker.setSuggest(f.parts);
+    if (f.parts[0] && picker.value === (auto.part || '')) { picker.value = f.parts[0]; auto.part = f.parts[0]; t.draftPart = f.parts[0]; }
+    extra = { pn: f.pn, img: f.img, notes: f.notes, source: f.source, url: f.url, from: form.url.value.trim() };
+    form.url.value = f.url; extra.from = f.url;
+    const chips = f.parts.map(id => `<button type="button" class="btn sm ${id === picker.value ? 'primary' : ''}" data-pp="${id}">${esc(pname(id))}</button>`).join('');
+    $('#sa-parts', look) && ($('#sa-parts', look).innerHTML = chips ? `<span class="faint">For part:</span> ${chips}` : '');
+    $$('[data-pp]', look).forEach(b => b.onclick = () => { picker.value = b.dataset.pp; t.draftPart = b.dataset.pp; apply(f); });
+  };
+  const lookup = async (url) => {
+    const my = ++seq;
+    look.classList.remove('hidden');
+    look.innerHTML = '<span class="spinner"></span> <span class="small">Reading the link… (RockAuto may need ~20 s the first time to learn a car\'s part types)</span>';
+    const r = await lookupLink(url);
+    if (my !== seq || !look.isConnected) return;
+    if (r.error || r.blocked || r.note) {
+      look.innerHTML = `<span class="small">${esc(r.error ? "Couldn't read that link: " + r.error : r.note)}</span>`;
+      extra = { source: sourceOf(url), url, from: url };
+      return;
+    }
+    const n = r.choices?.length || 0;
+    const one = !r.choices ? linkFields(r) : n === 1 ? linkFields(r, r.choices[0]) : null;
+    look.innerHTML = `${one?.img ? `<img src="${esc(one.img)}" referrerpolicy="no-referrer" alt="">` : ''}
+      <div class="shop-look-b">
+        ${one ? `<div><span class="src ${esc((one.source || '').split(' ')[0])}">${esc(one.source || 'link')}</span> <b>${esc(one.name)}</b>${one.price ? ` · <b style="color:var(--orange)">${esc(one.price)}</b>` : ''}${one.pn ? ` · <span class="mono">#${esc(one.pn)}</span>` : ''}</div>
+          ${one.notes ? `<div class="small">${esc(one.notes)}</div>` : ''}`
+        : `<div><span class="src ${esc(r.source)}">${esc(r.source)}</span> <b>${esc(r.name || 'Catalog page')}</b> · ${n ? `${n} listings on this page. Pick yours:` : 'no listings found on this page'}</div>
+          ${n ? `<select class="field" id="sa-choice" style="max-width:100%"><option value="">Pick a listing…</option>${r.choices.map((it, i) => `<option value="${i}">${esc([it.mfr, it.pn].filter(Boolean).join(' '))}${it.price ? ' – ' + esc(it.price) : ''}${it.desc ? ' – ' + esc(it.desc.slice(0, 70)) : ''}${it.notes ? ' (' + esc(it.notes.slice(0, 50)) + ')' : ''}</option>`).join('')}</select>` : ''}`}
+        <div class="row" id="sa-parts" style="gap:4px;margin-top:3px"></div>
+      </div>`;
+    if (one) apply(one);
+    else {
+      apply(linkFields(r));
+      const sel = $('#sa-choice', look);
+      if (sel) sel.onchange = () => { if (sel.value === '') return; const f = linkFields(r, r.choices[+sel.value]); apply(f); };
+    }
+  };
+  form.url.addEventListener('paste', () => setTimeout(() => isLink(form.url.value) && lookup(form.url.value.trim())));
+  form.url.addEventListener('change', () => { if (isLink(form.url.value) && form.url.value.trim() !== extra?.from) lookup(form.url.value.trim()); });
+  const linkFromFind = () => { form.url.value = fq(); $('#fq', el).value = ''; lookup(form.url.value); form.name.focus(); };
+  $('#fq', el).addEventListener('paste', () => setTimeout(() => isLink(fq()) && linkFromFind()));
+  $('#f-ra', el).onclick = () => (isLink(fq()) ? linkFromFind() : openFinder({ q: fq() }));
   $('#f-az', el).onclick = () => window.open(amazonUrl(fq() ? carQuery(fq()) : carQuery('parts')), '_blank', 'noopener');
   $('#f-hf', el).onclick = () => window.open(harborFreightUrl(fq() || 'automotive tools'), '_blank', 'noopener');
   $('#f-sm', el).onclick = () => window.open(summitUrl(carQuery(fq() || 'parts')), '_blank', 'noopener');
@@ -2328,7 +2514,10 @@ function renderShopping(el, t) {
   $('#shopadd', el).onsubmit = (e) => {
     e.preventDefault();
     const f = e.target;
-    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: f.url.value.trim(), price: f.price.value.trim(), qty: +f.qty.value || 1, part: f.part.value || null });
+    const url = f.url.value.trim();
+    const x = extra && extra.from === url ? { pn: extra.pn || '', img: extra.img || '', notes: extra.notes || '', source: extra.source || '' } : {};
+    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: url ? cleanUrl(url) : '', price: f.price.value.trim(), qty: +f.qty.value || 1, part: picker.value || null, ...x });
+    t.draftPart = '';
     renderShopping(el, t);
   };
   const tb = $('#sbody', el);
@@ -2336,7 +2525,7 @@ function renderShopping(el, t) {
     const tr = h(`<tr class="${s.status}">
       <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-      <td>${s.part ? `<a href="#" data-part="${s.part}">${esc(pname(s.part))}</a>` : '<span class="faint">—</span>'}</td>
+      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${s.part}" title="Show on the car">◎</button>` : ''}</td>
       <td>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
       <td><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
       <td><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
@@ -2349,13 +2538,26 @@ function renderShopping(el, t) {
     $('[data-k=kind]', tr).value = s.kind;
     $('[data-k=status]', tr).value = s.status;
     $('td.name input', tr).onchange = (e) => ws.updateShop(s.id, { name: e.target.value });
-    $$('[data-k]', tr).forEach(inp => inp.onchange = () => { ws.updateShop(s.id, { [inp.dataset.k]: inp.dataset.k === 'qty' ? +inp.value : inp.value }); if (['status', 'url', 'kind'].includes(inp.dataset.k)) renderShopping(el, t); });
+    $('.pp-slot', tr).replaceWith(partPicker({ value: s.part || '', placeholder: '—', onChange: (id) => { ws.updateShop(s.id, { part: id || null }); renderShopping(el, t); } }));
+    $$('[data-k]', tr).forEach(inp => inp.onchange = async () => {
+      const k = inp.dataset.k, v = k === 'qty' ? +inp.value : k === 'url' ? cleanUrl(inp.value) : inp.value;
+      ws.updateShop(s.id, k === 'url' ? { url: v, source: sourceOf(v) } : { [k]: v });
+      if (k === 'url' && isLink(v)) await fillShopFromLink(ws.shopping.find(x => x.id === s.id) || s, v);
+      if (['status', 'url', 'kind'].includes(k)) renderShopping(el, t);
+    });
     const pl = $('[data-part]', tr);
     if (pl) pl.onclick = (e) => { e.preventDefault(); selectPart(s.part, { focus: true }); };
     const ra = $('[data-a=ra]', tr);
     if (ra) ra.onclick = () => openFinder(s.pn && s.source !== 'Amazon' ? { partnum: s.pn, part: s.part, replace: s.id } : { q: s.name, part: s.part, replace: s.id });
     const ul = $('[data-a=unlink]', tr);
-    if (ul) ul.onclick = () => { const v = prompt('Product link', s.url); if (v !== null) { ws.updateShop(s.id, { url: v.trim(), source: '' }); renderShopping(el, t); } };
+    if (ul) ul.onclick = async () => {
+      const v = prompt('Product link', s.url);
+      if (v === null) return;
+      const url = v.trim() ? cleanUrl(v) : '';
+      ws.updateShop(s.id, { url, source: url ? sourceOf(url) : '' });
+      if (isLink(url)) await fillShopFromLink(ws.shopping.find(x => x.id === s.id) || s, url);
+      renderShopping(el, t);
+    };
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); };
     tb.append(tr);
   }

@@ -60,6 +60,10 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 
 ## Shopping
 - **RockAuto** results load inside the app for the selected car.
+- **Paste a product link** into the Find box or the add form's link field and the rest fills in. A RockAuto part page gives the name, brand,
+  part number, price, picture, specs and part type, and suggests which part of the car it's for. A RockAuto or PartsGeek catalog page lets
+  you pick one of its listings. Other stores fill in what their page shares. A link pasted on an existing row fills in its blanks.
+- **For part**: click the field and type to search (e.g. "pads", "strut", "water"); suggestions from the link come first. Change it on any row.
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
   - Use the **＋ Send to Garage** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
