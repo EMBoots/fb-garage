@@ -277,7 +277,9 @@ select.field { padding: 0 3px; }
 #view-doc { overflow: auto; background: var(--area); }
 .doc { max-width: 920px; margin: 0 auto; padding: 16px 30px 80px; }
 .doc-crumbs { color: var(--text3); font-size: 11px; margin-bottom: 4px; }
-.doc-crumbs span + span::before { content: ' › '; }
+.doc-crumbs a { color: inherit; text-decoration: none; }
+.doc-crumbs a:hover { color: var(--text); text-decoration: underline; }
+.doc-crumbs a + a::before { content: '›'; display: inline-block; margin: 0 5px; color: var(--text3); text-decoration: none; }
 .doc h1 { font-size: 20px; margin: 2px 0 10px; font-weight: 600; }
 .doc-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 14px; position: sticky; top: 0; background: var(--area); padding: 6px 0; z-index: 2; border-bottom: 1px solid #3a3a3a; }
 .manual-body { color: #d8d8d8; font-size: 13px; line-height: 1.5; }

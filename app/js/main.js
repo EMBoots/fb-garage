@@ -1584,9 +1584,26 @@ function openPage(m, p, title) {
   store.set('recentPages', state.recentPages);
   openTab({ id: `page:${m}:${p}`, type: 'page', m, p, title: title || 'Manual page' });
 }
+// breadcrumbs above a manual page / section: each level opens that section (or its page)
+function crumbNode(m, path) {
+  if (path.length === 1) return manual.data.manuals[m]?.roots.find(r => r.t === path[0]);
+  const key = path.join('\u0000');
+  return manual.flat.find(f => f.m === m && f.path.length === path.length && f.path.join('\u0000') === key)?.node;
+}
+const crumbBar = (m, path) => `<div class="doc-crumbs">${mBadge(m)} ${path.map((c, i) => `<a href="#" data-ci="${i}" title="Open ${esc(c)}">${esc(c)}</a>`).join('')}</div>`;
+function bindCrumbs(el, m, path, pages = []) {
+  $$('.doc-crumbs [data-ci]', el).forEach(a => a.onclick = (e) => {
+    e.preventDefault();
+    const i = +a.dataset.ci, sub = path.slice(0, i + 1), node = crumbNode(m, sub);
+    if (node) return openNode(m, node, sub);
+    if (pages[i] != null) return openPage(m, pages[i], path[i]);
+    toast(`“${path[i]}” isn't in this car's manual browser`);
+  });
+}
 function renderSection(el, t) {
   const node = t.node || manual.flat.find(f => f.m === t.m && f.path.join('/') === t.path.join('/'))?.node;
-  el.innerHTML = `<div class="doc"><div class="doc-crumbs">${mBadge(t.m)} ${t.path.slice(0, -1).map(c => `<span>${esc(c)}</span>`).join('')}</div><h1>${esc(t.title)}</h1><div class="tree" id="sectree"></div></div>`;
+  el.innerHTML = `<div class="doc">${crumbBar(t.m, t.path.slice(0, -1))}<h1>${esc(t.title)}</h1><div class="tree" id="sectree"></div></div>`;
+  bindCrumbs(el, t.m, t.path);
   if (!node) return;
   const tr = $('#sectree', el);
   manual.children(t.m, node).forEach(k => tr.append(treeNode(t.m, k, [...t.path, k.t])));
@@ -1599,7 +1616,7 @@ async function renderPage(el, t) {
   if (state.active !== t.id) return;
   t.title = pg.title; renderTabs();
   el.innerHTML = `<div class="doc">
-    <div class="doc-crumbs">${mBadge(t.m)} ${pg.crumbs.slice(0, -1).map(c => `<span>${esc(c)}</span>`).join('')}</div>
+    ${crumbBar(t.m, pg.crumbs.slice(0, -1))}
     <h1>${esc(pg.title)}</h1>
     <div class="doc-actions">
       <button class="btn" id="pa-note">+ Add to note</button>
@@ -1610,6 +1627,7 @@ async function renderPage(el, t) {
       <a class="btn" href="/m/${t.m}/pages/${t.p}.html" target="_blank" rel="noopener">Original ↗</a>
     </div>
     <div class="manual-body" id="mbody">${pg.html}</div></div>`;
+  bindCrumbs(el, t.m, pg.crumbs, pg.crumbPages || []);
   const body = $('#mbody', el);
   body.addEventListener('click', e => {
     const a = e.target.closest('a[data-page]');

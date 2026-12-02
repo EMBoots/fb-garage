@@ -86,6 +86,7 @@ _ra_cache = {}  # url -> (time, data)
 # ---------------------------------------------------------------- manual ----
 MAIN_RE = re.compile(r'<div class="main">(.*)</div><div class="theme-colors footer">', re.S)
 CRUMB_RE = re.compile(r'<a class="breadcrumb-part"[^>]*>(.*?)</a>', re.S)
+CRUMB_HREF_RE = re.compile(r'<a class="breadcrumb-part"([^>]*)>', re.S)
 TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -111,13 +112,16 @@ def manual_page(m, p):
         title = html.unescape(TAG_RE.sub("", t.group(1))).strip()
         body = body[: t.start()] + body[t.end():]
     crumbs = [html.unescape(TAG_RE.sub("", c)).strip() for c in CRUMB_RE.findall(raw)][4:]
+    # the page each breadcrumb links to (a section's tree page), for when the app's tree can't place it
+    crumb_pages = [int(x.group(1)) if x else None for x in
+                   (re.search(r"pages/(\d+)\.html", a) for a in CRUMB_HREF_RE.findall(raw))][4:]
     # rewrite asset + page links so they work inside the app
     body = re.sub(r"""(src|href)=(['"])\.\./(images|icons)/""", lambda x: f"{x.group(1)}={x.group(2)}/m/{m}/{x.group(3)}/", body)
     body = re.sub(r"""href=(['"])\.\./pages/(\d+)\.html(#[^'"]*)?\1""", lambda x: f'href="#page:{m}:{x.group(2)}" data-page="{m}:{x.group(2)}"', body)
     body = re.sub(r"""href=(['"])\.\./404\.html\1""", 'href="#" data-dead="1"', body)
     body = re.sub(r"<button id='(expand|collapse)-all'>.*?</button>", "", body)
     tree_page = bool(re.fullmatch(r"\s*<ul>.*</ul>\s*", body, re.S))
-    return {"m": m, "p": int(p), "title": title, "crumbs": crumbs, "html": body, "tree": bool(tree_page)}
+    return {"m": m, "p": int(p), "title": title, "crumbs": crumbs, "crumbPages": crumb_pages, "html": body, "tree": bool(tree_page)}
 
 
 def search(q, limit=60, manuals=None):
