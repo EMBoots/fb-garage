@@ -30,3 +30,6 @@ desktop.ini
 /data/accounts.json
 /data/sessions.json
 /data/users/_migrated-*/
+
+# Manual zips being uploaded through the app
+/data/uploads/

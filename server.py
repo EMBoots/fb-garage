@@ -32,6 +32,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import store
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import add_manual  # noqa: E402
 APP = os.path.join(ROOT, "app")
 DATA = os.path.abspath(os.environ.get("GARAGE_DATA") or os.path.join(ROOT, "data"))
 MANUALS = os.path.abspath(os.environ.get("GARAGE_MANUALS") or os.path.join(ROOT, "manuals"))
@@ -41,6 +43,7 @@ PORT = int(os.environ.get("GARAGE_PORT") or os.environ.get("PORT") or "8765")
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 RA_BASE = "https://www.rockauto.com/en/catalog/"
 store.init(DATA)
+add_manual.configure(DATA, MANUALS)
 
 _reg_cache = {"mtime": 0, "dirs": {}, "reg": {}}
 
@@ -439,6 +442,95 @@ def compare(car, q):
     return res
 
 
+# ------------------------------------------------------- manual uploads ----
+# The browser sends a LEMON zip in chunks (each well under Cloudflare's 100 MB request limit), the server checks
+# what's inside, and after the user confirms the name it unpacks and indexes it in a background thread.
+UPLOAD_DIR = os.path.join(DATA, "uploads")
+UPLOAD_MAX = 3 * 1024 ** 3
+CHUNK_MAX = 64 * 1024 * 1024
+UPLOADS = {}                         # id -> job (in memory; a restart drops unfinished uploads)
+_up_lock = threading.Lock()
+_install_lock = threading.Lock()     # one unpack + index at a time
+
+
+def manuals_writable():
+    try:
+        os.makedirs(MANUALS, exist_ok=True)
+        probe = os.path.join(MANUALS, ".write-test")
+        with open(probe, "w") as f:
+            f.write("ok")
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
+def job_view(j):
+    return {k: v for k, v in j.items() if k != "path"}
+
+
+def new_upload(user, name, size):
+    if not manuals_writable():
+        raise store.Denied(f"the manuals folder ({MANUALS}) isn't writable by the server; "
+                           "in docker-compose.yml remove ':ro' from the manuals volume and give the folder to the app's user")
+    size = int(size or 0)
+    if size <= 0:
+        raise ValueError("the file is empty")
+    if size > UPLOAD_MAX:
+        raise ValueError("the file is too big (3 GB max)")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    jid = uuid.uuid4().hex[:12]
+    job = {"id": jid, "user": user, "file": os.path.basename(str(name or "manual.zip"))[:200], "size": size, "received": 0,
+           "state": "uploading", "msg": "", "started": time.time(), "path": os.path.join(UPLOAD_DIR, jid + ".zip")}
+    open(job["path"], "wb").close()
+    with _up_lock:
+        for old in sorted(UPLOADS.values(), key=lambda j: j["started"])[:-20]:   # keep the list short
+            if old["state"] in ("done", "error"):
+                UPLOADS.pop(old["id"], None)
+        UPLOADS[jid] = job
+    return job
+
+
+def upload_job(user, jid):
+    job = UPLOADS.get(jid)
+    if not job:
+        raise ValueError("that upload is gone (the server may have restarted); upload the file again")
+    if job["user"] != user and not store.is_admin(user):
+        raise store.Denied("that's someone else's upload")
+    return job
+
+
+def finish_upload(job):
+    """All bytes are in: check that it really is a LEMON manual and suggest a name."""
+    try:
+        info = add_manual.inspect_zip(job["path"])
+        job.update(state="ready", info={"name": info["name"], "sections": [r[1] for r in info["roots"]]}, suggest=add_manual.suggest(info))
+    except ValueError as e:
+        job.update(state="error", msg=str(e))
+        drop_file(job)
+
+
+def drop_file(job):
+    try:
+        os.remove(job["path"])
+    except OSError:
+        pass
+
+
+def run_install(job, key, label, short):
+    with _install_lock:
+        job.update(state="installing", msg="Unpacking…")
+        try:
+            add_manual.install_zip(job["path"], key, label, short, log=lambda s: job.update(msg=s.strip()))
+            job.update(state="done", msg="Installed", key=key)
+            print(f"[manuals] '{job['user']}' installed manual '{key}' ({label})", flush=True)
+        except Exception as e:  # noqa: BLE001 - shown to the user
+            job.update(state="error", msg=f"Install failed: {e}")
+            print(f"[manuals] install of '{key}' failed: {e}", flush=True)
+        finally:
+            drop_file(job)
+
+
 # ------------------------------------------------------------- start-up ----
 def seed_data():
     """First start with an empty data folder (e.g. a new Docker volume): copy in the defaults shipped with the app."""
@@ -587,6 +679,42 @@ class Handler(SimpleHTTPRequestHandler):
         full = os.path.normpath(os.path.join(APP, rel))
         return full if full.startswith(os.path.normpath(APP)) else os.path.join(APP, "__missing__")
 
+    def need(self, user, perm):
+        if not store.has_perm(user, perm):
+            raise store.Denied(f"you don't have the '{store.PERMISSIONS.get(perm, perm)}' permission; ask an admin")
+
+    def need_admin(self, user):
+        if not store.is_admin(user):
+            raise store.Denied("admins only")
+
+    def receive_chunk(self, job, offset):
+        """Appends the request body to the upload file at `offset` (must be where the last chunk ended)."""
+        n = int(self.headers.get("Content-Length", 0))
+        if job["state"] != "uploading":
+            self.rfile.read(n)
+            raise ValueError("this upload isn't accepting data")
+        if n <= 0 or n > CHUNK_MAX:
+            raise ValueError("bad chunk size")
+        if offset != job["received"]:
+            self.rfile.read(n)
+            return self.send_json({"error": "out of order", "received": job["received"]}, 409)
+        if job["received"] + n > job["size"]:
+            self.rfile.read(n)
+            raise ValueError("more data than the file size")
+        with open(job["path"], "ab") as f:
+            left = n
+            while left:
+                buf = self.rfile.read(min(left, 1 << 20))
+                if not buf:
+                    raise ValueError("upload interrupted")
+                f.write(buf)
+                left -= len(buf)
+        job["received"] += n
+        if job["received"] == job["size"]:
+            job["state"] = "checking"
+            finish_upload(job)
+        return self.send_json(job_view(job))
+
     def car_for(self, user, car_id, need="view"):
         car, _ = store.require(user, car_id, need)
         return car
@@ -630,13 +758,19 @@ class Handler(SimpleHTTPRequestHandler):
         if not u.path.startswith("/api/"):
             return SimpleHTTPRequestHandler.do_GET(self)
         if u.path == "/api/me":
-            return self.send_json({"user": user, "admin": store.is_admin(user), "login": True})
+            return self.send_json({"user": user, "admin": store.is_admin(user), "perms": sorted(store.permissions(user)), "login": True})
         if u.path == "/api/users":   # names only, for sharing
             return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
         if u.path == "/api/admin/users":
             if not store.is_admin(user):
                 raise store.Denied("admins only")
             return self.send_json(store.list_users())
+        if u.path == "/api/admin/roles":
+            self.need_admin(user)
+            return self.send_json({"roles": store.list_roles(), "permissions": store.PERMISSIONS})
+        if u.path == "/api/manuals/uploads":
+            self.need(user, "manuals.upload")
+            return self.send_json([job_view(j) for j in sorted(UPLOADS.values(), key=lambda j: j["started"])])
         if u.path == "/api/manuals":
             return self.send_json({k: {"label": v["label"], "short": v.get("short", k)} for k, v in registry()["reg"].items()})
         if u.path == "/api/garage":
@@ -740,6 +874,27 @@ class Handler(SimpleHTTPRequestHandler):
 
     def post_api(self, u, user):
         body = self.body_json()
+        if u.path == "/api/admin/roles":
+            self.need_admin(user)
+            rid = store.save_role(None, body.get("name"), body.get("perms"))
+            return self.send_json({"ok": True, "id": rid})
+        if u.path == "/api/manuals/uploads":
+            self.need(user, "manuals.upload")
+            return self.send_json(job_view(new_upload(user, body.get("name"), body.get("size"))))
+        m = re.fullmatch(r"/api/manuals/uploads/([0-9a-f]{12})/install", u.path)
+        if m:
+            self.need(user, "manuals.upload")
+            job = upload_job(user, m.group(1))
+            if job["state"] != "ready":
+                raise ValueError("this upload isn't ready to install")
+            key = str(body.get("key") or job["suggest"]["key"]).strip().lower()
+            if not add_manual.KEY_RE.fullmatch(key):
+                raise ValueError("id must be 2-24 characters of a-z 0-9 _ -")
+            label = " ".join(str(body.get("label") or job["suggest"]["label"]).split())[:80]
+            short = " ".join(str(body.get("short") or job["suggest"]["short"]).split())[:12]
+            job.update(state="queued", msg="Waiting for another install to finish…", key=key, label=label)
+            threading.Thread(target=run_install, args=(job, key, label, short), daemon=True).start()
+            return self.send_json(job_view(job))
         if u.path == "/api/auth/password":
             if not store.verify(user, body.get("old", "")):
                 raise store.Denied("current password is wrong")
@@ -750,6 +905,8 @@ class Handler(SimpleHTTPRequestHandler):
             if not store.is_admin(user):
                 raise store.Denied("admins only")
             name = store.create_user(body.get("user"), body.get("password", ""), admin=bool(body.get("admin")), display=body.get("display", ""))
+            if body.get("roles"):
+                store.set_roles(name, body["roles"])
             print(f"[auth] '{user}' created account '{name}'", flush=True)
             return self.send_json({"ok": True, "user": name})
         if u.path == "/api/cars":
@@ -779,7 +936,17 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.put_api(u, user))
 
     def put_api(self, u, user):
+        m = re.fullmatch(r"/api/manuals/uploads/([0-9a-f]{12})", u.path)
+        if m:   # raw chunk of a manual zip, not JSON
+            self.need(user, "manuals.upload")
+            offset = int(dict(urllib.parse.parse_qsl(u.query)).get("offset", -1))
+            return self.receive_chunk(upload_job(user, m.group(1)), offset)
         body = self.body_json()
+        m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
+        if m:
+            self.need_admin(user)
+            store.save_role(m.group(1), body.get("name"), body.get("perms"))
+            return self.send_json({"ok": True})
         if u.path == "/api/garage":   # car order + last open car
             g = store.garage(user)
             if "active" in body:
@@ -796,6 +963,8 @@ class Handler(SimpleHTTPRequestHandler):
                 store.set_password(m.group(1), body["password"])
             if "admin" in body:
                 store.set_admin(m.group(1), bool(body["admin"]))
+            if isinstance(body.get("roles"), list):
+                store.set_roles(m.group(1), body["roles"])
             return self.send_json({"ok": True})
         m = CAR_RE.fullmatch(u.path)
         if m:
@@ -819,6 +988,32 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.delete_api(u, user))
 
     def delete_api(self, u, user):
+        m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
+        if m:
+            self.need_admin(user)
+            store.delete_role(m.group(1))
+            return self.send_json({"ok": True})
+        m = re.fullmatch(r"/api/manuals/uploads/([0-9a-f]{12})", u.path)
+        if m:   # cancel an upload / dismiss a finished one
+            self.need(user, "manuals.upload")
+            job = upload_job(user, m.group(1))
+            if job["state"] in ("queued", "installing"):
+                raise ValueError("it's being installed; wait for it to finish")
+            job["state"] = "cancelled"
+            drop_file(job)
+            UPLOADS.pop(job["id"], None)
+            return self.send_json({"ok": True})
+        m = re.fullmatch(r"/api/manuals/([a-z0-9][a-z0-9_-]{1,23})", u.path)
+        if m:
+            self.need_admin(user)
+            if not _install_lock.acquire(blocking=False):
+                raise ValueError("a manual is being installed; try again when it's done")
+            try:
+                add_manual.remove_manual(m.group(1))
+            finally:
+                _install_lock.release()
+            print(f"[manuals] '{user}' removed manual '{m.group(1)}'", flush=True)
+            return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/admin/users/([a-z0-9][a-z0-9_.-]{1,31})", u.path)
         if m:
             if not store.is_admin(user):
@@ -853,6 +1048,9 @@ def main():
         sys.exit(1)
     seed_data()
     migrate_files()
+    shutil.rmtree(UPLOAD_DIR, ignore_errors=True)   # half-finished uploads from before a restart
+    if not manuals_writable():
+        print(f"Note: the manuals folder {MANUALS} is read-only, so manual uploads from the app won't work.", flush=True)
     if not os.path.exists(os.path.join(DATA, "manual.db")):
         if any(os.path.isdir(d) for d in manual_dirs().values()):
             print("Search index not found - building it (about 30 s per manual)...", flush=True)

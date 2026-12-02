@@ -242,7 +242,7 @@ function openAddCar() {
       <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
       <label>Manuals</label><div class="checklist-box" id="nc-manuals">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}"> ${esc(MANUAL_LABEL[k])}</label>`).join('')}
-        <span class="small">Don't see it? Add a LEMON zip with <span class="kbd">python tools/add_manual.py</span> (Help › Adding a manual).</span></div>
+        <span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span></div>
       <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
       <label></label><span class="small">Only the Fleetwood body exists so far, so other cars use it as a stand-in until they get their own model.</span>
     </div>
@@ -362,6 +362,7 @@ function openMenu(name, anchor) {
       { label: 'Add car…', go: openAddCar },
       { label: 'Car settings', go: () => setProp('car', true) },
       { label: 'Paint & colors', go: () => setProp('paint', true) },
+      { label: 'Manuals…', go: openManuals },
       { sep: 1 },
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
     ],
@@ -391,7 +392,7 @@ function openMenu(name, anchor) {
     ],
     help: () => [
       { label: 'Keyboard shortcuts', go: showShortcuts },
-      { label: 'Adding a manual…', go: showAddManualHelp },
+      { label: 'Manuals…', go: openManuals },
       { label: 'Browser clipper (Amazon, Harbor Freight)…', go: showClipperHelp },
     ],
   }[name]();
@@ -405,9 +406,11 @@ function openMenu(name, anchor) {
     pop.append(el);
   }
   const r = anchor.getBoundingClientRect();
-  pop.style.left = r.left + 'px';
   pop.style.top = (r.bottom + 2) + 'px';
+  pop.style.left = '0px';
   pop.classList.remove('hidden');
+  const w = pop.offsetWidth;   // open to the left when it would run off the right edge
+  pop.style.left = Math.max(4, r.left + w > innerWidth - 4 ? Math.min(r.right, innerWidth - 4) - w : r.left) + 'px';
   anchor.classList?.add('open');
 }
 
@@ -417,14 +420,6 @@ function showShortcuts() {
     ['F', 'Frame selected part'], ['Home', 'Frame whole car'], ['1 / Ctrl 1', 'Front / back view'], ['3 / Ctrl 3', 'Passenger / driver side view'], ['7 / Ctrl 7', 'Top / bottom view'],
     ['Esc', 'Deselect / close'], ['Click', 'Select a part'], ['Double-click', 'Zoom to part'], ['Left drag', 'Orbit'], ['Right drag', 'Pan'], ['Wheel', 'Zoom'],
   ].map(([k, v]) => `<tr><td style="width:110px"><span class="kbd">${k}</span></td><td>${v}</td></tr>`).join('')}</table>`, true);
-}
-function showAddManualHelp() {
-  openModal('Adding a manual for another car', `
-    <p>1. Download the car's manual zip from LEMON Manuals (the same kind as the Fleetwood ones).</p>
-    <p>2. In a terminal in the garage folder, run:</p>
-    <pre class="mono" style="background:#1f1f1f;padding:8px;border-radius:4px;white-space:pre-wrap">python tools/add_manual.py "C:\\path\\to\\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic</pre>
-    <p>It extracts the zip into <span class="mono">manuals/civic06</span>, finds the sections, and indexes it for search (about 15 seconds).</p>
-    <p>3. Open <b>Car settings › Manuals</b> for that car and tick the new manual. No restart needed.</p>`, true);
 }
 function showClipperHelp() {
   openModal('Browser clipper', `${clipperBlock()}<p class="small" style="margin-top:10px">Amazon and Harbor Freight block automated lookups, so the app can't fetch their catalogs the way it does RockAuto. The clipper works from <b>your</b> browser while you shop: it reads the product name, price, picture and link from the page you're on and sends it to this garage.</p>`, true);
@@ -454,21 +449,59 @@ function changePassword() {
 async function manageAccounts() {
   openModal('Accounts', `<div id="acc"><span class="spinner"></span></div>`);
   const draw = async () => {
-    const users = await api('/api/admin/users');
+    const [users, rd] = await Promise.all([api('/api/admin/users'), api('/api/admin/roles')]);
+    const roles = rd.roles, perms = Object.entries(rd.permissions);
     const box = $('#acc');
     if (!box) return;
-    box.innerHTML = `<table class="stable"><thead><tr><th>User</th><th>Role</th><th>Created</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${esc(u.user)}">
+    const roleBoxes = (u) => roles.length ? roles.map(r => `<label class="row small" style="gap:3px" title="${esc(r.perms.map(x => rd.permissions[x]).join(', ') || 'no permissions')}"><input type="checkbox" data-role="${esc(r.id)}" ${(u.roles || []).includes(r.id) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('') : '<span class="faint">no roles yet</span>';
+    box.innerHTML = `<table class="stable"><thead><tr><th>User</th><th>Admin</th><th>Roles</th><th>Created</th><th></th></tr></thead><tbody>${users.map(u => `<tr data-u="${esc(u.user)}">
         <td><b style="font-weight:500">${esc(u.user)}</b>${u.user === me.user ? ' <span class="faint">(you)</span>' : ''}</td>
         <td><label class="row"><input type="checkbox" data-a="admin" ${u.admin ? 'checked' : ''} ${u.user === me.user ? 'disabled' : ''}> admin</label></td>
+        <td><div class="row" style="gap:2px 10px">${roleBoxes(u)}${u.admin ? ' <span class="faint">(admins can do everything)</span>' : ''}</div></td>
         <td class="small">${esc((u.created || '').slice(0, 10))}</td>
         <td style="text-align:right"><button class="btn sm" data-a="pw">Set password…</button> ${u.user === me.user ? '' : '<button class="btn sm danger" data-a="del">Delete</button>'}</td></tr>`).join('')}</tbody></table>
       <form id="acc-add" class="row" style="margin-top:12px" autocomplete="off">
         <b>Add account</b><input class="field" name="user" placeholder="user name" required style="width:140px">
         <input class="field" name="password" type="text" placeholder="temporary password (8+)" required minlength="8" style="width:190px">
         <label class="row small"><input type="checkbox" name="admin"> admin</label><button class="btn primary">Add</button><span class="small" id="acc-msg"></span></form>
-      <p class="small" style="margin-top:10px">Accounts and password hashes are stored on this server (data/accounts.json). Give people their temporary password; they can change it under their name (top right) › Change password. Deleting an account hands its cars to you.</p>`;
+      <p class="small" style="margin-top:10px">Accounts and password hashes are stored on this server (data/accounts.json). Give people their temporary password; they can change it under their name (top right) › Change password. Deleting an account hands its cars to you.</p>
+      <div class="acc-sec">Roles</div>
+      <p class="small" style="margin:0 0 6px">A role is a set of permissions. Tick roles next to an account above to give it those permissions; untick to take them away. Changes apply the next time that person loads the page.</p>
+      <table class="stable"><thead><tr><th>Role</th>${perms.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>Accounts</th><th></th></tr></thead><tbody>${roles.map(r => `<tr data-r="${esc(r.id)}">
+        <td><input class="field" data-a="name" value="${esc(r.name)}" style="width:180px"></td>
+        ${perms.map(([k]) => `<td><input type="checkbox" data-perm="${esc(k)}" ${r.perms.includes(k) ? 'checked' : ''}></td>`).join('')}
+        <td class="small">${users.filter(u => (u.roles || []).includes(r.id)).map(u => esc(u.user)).join(', ') || '–'}</td>
+        <td style="text-align:right"><button class="btn sm danger" data-a="delrole">Delete</button></td></tr>`).join('') || `<tr><td colspan="${perms.length + 3}" class="faint">No roles yet.</td></tr>`}</tbody></table>
+      <form id="role-add" class="row" style="margin-top:8px" autocomplete="off">
+        <b>Add role</b><input class="field" name="name" placeholder="role name, e.g. Manual uploader" required style="width:220px">
+        ${perms.map(([k, l]) => `<label class="row small"><input type="checkbox" name="perm" value="${esc(k)}"> ${esc(l)}</label>`).join('')}
+        <button class="btn primary">Add</button><span class="small" id="role-msg"></span></form>`;
+    $$('[data-r]', box).forEach(tr => {
+      const id = tr.dataset.r;
+      const save = async () => {
+        try { await api('/api/admin/roles/' + id, { method: 'PUT', body: { name: $('[data-a=name]', tr).value, perms: $$('[data-perm]:checked', tr).map(x => x.dataset.perm) } }); draw(); }
+        catch (er) { toast(er.message); draw(); }
+      };
+      $('[data-a=name]', tr).onchange = save;
+      $$('[data-perm]', tr).forEach(cb => cb.onchange = save);
+      $('[data-a=delrole]', tr).onclick = async () => {
+        const name = $('[data-a=name]', tr).value;
+        if (!confirm(`Delete the role “${name}”? Accounts that have it lose its permissions.`)) return;
+        try { await api('/api/admin/roles/' + id, { method: 'DELETE' }); draw(); } catch (er) { toast(er.message); }
+      };
+    });
+    $('#role-add').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try { await api('/api/admin/roles', { method: 'POST', body: { name: f.name.value, perms: $$('input[name=perm]:checked', f).map(x => x.value) } }); toast('Role added'); draw(); }
+      catch (er) { $('#role-msg').textContent = er.message; }
+    };
     $$('[data-u]', box).forEach(tr => {
       const u = tr.dataset.u;
+      $$('[data-role]', tr).forEach(cb => cb.onchange = async () => {
+        try { await api('/api/admin/users/' + u, { method: 'PUT', body: { roles: $$('[data-role]:checked', tr).map(x => x.dataset.role) } }); draw(); }
+        catch (er) { toast(er.message); draw(); }
+      });
       $('[data-a=admin]', tr).onchange = async (e) => { try { await api('/api/admin/users/' + u, { method: 'PUT', body: { admin: e.target.checked } }); } catch (er) { toast(er.message); draw(); } };
       $('[data-a=pw]', tr).onclick = async () => { const pw = prompt(`New password for ${u} (8+ characters). They'll be signed out everywhere.`); if (!pw) return; try { await api('/api/admin/users/' + u, { method: 'PUT', body: { password: pw } }); toast('Password set'); } catch (er) { toast(er.message); } };
       const del = $('[data-a=del]', tr);
@@ -482,6 +515,131 @@ async function manageAccounts() {
     };
   };
   draw().catch(e => toast(e.message));
+}
+
+// ================================================================ manuals: list + upload
+const canUpload = () => !!me && (me.admin || (me.perms || []).includes('manuals.upload'));
+const UPLOAD_CHUNK = 8 * 1024 * 1024;
+const manualJobs = { attach: {}, seen: new Set(), timer: null };
+const fmtSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+
+async function reloadManuals() {
+  await manual.load();
+  if (!car) return;
+  manual.use(car.manuals || []);
+  renderLeft();
+  renderProps();
+  updateStatus();
+}
+function openManuals() {
+  openModal('Manuals', `<div id="mn-table"></div><div class="acc-sec">Upload a manual</div><div id="mn-up"></div>`, true);
+  drawManualTable();
+  const up = $('#mn-up');
+  if (!canUpload()) {
+    up.innerHTML = `<p class="small">Uploading manuals needs the <b>Upload manuals</b> permission. Ask an admin to give your account a role that has it.</p>`;
+    return;
+  }
+  up.innerHTML = `<p class="small" style="margin:0 0 6px">Pick the manual's <b>.zip</b> exactly as you downloaded it from LEMON Manuals. It's uploaded, checked, then unpacked and indexed for search on the server (a minute or two for a big manual).</p>
+    <label class="btn primary" style="position:relative;overflow:hidden">Choose zip…<input type="file" id="mn-file" accept=".zip,application/zip" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+    <div id="mn-jobs" style="margin-top:8px"></div>`;
+  $('#mn-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadManual(f); };
+  refreshManualJobs();
+}
+function drawManualTable() {
+  const box = $('#mn-table');
+  if (!box) return;
+  const inst = manual.data?.manuals || {};
+  const keys = Object.keys(MANUAL_LABEL);
+  box.innerHTML = keys.length ? `<table class="stable"><thead><tr><th>Manual</th><th>Status</th><th>This car</th><th></th></tr></thead><tbody>${keys.map(k => `<tr data-k="${esc(k)}">
+      <td>${esc(MANUAL_LABEL[k])} ${mBadge(k)}</td>
+      <td class="small">${inst[k] ? 'installed' : '<span style="color:var(--orange)">not installed: upload its zip</span>'}</td>
+      <td class="small">${(car?.manuals || []).includes(k) ? 'linked' : '–'}</td>
+      <td style="text-align:right">${me.admin ? '<button class="btn sm danger" data-a="rm">Remove</button>' : ''}</td></tr>`).join('')}</tbody></table>
+    <p class="small" style="margin-top:6px">Link a manual to a car under <b>Car settings › Manuals</b>.</p>` : '<div class="empty">No manuals yet.</div>';
+  $$('[data-a=rm]', box).forEach(b => b.onclick = async () => {
+    const k = b.closest('tr').dataset.k;
+    if (!confirm(`Remove “${MANUAL_LABEL[k]}”? Its files are deleted from the server for everyone. Notes and lists stay. You can upload the zip again later.`)) return;
+    try { await api('/api/manuals/' + k, { method: 'DELETE' }); delete MANUAL_LABEL[k]; await reloadManuals(); drawManualTable(); toast('Manual removed'); }
+    catch (er) { toast(er.message); }
+  });
+}
+async function uploadManual(file) {
+  if (!/\.zip$/i.test(file.name)) return toast("Pick the manual's .zip file");
+  let job;
+  try { job = await api('/api/manuals/uploads', { method: 'POST', body: { name: file.name, size: file.size } }); }
+  catch (er) { return toast(er.message); }
+  if (car && canEdit()) manualJobs.attach[job.id] = true;
+  await refreshManualJobs();
+  try {
+    let off = 0;
+    while (off < file.size) {
+      const r = await fetch(`/api/manuals/uploads/${job.id}?offset=${off}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: file.slice(off, off + UPLOAD_CHUNK) });
+      const j = await r.json();
+      if (!r.ok && r.status !== 409) throw new Error(j.error || r.statusText);
+      off = j.received;
+      const bar = $(`[data-j="${job.id}"]`);
+      if (bar) { $('.progress > div', bar).style.width = (100 * off / file.size).toFixed(1) + '%'; $('.up-n', bar).textContent = `${fmtSize(off)} of ${fmtSize(file.size)}`; }
+    }
+  } catch (er) {
+    if (manualJobs.cancelled?.has(job.id)) toast('Upload cancelled');
+    else {
+      toast('Upload failed: ' + er.message);
+      await api(`/api/manuals/uploads/${job.id}`, { method: 'DELETE' }).catch(() => {});
+    }
+  }
+  if (!$('#mn-jobs')) toast('Manual uploaded. Open Garage › Manuals… to install it.');
+  refreshManualJobs();
+}
+async function refreshManualJobs() {
+  clearTimeout(manualJobs.timer);
+  const box = $('#mn-jobs');
+  let jobs;
+  try { jobs = (await api('/api/manuals/uploads')).filter(j => j.user === me.user); } catch { return; }
+  for (const j of jobs.filter(j => j.state === 'done' && !manualJobs.seen.has(j.id))) {
+    manualJobs.seen.add(j.id);
+    await reloadManuals();
+    if (manualJobs.attach[j.id] && car && canEdit() && !(car.manuals || []).includes(j.key)) {
+      car.manuals = [...(car.manuals || []), j.key];
+      manual.use(car.manuals);
+      carChanged();
+      renderLeft();
+      renderProps();
+      updateStatus();
+    }
+    toast(`Installed ${j.label || j.key}`);
+    drawManualTable();
+  }
+  if (jobs.some(j => ['checking', 'queued', 'installing'].includes(j.state))) manualJobs.timer = setTimeout(refreshManualJobs, 1500);
+  if (!box) return;
+  const busy = (j, text) => `<div class="small row"><span class="spinner"></span> ${esc(text)}</div>`;
+  box.innerHTML = jobs.map(j => `<div class="up-job" data-j="${esc(j.id)}">
+      <div class="row"><b style="font-weight:500">${esc(j.file)}</b><span class="faint">${fmtSize(j.size)}</span>
+        ${['uploading', 'ready', 'done', 'error'].includes(j.state) ? `<button class="btn sm" data-a="x" style="margin-left:auto">${j.state === 'uploading' || j.state === 'ready' ? 'Cancel' : 'Dismiss'}</button>` : ''}</div>
+      ${j.state === 'uploading' ? `<div class="progress"><div style="width:${(100 * j.received / j.size).toFixed(1)}%"></div></div><div class="small up-n">${fmtSize(j.received)} of ${fmtSize(j.size)}</div>` : ''}
+      ${j.state === 'checking' ? busy(j, 'Checking the zip…') : ''}
+      ${['queued', 'installing'].includes(j.state) ? busy(j, j.msg || 'Installing…') : ''}
+      ${j.state === 'error' ? `<div class="small" style="color:var(--red)">${esc(j.msg)}</div>` : ''}
+      ${j.state === 'done' ? `<div class="small" style="color:var(--green)">✓ Installed as “${esc(j.label || j.key)}”${(car?.manuals || []).includes(j.key) ? ` and linked to ${esc(car.name)}` : ''}.</div>` : ''}
+      ${j.state === 'ready' ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>: ${esc(j.info.sections.join(', '))}.
+          ${j.suggest.existing ? (manual.data?.manuals?.[j.suggest.key] ? ' <span style="color:var(--orange)">This replaces the installed copy.</span>' : ' This is the manual already listed as “' + esc(j.suggest.label) + '”, so cars that use it pick it up.') : ''}</div>
+        <div class="form-grid"><label>Name</label><input class="field" data-f="label" value="${esc(j.suggest.label)}">
+          <label>Badge</label><input class="field" data-f="short" value="${esc(j.suggest.short)}" maxlength="12" style="width:120px">
+          ${car && canEdit() ? `<label></label><label class="row small"><input type="checkbox" data-f="attach" ${manualJobs.attach[j.id] !== false ? 'checked' : ''}> Link it to ${esc(car.name)}</label>` : ''}
+          <label></label><div class="row"><button class="btn primary" data-a="install">Install</button></div></div>` : ''}
+    </div>`).join('');
+  $$('[data-j]', box).forEach(el => {
+    const id = el.dataset.j;
+    const x = $('[data-a=x]', el);
+    if (x) x.onclick = async () => { (manualJobs.cancelled ||= new Set()).add(id); await api(`/api/manuals/uploads/${id}`, { method: 'DELETE' }).catch(er => toast(er.message)); refreshManualJobs(); };
+    const go = $('[data-a=install]', el);
+    if (go) go.onclick = async () => {
+      const at = $('[data-f=attach]', el);
+      manualJobs.attach[id] = at ? at.checked : false;
+      try { await api(`/api/manuals/uploads/${id}/install`, { method: 'POST', body: { label: $('[data-f=label]', el).value, short: $('[data-f=short]', el).value } }); }
+      catch (er) { toast(er.message); }
+      refreshManualJobs();
+    };
+  });
 }
 
 // ================================================================ vertical tabs + left panel
@@ -1203,8 +1361,9 @@ function propsCar(sc) {
   }, 300));
 
   const m = panel(sc, 'manuals', 'Manuals', (car.manuals || []).length);
-  m.innerHTML = `<div class="checklist-box">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}" ${(car.manuals || []).includes(k) ? 'checked' : ''}> ${esc(MANUAL_LABEL[k])} ${mBadge(k)}</label>`).join('')}</div>
-    <div class="small" style="margin-top:6px">Add another LEMON manual with <span class="kbd">tools/add_manual.py</span> (Help › Adding a manual).</div>`;
+  m.innerHTML = `<div class="checklist-box">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}" ${(car.manuals || []).includes(k) ? 'checked' : ''}> ${esc(MANUAL_LABEL[k])} ${mBadge(k)}${manual.data?.manuals?.[k] ? '' : ' <span class="faint">not installed</span>'}</label>`).join('')}</div>
+    <div class="small" style="margin-top:6px"><a href="#" id="go-manuals">${canUpload() ? 'Upload or manage manuals…' : 'See installed manuals…'}</a></div>`;
+  $('#go-manuals', m).onclick = (e) => { e.preventDefault(); openManuals(); };
   $$('input', m).forEach(cb => cb.onchange = () => {
     car.manuals = $$('input:checked', m).map(x => x.value);
     manual.use(car.manuals);

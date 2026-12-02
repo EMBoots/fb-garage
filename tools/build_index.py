@@ -150,7 +150,7 @@ def is_tree_page(raw):
     return "id='expand-all'" in raw
 
 
-def main(only=None):
+def main(only=None, log=print):
     """Index every registered manual, or only the given keys (others are kept)."""
     os.makedirs(DATA, exist_ok=True)
     t0 = time.time()
@@ -172,7 +172,7 @@ def main(only=None):
         cfg = reg[key]
         pages_dir = os.path.join(cfg["dir"], "pages")
         if not os.path.isdir(pages_dir):
-            print("missing", pages_dir)
+            log("missing " + pages_dir)
             continue
         db.execute("DELETE FROM pages WHERE m = ?", (key,))
         db.execute("DELETE FROM meta WHERE m = ?", (key,))
@@ -207,20 +207,48 @@ def main(only=None):
             rows.append((key, pid, title, crumb_s, body))
             metas.append((key, pid, title, crumb_s, kind))
             if i % 2000 == 0:
-                print(f"  {key}: {i}/{len(files)}")
+                log(f"  {key}: {i}/{len(files)}")
         db.executemany("INSERT INTO pages VALUES (?,?,?,?,?)", rows)
         db.executemany("INSERT OR REPLACE INTO meta VALUES (?,?,?,?,?)", metas)
         db.commit()
         tree["manuals"][key] = {"label": cfg["label"], "short": cfg.get("short", key), "roots": roots}
         tree["sub"][key] = sub
-        print(f"{key}: {len(files)} pages, {len(sub)} sub-trees, {len(rows)} content pages")
+        log(f"{key}: {len(files)} pages, {len(sub)} sub-trees, {len(rows)} content pages")
 
-    with open(tree_path, "w", encoding="utf-8") as f:
-        json.dump(tree, f, separators=(",", ":"))
+    write_tree(tree)
     db.execute("INSERT INTO pages(pages) VALUES('optimize')")
     db.commit()
     db.close()
-    print(f"done in {time.time() - t0:.1f}s")
+    log(f"done in {time.time() - t0:.1f}s")
+
+
+def write_tree(tree):
+    """Writes tree.json atomically so the running server never serves half a file."""
+    tree_path = os.path.join(DATA, "tree.json")
+    with open(tree_path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(tree, f, separators=(",", ":"))
+    os.replace(tree_path + ".tmp", tree_path)
+
+
+def remove(key):
+    """Drops one manual from the search index and the tree (the registry entry is the caller's job)."""
+    tree_path = os.path.join(DATA, "tree.json")
+    if os.path.exists(tree_path):
+        with open(tree_path, encoding="utf-8") as f:
+            tree = json.load(f)
+        tree.get("manuals", {}).pop(key, None)
+        tree.get("sub", {}).pop(key, None)
+        write_tree(tree)
+    db_path = os.path.join(DATA, "manual.db")
+    if os.path.exists(db_path):
+        db = sqlite3.connect(db_path)
+        try:
+            db.execute("DELETE FROM pages WHERE m = ?", (key,))
+            db.execute("DELETE FROM meta WHERE m = ?", (key,))
+            db.commit()
+        except sqlite3.OperationalError:
+            pass
+        db.close()
 
 
 if __name__ == "__main__":
