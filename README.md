@@ -32,7 +32,10 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 
 ## Adding a car
 In the **Garage** menu, choose **Add car…**:
-1. Fill in year, make and model.
+1. Pick the car from the **Car** list if it's there (Audi S5 B8.5, BMW 328is E36, Buick Park Avenue and Roadmaster, Cadillac Fleetwood,
+   Honda Civic 8th gen), then its **model year** from that generation's years. Make, model, engine, transmission, paint and the 3D model
+   fill in; the year picks year-specific parts (e.g. a 1993 Fleetwood gets the L05 and a distributor, a 1994-96 the LT1 and Opti-Spark).
+   Otherwise choose **Other car**, type year, make and model, and pick the closest 3D body as a stand-in.
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
 3. Tick the manuals the car uses.
 
@@ -43,7 +46,7 @@ From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
 ```
-Only the Fleetwood body exists as a 3D model so far. Other cars use it as a stand-in until they get their own template (`app/js/car.js`, `TEMPLATES`).
+Each 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` (make, model, generation, years) puts it in the Car list.
 
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.

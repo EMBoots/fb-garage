@@ -34,7 +34,7 @@
 //   drive            'rwd' | 'fwd' | 'awd' | '4x4'
 //   engine           'v' | 'inline';  cylinders  4 | 6 | 8
 //   engineMount      'longitudinal' | 'transverse' (rwd and 4x4 always build longitudinal)
-//   ignition         'optispark' (LT1 front distributor) | 'distributor' | 'coils' (coil-on-plug rail)
+//   ignition         'optispark' (LT1 front distributor) | 'distributor' | 'coilpack' (wasted-spark coil pack + plug wires) | 'coils' (coil-on-plug)
 //   frontBrakes, rearBrakes   'disc' | 'drum'
 //   frontSusp        'sla' (upper + lower control arms, coil, shock) | 'strut'
 //   rearSusp         'solid' (live axle, coils) | 'leaf' (live axle, leaf springs) | 'beam' (twist beam) | 'independent' | 'strut'
@@ -43,7 +43,8 @@
 //   fuelTank         'behind' | 'ahead' of the rear axle;  exhaust 'dual' | 'single';  fans 1 | 2
 // Look
 //   bumpers          'chrome' (blades + rubber strip, chrome mirrors and side moldings) | 'body' (painted fascias) | 'black'
-//   grille           'chrome' (vertical bars) | 'black';  ornament  hood ornament on/off
+//   grille           'chrome' (vertical bars) | 'black' (slim slot) | 'kidney' (twin kidneys) | 'singleframe' (tall one-piece grille);  ornament  hood ornament
+//   sideMolding      chrome strip along the doors (default: on with chrome bumpers)
 //   skirts           rear wheel skirts on/off;  vinylTop  padded rear roof on/off
 //   wheels           'wire' | 'alloy' | 'steel';  whitewalls on/off
 //   paint, roofColor, interior   default colours (the car's Paint tab overrides them)
@@ -86,9 +87,14 @@ export const DEFAULTS = {
 };
 
 // model templates available for cars (a car's "template" field). Add a car = add an entry here.
+// `info` (optional) puts the template in the Add car model list: make, model, generation, years [first, last] and the usual
+// trim / engine / transmission. `variants` (optional): [{ years: [from, to], info: {...}, ...parameters }] for model years
+// that differ (engine, ignition…); the car's `year` picks one, so a 1993 and a 1995 can share a body but not every part.
 export const TEMPLATES = {
   fleetwood94: {
     label: 'Full-size RWD sedan (1993-96 Fleetwood)',
+    info: { make: 'Cadillac', model: 'Fleetwood', gen: 'RWD sedan', years: [1993, 1996], engine: '5.7L LT1', trans: '4L60-E' },
+    variants: [{ years: [1993, 1993], info: { engine: '5.7L L05', trans: '4L60' }, ignition: 'distributor' }],
     style: 'sedan', doors: 4,
     wheelbase: 3.09, overhangF: 1.12, overhangR: 1.33, track: 1.60, width: 1.98, wheelR: 0.36, tireWidth: 0.23, rideHeight: 0.30,
     hoodLen: 1.67, hoodY: 0.935, noseY: 0.875, beltY: 0.94, beltRise: 0.015,
@@ -111,12 +117,100 @@ export const TEMPLATES = {
     bumpers: 'body', grille: 'black', ornament: false, skirts: false, vinylTop: false, wheels: 'steel', whitewalls: false,
     paint: '#3f5f7a', interior: '#55575c',
   },
+  // 2006-11 Honda Civic sedan (FD): 1.8 R18 i-VTEC, cab-forward windshield, short tall deck. 4488 x 1752 x 1435, wb 2700, 205/55R16
+  'civic-8g': {
+    label: 'Honda Civic sedan (2006-11, 8th gen)',
+    info: { make: 'Honda', model: 'Civic', gen: '8th gen sedan', years: [2006, 2011], engine: '1.8L I4 (R18)', trans: '5-speed auto' },
+    style: 'sedan', doors: 4,
+    wheelbase: 2.70, overhangF: 0.80, overhangR: 0.76, track: 1.515, width: 1.75, wheelR: 0.316, tireWidth: 0.205, rideHeight: 0.24,
+    hoodLen: 1.12, hoodY: 0.93, noseY: 0.72, beltY: 0.90, beltRise: 0.09,
+    roofY: 1.43, roofLen: 1.0, deckY: 1.0, tailY: 0.98, windshieldRake: 30, backlightRake: 29,
+    drive: 'fwd', engine: 'inline', cylinders: 4, engineMount: 'transverse', ignition: 'coils',
+    frontBrakes: 'disc', rearBrakes: 'drum', frontSusp: 'strut', rearSusp: 'independent', steering: 'rack',
+    frame: 'unibody', fuelTank: 'ahead', exhaust: 'single', fans: 2,
+    bumpers: 'body', grille: 'black', ornament: false, skirts: false, vinylTop: false, wheels: 'alloy', whitewalls: false,
+    paint: '#a3a5a8', interior: '#3c3e42',
+  },
+  // BMW 328is coupe (E36, 1996-99) with M Sport package: M52 2.8 straight six, Z-axle rear, 225/45R17. 4433 x 1710 x 1340, wb 2700
+  'e36-328is': {
+    label: 'BMW 328is coupe (E36, M Sport)',
+    info: { make: 'BMW', model: '328is', gen: 'E36 coupe', years: [1996, 1999], trim: 'M Sport', engine: '2.8L I6 (M52)', trans: '5-speed manual' },
+    style: 'coupe', doors: 2,
+    wheelbase: 2.70, overhangF: 0.72, overhangR: 0.86, track: 1.43, width: 1.71, wheelR: 0.317, tireWidth: 0.225, rideHeight: 0.21,
+    hoodLen: 1.30, hoodY: 0.90, noseY: 0.70, beltY: 0.89, beltRise: 0.05,
+    roofY: 1.34, roofLen: 0.80, deckY: 0.97, tailY: 0.96, windshieldRake: 27, backlightRake: 25,
+    drive: 'rwd', engine: 'inline', cylinders: 6, engineMount: 'longitudinal', ignition: 'coils',
+    frontBrakes: 'disc', rearBrakes: 'disc', frontSusp: 'strut', rearSusp: 'independent', steering: 'rack',
+    frame: 'unibody', fuelTank: 'ahead', exhaust: 'single', fans: 1,
+    bumpers: 'body', grille: 'kidney', ornament: false, skirts: false, vinylTop: false, wheels: 'alloy', whitewalls: false,
+    paint: '#b4b8bc', interior: '#2e3034',
+  },
+  // Audi S5 coupe (B8.5, 2012-17): 3.0 TFSI supercharged V6 ahead of the front axle, quattro, 255/35R19. 4640 x 1854 x 1369, wb 2751
+  's5-b85': {
+    label: 'Audi S5 coupe (B8.5, 2012-17)',
+    info: { make: 'Audi', model: 'S5', gen: 'B8.5 coupe', years: [2012, 2017], engine: '3.0L V6 supercharged (TFSI)', trans: '7-speed S tronic' },
+    style: 'coupe', doors: 2,
+    wheelbase: 2.75, overhangF: 0.84, overhangR: 0.89, track: 1.585, width: 1.85, wheelR: 0.33, tireWidth: 0.255, rideHeight: 0.22,
+    hoodLen: 1.50, hoodY: 0.93, noseY: 0.76, beltY: 0.94, beltRise: 0.05,
+    roofY: 1.36, roofLen: 0.70, deckY: 1.0, tailY: 0.99, windshieldRake: 26, backlightRake: 20,
+    drive: 'awd', engine: 'v', cylinders: 6, engineMount: 'longitudinal', ignition: 'coils',
+    frontBrakes: 'disc', rearBrakes: 'disc', frontSusp: 'sla', rearSusp: 'independent', steering: 'rack',
+    frame: 'unibody', fuelTank: 'ahead', exhaust: 'dual', fans: 2,
+    bumpers: 'body', grille: 'singleframe', ornament: false, skirts: false, vinylTop: false, wheels: 'alloy', whitewalls: false,
+    paint: '#16171a', interior: '#202124',
+  },
+  // Buick Park Avenue (1997-2005, incl. 2002): 3800 Series II V6 (coil pack), 4T65-E, 4-wheel discs, 225/60R16. 5253 x 1897 x 1458, wb 2896
+  'parkave-97': {
+    label: 'Buick Park Avenue (1997-2005)',
+    info: { make: 'Buick', model: 'Park Avenue', gen: '2nd gen', years: [1997, 2005], engine: '3.8L V6 (3800 Series II)', trans: '4T65-E' },
+    style: 'sedan', doors: 4,
+    wheelbase: 2.896, overhangF: 0.98, overhangR: 1.20, track: 1.587, width: 1.90, wheelR: 0.338, tireWidth: 0.225, rideHeight: 0.27,
+    hoodLen: 1.55, hoodY: 0.94, noseY: 0.80, beltY: 0.94, beltRise: 0.04,
+    roofY: 1.45, roofLen: 1.20, deckY: 1.0, tailY: 0.98, windshieldRake: 29, backlightRake: 30,
+    drive: 'fwd', engine: 'v', cylinders: 6, engineMount: 'transverse', ignition: 'coilpack',
+    frontBrakes: 'disc', rearBrakes: 'disc', frontSusp: 'strut', rearSusp: 'independent', steering: 'rack',
+    frame: 'unibody', fuelTank: 'ahead', exhaust: 'dual', fans: 2,
+    bumpers: 'body', sideMolding: true, grille: 'chrome', ornament: true, skirts: false, vinylTop: false, wheels: 'alloy', whitewalls: false,
+    paint: '#b3a68c', interior: '#a89a80',
+  },
+  // Buick Roadmaster sedan (1991-96 B-body; 1994-96 LT1 + 4L60-E, same chassis family as the Fleetwood), 235/70R15. 5481 x 1984 x 1440, wb 2944
+  'roadmaster-91': {
+    label: 'Buick Roadmaster sedan (1991-96)',
+    info: { make: 'Buick', model: 'Roadmaster', gen: 'B-body sedan', years: [1991, 1996], engine: '5.7L LT1', trans: '4L60-E' },
+    variants: [
+      { years: [1991, 1991], info: { engine: '5.0L L03', trans: '4L60' }, ignition: 'distributor' },
+      { years: [1992, 1993], info: { engine: '5.7L L05', trans: '4L60' }, ignition: 'distributor' },
+    ],
+    style: 'sedan', doors: 4,
+    wheelbase: 2.944, overhangF: 0.95, overhangR: 1.30, track: 1.555, width: 1.98, wheelR: 0.355, tireWidth: 0.235, rideHeight: 0.30,
+    hoodLen: 1.55, hoodY: 0.93, noseY: 0.86, beltY: 0.93, beltRise: 0.02,
+    roofY: 1.42, roofLen: 1.25, deckY: 0.98, tailY: 0.96, windshieldRake: 31, backlightRake: 33,
+    drive: 'rwd', engine: 'v', cylinders: 8, engineMount: 'longitudinal', ignition: 'optispark',
+    frontBrakes: 'disc', rearBrakes: 'drum', frontSusp: 'sla', rearSusp: 'solid', steering: 'box',
+    frame: 'ladder', fuelTank: 'behind', exhaust: 'dual', fans: 2,
+    bumpers: 'body', sideMolding: true, grille: 'chrome', ornament: true, skirts: false, vinylTop: false, wheels: 'steel', whitewalls: false,
+    paint: '#c8b99b', interior: '#9c8a70',
+  },
 };
 
-/** the full parameter set for a car (template + defaults) */
+/** the variant of a template that covers `year` (or {}) */
+export function variantFor(t, year) {
+  const y = parseInt(year, 10);
+  return (t?.variants || []).find(v => y >= v.years[0] && y <= v.years[1]) || {};
+}
+/** make / model / engine… for a template in a given model year (for the Add car form) */
+export function templateInfo(key, year) {
+  const t = TEMPLATES[key];
+  if (!t?.info) return null;
+  return { ...t.info, ...(variantFor(t, year).info || {}) };
+}
+
+/** the full parameter set for a car (template + its model-year variant + defaults) */
 export function specFor(car = {}) {
   const t = TEMPLATES[car.template] || TEMPLATES.fleetwood94;
-  const S = { ...DEFAULTS, ...t };
+  const { years, info, ...yearParams } = variantFor(t, car.year);
+  const { info: _info, variants: _variants, ...params } = t;
+  const S = { ...DEFAULTS, ...params, ...yearParams };
   if (S.style === 'coupe') S.doors = 2;
   if (S.drive === 'rwd' || S.drive === '4x4') S.engineMount = 'longitudinal';
   return S;
@@ -315,6 +409,7 @@ export function buildCar(car = {}) {
   const paint = { color: car.paint?.body || S.paint, metal: 0.35, rough: 0.35, paintRole: 'body' };
   const chrome = { color: CHROME, metal: 0.9, rough: 0.2 };
   const chromeTrim = S.bumpers === 'chrome';
+  const molding = S.sideMolding ?? chromeTrim;
   const interior = { color: car.paint?.interior || S.interior, paintRole: 'interior' };
   const tailBot = RH + (chromeTrim ? 0.4 : 0.24);   // bottom edge of the tail panel / tailgate (meets the bumper)
 
@@ -326,7 +421,7 @@ export function buildCar(car = {}) {
     add('front-fenders', slab(cowlX, S.hoodY, nose, S.noseY, 0.12, 0.04, s * ZB), paint);
     const door = (id, x0, x1) => {
       add(id, sidePanel(panelShape(x0, x1, RH - 0.02, belt(x0), belt(x1), archFor(x0, x1)), ZB + 0.005, TB, s), paint);
-      if (chromeTrim) add(id, box(x1 - x0 - 0.02, 0.035, 0.02).translate((x0 + x1) / 2, RH + 0.26, s * (ZB + TB + 0.012)), { ...chrome, edges: false });
+      if (molding) add(id, box(x1 - x0 - 0.02, 0.035, 0.02).translate((x0 + x1) / 2, RH + 0.26, s * (ZB + TB + 0.012)), { ...chrome, edges: false });
     };
     if (twoDoor) door('front-doors', dX, doorFront);
     else { door('front-doors', bX, doorFront); door('rear-doors', qX, bX - 0.01); }
@@ -417,6 +512,16 @@ export function buildCar(car = {}) {
     const gw = Z(0.64);
     add('grille', box(0.05, 0.3, gw).translate(nose + 0.005, S.noseY - 0.175, 0), chrome);
     for (let i = -4; i <= 4; i++) add('grille', box(0.03, 0.26, 0.018).translate(nose + 0.032, S.noseY - 0.175, Z(i * 0.065)), { color: '#9aa1a9', metal: 0.9, edges: false });
+  } else if (S.grille === 'kidney') {
+    both(s => {
+      add('grille', box(0.035, 0.15, 0.17).translate(nose + 0.005, S.noseY - 0.08, s * 0.1), chrome);
+      add('grille', box(0.03, 0.12, 0.14).translate(nose + 0.012, S.noseY - 0.08, s * 0.1), { color: '#16171a', edges: false });
+    });
+  } else if (S.grille === 'singleframe') {
+    const gt = S.noseY - 0.03, gb = RH + 0.1, gw = Z(0.56);
+    add('grille', box(0.04, gt - gb + 0.02, gw + 0.03).translate(nose + 0.11, (gt + gb) / 2, 0), chrome);
+    add('grille', box(0.04, gt - gb, gw).translate(nose + 0.117, (gt + gb) / 2, 0), { color: '#16171a', edges: false });
+    for (let i = 1; i < 6; i++) add('grille', box(0.03, 0.01, gw - 0.02).translate(nose + 0.125, gb + (gt - gb) * i / 6, 0), { color: '#55595f', metal: 0.6, edges: false });
   } else {
     add('grille', box(0.04, 0.13, Z(0.62)).translate(nose + 0.005, S.noseY - 0.09, 0), { color: '#16171a' });
     for (const yy of [-0.03, 0.02]) add('grille', box(0.03, 0.012, Z(0.6)).translate(nose + 0.02, S.noseY - 0.09 + yy, 0), { color: '#55595f', metal: 0.6, edges: false });
@@ -464,7 +569,8 @@ export function buildCar(car = {}) {
   const vee = S.engine === 'v';
   const perBank = vee ? S.cylinders / 2 : S.cylinders;
   const L = vee ? 0.19 * perBank : 0.14 * S.cylinders, fx = L / 2, kL = L / 0.76;
-  const xE = trans ? xF + 0.1 : fwdish ? xF + fx + 0.08 : X(1.58);
+  // longitudinal engines stay clear of the fans: belt at least 0.38 behind the nose
+  const xE = trans ? xF + 0.1 : Math.min(fwdish ? xF + fx + 0.08 : X(1.58), nose - 0.52 - fx);
   const hoodAt = x => S.hoodY + (S.noseY - S.hoodY) * (x - cowlX) / (nose - 0.04 - cowlX);
   const yE = Math.min(RH + (vee ? 0.2 : 0.17), hoodAt(xE) - 0.41);   // sits on the frame, but always under the hood
   const EM = new THREE.Matrix4().makeTranslation(xE, yE, trans ? 0.1 : 0);
@@ -557,11 +663,13 @@ export function buildCar(car = {}) {
     add('throttle-body', E(cylX(0.06, 0.1, 12).translate(-fx - 0.02, 0.14, 0.33)), alum);
     tb = ep(-fx - 0.08, 0.14, 0.33);
   }
+  // intake parts drop with a low hood (no change for the Fleetwood)
+  const ia = Math.min(0, hoodAt(nose - 0.44) - 0.065 - (0.82 + dy));
   if (trans) acPos = [xE - 0.05, yE + 0.26, Z(-0.47)];
-  else acPos = [nose - 0.42, 0.76 + dy, Z(0.6)];
+  else acPos = [nose - 0.42, 0.76 + dy + ia, Z(0.6)];
   add('air-cleaner', box(0.32, 0.16, 0.3).translate(...acPos), { color: '#222' });
-  const maf = trans ? [(tb[0] + acPos[0]) / 2, (tb[1] + acPos[1]) / 2 + 0.03, (tb[2] + acPos[2]) / 2] : [nose - 0.44, 0.82 + dy, Z(0.32)];
-  add('air-cleaner', tube(trans ? [tb, maf, [acPos[0], acPos[1], acPos[2] + 0.14]] : [tb, [nose - 0.44, 0.84 + dy, Z(0.18)], [nose - 0.44, 0.8 + dy, Z(0.44)]], 0.06, 8), { color: '#2b2b2b', edges: false });
+  const maf = trans ? [(tb[0] + acPos[0]) / 2, (tb[1] + acPos[1]) / 2 + 0.03, (tb[2] + acPos[2]) / 2] : [nose - 0.44, 0.82 + dy + ia, Z(0.32)];
+  add('air-cleaner', tube(trans ? [tb, maf, [acPos[0], acPos[1], acPos[2] + 0.14]] : [tb, [nose - 0.44, 0.84 + dy + ia, Z(0.18)], [nose - 0.44, 0.8 + dy + ia, Z(0.44)]], 0.06, 8), { color: '#2b2b2b', edges: false });
   add('maf', (trans ? cylX(0.065, 0.08, 10) : cylZ(0.065, 0.08, 10)).translate(...maf), { color: '#6c757d' });
   const tankAhead = S.fuelTank === 'ahead';
   const tankX = tankAhead ? xR + 0.55 : xR - 0.61, tankY = tankAhead ? RH - 0.02 : 0.44 + dy;

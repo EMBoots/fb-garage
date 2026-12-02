@@ -95,7 +95,7 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
-| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo). The owner's other cars still need their own entry |
+| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan) |
 | Local login for friends | **not done** (structure ready) |
 | Automated tests | none (manual browser testing only) |
 
@@ -362,15 +362,20 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 
 ### car.js – parametric car builder
 - **Adding a car's model = adding one entry to `TEMPLATES`** (about 20 lines of parameters; `label` is shown in Car settings › 3D model and
-  Add car). Missing parameters come from `DEFAULTS` (a generic compact FWD sedan). The full list with units is at the top of car.js:
+  Add car). Missing parameters come from `DEFAULTS` (a generic compact FWD sedan). The full list with units is at the top of car.js.
+  `info: { make, model, gen, years: [first, last], trim?, engine, trans }` puts a template in Add car's **Car** list (model-year dropdown
+  limited to `years`, fields prefilled; only fields the user hasn't edited get replaced). `variants: [{ years: [from, to], info: {...}, ...params }]`
+  override info and build parameters for some model years (`variantFor(t, year)`, `templateInfo(key, year)`; `specFor` applies the car's
+  `year`). Used for the 1993 Fleetwood (L05, distributor, 4L60) and 1991-93 Roadmaster. Changing the year in Car settings rebuilds the model
+  when the template has variants. Parameters:
   - size: `wheelbase`, `overhangF` / `overhangR` (axle → body nose / tail panel; bumpers extra), `track`, `width`, `wheelR`, `tireWidth`, `rideHeight` (bottom of the body sides);
   - profile: `hoodLen`, `hoodY` / `noseY`, `beltY` + `beltRise`, `roofY`, `roofLen`, `deckY` / `tailY`, `windshieldRake` / `backlightRake` (degrees from horizontal);
   - body: `style` (`sedan | coupe | hatchback | wagon | suv | pickup`), `doors` (2 | 4);
   - mechanical: `drive` (`rwd | fwd | awd | 4x4`), `engine` (`v | inline`) + `cylinders`, `engineMount` (`longitudinal | transverse`),
-    `ignition` (`optispark | distributor | coils`), `frontBrakes` / `rearBrakes` (`disc | drum`), `frontSusp` (`sla | strut`),
+    `ignition` (`optispark | distributor | coilpack | coils`), `frontBrakes` / `rearBrakes` (`disc | drum`), `frontSusp` (`sla | strut`),
     `rearSusp` (`solid | leaf | beam | independent | strut`), `steering` (`box | rack`), `frame` (`ladder | unibody`), `fuelTank` (`behind | ahead`),
     `exhaust` (`dual | single`), `fans` (1 | 2);
-  - look: `bumpers` (`chrome | body | black`), `grille` (`chrome | black`), `ornament`, `skirts`, `vinylTop`, `wheels` (`wire | alloy | steel`), `whitewalls`,
+  - look: `bumpers` (`chrome | body | black`), `sideMolding` (default: with chrome bumpers), `grille` (`chrome | black | kidney | singleframe`), `ornament`, `skirts`, `vinylTop`, `wheels` (`wire | alloy | steel`), `whitewalls`,
     default colours `paint`, `roofColor`, `interior` (the car's Paint tab overrides them).
 - Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**; ground y = 0; the front axle sits at
   x = (wheelbase + overhangR − overhangF)/2 − 0.13 (Fleetwood: front axle 1.52, rear axle −1.57, track ±0.80, wheel radius 0.36, roof y≈1.40).
@@ -379,7 +384,7 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   positions are still the Fleetwood's numbers, run through `X()` (piecewise-linear map of the Fleetwood's tail / rear axle / cowl / front axle / nose
   onto this car's), `Z()` (body-width scale), `ZT()` (track scale) and height offsets from `rideHeight` / `wheelR` / `hoodY`. Engine parts are built in an
   engine frame (block centre; rotated 90° for transverse engines) so the belt, pumps, manifolds and transaxle follow the engine; the engine is lowered if
-  it would poke through the hood. With the `fleetwood94` parameters every part comes out as before (checked by comparing per-part mesh count,
+  it would poke through the hood and moved back if its belt would hit the fans, and the air cleaner / MAF drop with a low hood. With the `fleetwood94` parameters every part comes out as before (checked by comparing per-part mesh count,
   vertex count and bounding box against the hand-built version, plus side-by-side renders; only the hidden bit of rear quarter behind the rear door was dropped).
 - Only the meshes that fit the layout are built (comment block at the top of car.js): rwd → transmission + driveshaft + rear-axle;
   fwd → transaxle + half-shafts; awd → transaxle + half-shafts + driveshaft + rear-axle; 4x4 → transmission + transfer-case + driveshaft + front-axle +
