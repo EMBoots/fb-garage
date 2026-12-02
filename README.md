@@ -33,8 +33,11 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 ## Adding a car
 In the **Garage** menu, choose **Add car…**:
 1. Pick the car from the **Car** list if it's there (Audi S5 B8.5, BMW 328is E36, Buick Park Avenue and Roadmaster, Cadillac Fleetwood,
-   Honda Civic 8th gen, Subaru WRX VB), then its **model year** from that generation's years. Make, model, engine, transmission, paint and the 3D model
+   Honda Civic 8th gen, Subaru WRX VB, Subaru Impreza WRX wagon and WRX STI, Volkswagen GTI Mk4), then its **model year** from that generation's years. Make, model, engine, transmission, paint and the 3D model
    fill in; the year picks year-specific parts (e.g. a 1993 Fleetwood gets the L05 and a distributor, a 1994-96 the LT1 and Opti-Spark).
+   Where buyers had a choice, **Engine** and **Transmission** become dropdowns of what was offered that year (e.g. a GTI's 2.0, 1.8T or VR6),
+   with **Other…** to type anything else. The engine you pick shapes the 3D model (a VR6 GTI gets a V6 and no turbo). You can change both
+   later under the Car tab.
    Otherwise choose **Other car**, type year, make and model, and pick the closest 3D body as a stand-in.
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
 3. Tick the manuals the car uses.
