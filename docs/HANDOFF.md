@@ -49,6 +49,8 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 8. Deployed on the NAS. Then: **upload manuals through the web UI** (the Python tool was "basically inaccessible"), **custom roles** to
    give and take away the ability to upload manuals, and the account menu was cut off at the right edge (fixed: menus open leftwards
    when they'd run off-screen). Also fixed: with no manuals, `/data/tree.json` 404'd and the app failed to start.
+9. Asked how to request more car models token-efficiently (answer: a parametric body builder first, then 1-3 cars per request in
+   fresh sessions). Then: **a planner / projects tab to track what's being worked towards** → per-car projects with a status board.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -91,8 +93,9 @@ Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the b
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
+| **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history, progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
-| Dedicated 3D models for other cars | **not done** – other cars use the Fleetwood body as a stand-in |
+| Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo). The owner's other cars still need their own entry |
 | Local login for friends | **not done** (structure ready) |
 | Automated tests | none (manual browser testing only) |
 
@@ -149,7 +152,7 @@ app/clip.html             landing page for the "Send to Garage" bookmarklet
 app/css/style.css         Blender-like theme (all styling)
 app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, shopping, finder, post-its, gizmo
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
-app/js/car.js             procedural low-poly model ("fleetwood94" template) + shared edge materials + TEMPLATES
+app/js/car.js             parametric low-poly car builder + TEMPLATES (one parameter set per model) + shared edge materials
 app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
 app/js/workspace.js       per-car notes/checklists/shopping store, autosave, clipper inbox, URL helpers
@@ -233,8 +236,13 @@ Removing a car moves its folder to `data/users/<user>/removed-cars/<id>-<timesta
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
                 "log": [{ "at": ISO timestamp, "text" }], "refs": { "checklist"?: id }, "created", "updated" }],
   "shopping": [{ "id", "name", "kind": "part|tool|supply", "part": partId|null, "url", "price" (string like "$14.07"),
-                 "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }] }
+                 "qty", "status": "need|ordered|have", "source": "RockAuto|Amazon|Harbor Freight|…", "pn", "notes", "img", "created", "clipped"? }],
+  "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
+                 "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated" }] }
 ```
+**Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
+Progress = checklist steps done + shopping items `have`, over the total; spent = shopping not `need` + linked history costs, except the
+wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
 A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
 
@@ -321,6 +329,10 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
   `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
 - Checklists: `openChecklist`, `renderChecklist`.
+- Projects: `openProjects()` (board tab `projects`: `renderProjects`, `projectCard`, HTML5 drag & drop between `.pj-col`s), `openProject(id)`
+  (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
+  (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
+  `addProjectLog`, `deleteProject`, `setProject(kind, itemId, pid)`, `linked(pid)`, `projectStats(pid)`. History drafts may carry `project`.
 - Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline, stats, filters, copy as text), `historyForm(entry, {onSave, onCancel})`,
   `historyCard` (progress updates / mark done / edit / delete), `partHistory(box, partId)` (Part tab section with "last done … mi ago"), `bumpMileage` (raises
   `car.mileage` when a job logs a higher odometer). Checklists have **Log in history** (prefills done steps + part). Workspace methods: `history`, `addHistory`,
@@ -348,23 +360,55 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Camera: `view(name)` (iso, front, rear, left, right, top, under, engine; distance scaled for narrow aspect), `focusPart(id)`, `partScreenPos(id, nearSide)`, `gizmoAxes()`.
 - Scene: hemisphere + key (shadows) + fill lights; shadow-catcher plane; Blender-like grid with red X axis / green axis line.
 
-### car.js – the model ("fleetwood94" template)
-- Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**. Front axle x=1.52, rear axle x=−1.57,
-  track ±0.80, wheel radius 0.36, body length ≈ −2.98…2.84, roof y≈1.40.
-- Helpers: `box`, `cylX/Y/Z`, `tube(points)`, `slab(x1,y1,x2,y2,width)` (tilted plate), `beam(a,b)` (3D bar),
-  `sidePanel(shape, zInner, t, side)` (extruded side profile), `panelShape(... arch)` (wheel-arch cutouts), `polyShape`, `helix` (springs), `both(fn)` (mirror L/R).
+### car.js – parametric car builder
+- **Adding a car's model = adding one entry to `TEMPLATES`** (about 20 lines of parameters; `label` is shown in Car settings › 3D model and
+  Add car). Missing parameters come from `DEFAULTS` (a generic compact FWD sedan). The full list with units is at the top of car.js:
+  - size: `wheelbase`, `overhangF` / `overhangR` (axle → body nose / tail panel; bumpers extra), `track`, `width`, `wheelR`, `tireWidth`, `rideHeight` (bottom of the body sides);
+  - profile: `hoodLen`, `hoodY` / `noseY`, `beltY` + `beltRise`, `roofY`, `roofLen`, `deckY` / `tailY`, `windshieldRake` / `backlightRake` (degrees from horizontal);
+  - body: `style` (`sedan | coupe | hatchback | wagon | suv | pickup`), `doors` (2 | 4);
+  - mechanical: `drive` (`rwd | fwd | awd | 4x4`), `engine` (`v | inline`) + `cylinders`, `engineMount` (`longitudinal | transverse`),
+    `ignition` (`optispark | distributor | coils`), `frontBrakes` / `rearBrakes` (`disc | drum`), `frontSusp` (`sla | strut`),
+    `rearSusp` (`solid | leaf | beam | independent | strut`), `steering` (`box | rack`), `frame` (`ladder | unibody`), `fuelTank` (`behind | ahead`),
+    `exhaust` (`dual | single`), `fans` (1 | 2);
+  - look: `bumpers` (`chrome | body | black`), `grille` (`chrome | black`), `ornament`, `skirts`, `vinylTop`, `wheels` (`wire | alloy | steel`), `whitewalls`,
+    default colours `paint`, `roofColor`, `interior` (the car's Paint tab overrides them).
+- Coordinates in ~meters: **+x = front, +y = up, +z = passenger (right), −z = driver**; ground y = 0; the front axle sits at
+  x = (wheelbase + overhangR − overhangF)/2 − 0.13 (Fleetwood: front axle 1.52, rear axle −1.57, track ±0.80, wheel radius 0.36, roof y≈1.40).
+- How it works: `specFor(car)` merges `DEFAULTS` + the car's template. `buildCar` derives stations (axles, nose, tail, cowl, A/B/C pillars,
+  door splits) from the parameters; hatchback/wagon/SUV roofs run back to a tailgate at `backlightRake`; pickups get a cab + bed. Most component
+  positions are still the Fleetwood's numbers, run through `X()` (piecewise-linear map of the Fleetwood's tail / rear axle / cowl / front axle / nose
+  onto this car's), `Z()` (body-width scale), `ZT()` (track scale) and height offsets from `rideHeight` / `wheelR` / `hoodY`. Engine parts are built in an
+  engine frame (block centre; rotated 90° for transverse engines) so the belt, pumps, manifolds and transaxle follow the engine; the engine is lowered if
+  it would poke through the hood. With the `fleetwood94` parameters every part comes out as before (checked by comparing per-part mesh count,
+  vertex count and bounding box against the hand-built version, plus side-by-side renders; only the hidden bit of rear quarter behind the rear door was dropped).
+- Only the meshes that fit the layout are built (comment block at the top of car.js): rwd → transmission + driveshaft + rear-axle;
+  fwd → transaxle + half-shafts; awd → transaxle + half-shafts + driveshaft + rear-axle; 4x4 → transmission + transfer-case + driveshaft + front-axle +
+  half-shafts + rear-axle; steering box → steering-gear, rack → steering-rack; front-rotors + front-calipers | front-drums; rear-drums | rear-discs;
+  optispark | distributor; trunk-lid | liftgate | bed by style; rear-doors only with 4 doors; fender-skirts only with `skirts`.
+  main.js lists only those parts (`carParts()` = parts with meshes on the open car + `virtual` parts like Alignment) in the outliner, pins,
+  part pickers, search and status bar.
+- Helpers: `box`, `cylX/Y/Z`, `tube(points)`, `slab(x1,y1,x2,y2,width)` (tilted plate), `beam(a,b)` (3D bar), `rod(a,b,r)` (round bar, any direction),
+  `sidePanel(shape, zInner, t, side)` (extruded side profile), `panelShape(... arch)` (wheel-arch cutouts; a door is notched when an arch reaches >15 cm into it),
+  `polyShape`, `helix` (springs), `both(fn)` (mirror L/R).
 - `add(partId, geometry, opts)` registers a mesh: material per mesh (flat shaded), optional edge lines (`EDGE.normal`), `paintRole`, `glassy`, `opacity`.
-- Exports: `buildCar(car)`, `EDGE` (shared edge materials), `TEMPLATES` (`{ fleetwood94: 'Full-size RWD sedan (1993-96 Fleetwood)' }`).
-- Component placement follows the manual's location data where known: PCM LH forward engine compartment, underhood electrical
+- Exports: `buildCar(car)` (→ `{ root, meshesByPart, layerGroups, spec }`), `specFor(car)`, `EDGE` (shared edge materials), `DEFAULTS`,
+  `TEMPLATES` (`{ key: { label, ...parameters } }`; an unknown key falls back to `fleetwood94`).
+- Fleetwood component placement follows the manual's location data where known: PCM LH forward engine compartment, underhood electrical
   center RH rear, IP fuse block behind LH dash, EBCM LH side of trunk, rear **drum** brakes (front discs), 4L60-E, rear wheel skirts.
-  Battery placement (LH front) is a guess. It's a stylized map, not an exact replica.
+  Battery placement (LH front) is a guess. It's a stylized map, not an exact replica; other templates reuse the same map.
+- Trying a template without editing files: in the browser console `const m = await import('/js/car.js'); m.TEMPLATES.test = { label: 'Test', ... }`,
+  then pick it in Car settings › 3D model (gone after a reload). Look from all sides with X-ray on: parts poking through panels mean a
+  parameter is off (usually `hoodLen`, `hoodY` or `rideHeight`).
 
 ### parts.js
 - `LAYERS` (14): body, glass, lights, interior, engine, cooling, fuel, electrical, drivetrain, suspension, brakes, exhaust, frame, wheels.
 - `PARTS` (~90): `{ id, name, layer, terms: [exact manual component titles], kw: [looser "title contains" keywords], ra: 'RockAuto query', tools: ['Harbor Freight queries'] }`.
   `terms` were taken from the V8 manual's actual component folder names (e.g. "Brake Rotor/Disc", "Air Flow Meter/Sensor").
 - Names may contain `{engine}` / `{trans}`; use `partName(part, car)`.
-- Adding a part = add an entry here **and** geometry in car.js with the same id.
+- Adding a part = add an entry here **and** geometry in car.js with the same id. `virtual: true` marks a part with no mesh (Alignment) that every car lists.
+- Layout-specific parts (built only when the template's parameters call for them): `transaxle`, `half-shafts`, `transfer-case`, `front-axle`,
+  `steering-rack`, `rear-discs`, `front-drums`, `distributor`, `liftgate`, `bed` (alongside the Fleetwood's `transmission`, `driveshaft`, `rear-axle`,
+  `steering-gear`, `rear-drums`, `optispark`, `trunk-lid`, `fender-skirts`, `rear-doors`).
 
 ### manual.js – part → manual matching (`matchPart`)
 Scores every flattened tree node: exact `terms` match (100 − index) > exact kw (70) > kw prefix (50) > kw contained (30);
@@ -480,13 +524,13 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 1. ~~Local login for friends~~ (done). Ideas: self-service invite links, "last seen" in Manage accounts, per-car activity log
    ("Bob added a note"), email/password reset (needs a mail service).
 2. **More cars**: owner has 3. For each: get its LEMON zip → `tools/add_manual.py`; Add car → Find on RockAuto; tick manuals.
-3. **Per-car 3D templates**: add `TEMPLATES` entries and a builder per body style (or a parametric builder: wheelbase, track,
-   overhangs, roof profile, FWD/RWD, engine layout, drum/disc). Parts catalog may need per-template variants
-   (e.g. FWD transaxle vs RWD transmission + driveshaft, strut suspension, coil-on-plug, etc.).
+3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry
+   (wheelbase, overhangs, track, heights, layout options). Ideas: per-car parameter overrides stored on the car (tweak dimensions in
+   Car settings without code), more engine shapes (boxer, rotary, diesel), dual-rear-wheel pickups, a van style.
 4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
    - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
    - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.
-   - Model: build a new low-poly template by hand in car.js (most of the work) and adjust parts.js terms to that manual's component names.
+   - Model: add a `TEMPLATES` entry in car.js with that car's dimensions and layout (§7), and adjust parts.js terms to that manual's component names.
    - Create the car via `POST /api/cars` (or the Add car dialog).
 5. Possible niceties:
    - Undo for deletes.

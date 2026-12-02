@@ -1,8 +1,11 @@
-// Part catalog for the 1994 Cadillac Fleetwood (5.7L LT1, 4L60-E, rear drum / front disc).
+// Part catalog. Built around the 1994 Cadillac Fleetwood (5.7L LT1, 4L60-E, rear drum / front disc), plus the
+// parts other layouts need (transaxle, CV axles, transfer case, rack & pinion, rear discs, liftgate, bed …).
+// A car only shows the parts its 3D template builds meshes for (see car.js), plus parts marked `virtual`.
 // terms: exact component titles in the manuals (matched exactly)
 // kw:    looser keywords (matched as "title contains")
 // ra:    RockAuto part-type search
 // tools: suggested tools (Harbor Freight search)
+// virtual: no mesh (a service item, not a component); always listed
 
 export const LAYERS = [
   { id: 'body',       name: 'Body panels',            color: '#b23a48' },
@@ -29,6 +32,8 @@ export const PARTS = [
   { id: 'rear-doors', name: 'Rear doors', layer: 'body', terms: ['Doors', 'Power Locks'], kw: ['Door Lock', 'Door Latch', 'Door Handle'], ra: 'door', tools: ['door panel removal tool'] },
   { id: 'roof', name: 'Roof & pillars', layer: 'body', terms: ['Sunroof / Moonroof'], kw: ['Roof', 'Headliner', 'Vinyl Top'], ra: 'roof', tools: [] },
   { id: 'trunk-lid', name: 'Trunk lid', layer: 'body', terms: ['Trunk / Liftgate', 'Power Trunk / Liftgate Lock Actuator', 'Trunk / Liftgate Solenoid', 'Trunk / Liftgate Switch'], kw: ['Trunk', 'Deck Lid', 'Luggage'], ra: 'trunk', tools: [] },
+  { id: 'liftgate', name: 'Liftgate / hatch', layer: 'body', terms: ['Trunk / Liftgate', 'Power Trunk / Liftgate Lock Actuator', 'Trunk / Liftgate Solenoid', 'Trunk / Liftgate Switch'], kw: ['Liftgate', 'Lift Gate', 'Hatch', 'Tailgate', 'Back Door', 'Liftgate Support'], ra: 'liftgate lift support', tools: ['trim panel removal tool'] },
+  { id: 'bed', name: 'Pickup bed & tailgate', layer: 'body', terms: ['Tailgate', 'Pickup Box'], kw: ['Pickup Box', 'Cargo Box', 'Tailgate', 'Truck Bed', 'Bed Liner'], ra: 'tailgate', tools: [] },
   { id: 'rear-quarters', name: 'Rear quarter panels', layer: 'body', terms: [], kw: ['Quarter Panel', 'Body & Frame'], ra: 'quarter panel', tools: ['body filler'] },
   { id: 'fender-skirts', name: 'Rear fender skirts', layer: 'body', terms: [], kw: ['Skirt', 'Wheel Opening'], ra: 'fender skirt', tools: [] },
   { id: 'front-bumper', name: 'Front bumper', layer: 'body', terms: [], kw: ['Bumper', 'Energy Absorber'], ra: 'bumper', tools: [] },
@@ -66,6 +71,7 @@ export const PARTS = [
   { id: 'harmonic-balancer', name: 'Harmonic balancer / crank pulley', layer: 'engine', terms: [], kw: ['Balancer', 'Crankshaft Pulley', 'Torsional Damper', 'Vibration Damper'], ra: 'harmonic balancer', tools: ['harmonic balancer puller', 'harmonic balancer installer'] },
   { id: 'spark-plugs', name: 'Spark plugs & wires', layer: 'engine', terms: ['Spark Plug', 'Ignition Cable', 'Firing Order', 'Number One Cylinder'], kw: ['Spark Plug', 'Ignition Wire', 'Plug Wire'], ra: 'spark plug', tools: ['spark plug socket', 'spark plug gap', 'spark plug wire puller'] },
   { id: 'optispark', name: 'Distributor (Opti-Spark)', layer: 'engine', terms: ['Distributor', 'Distributor Cap', 'Ignition Rotor', 'Ignition Timing', 'Ignition System'], kw: ['Distributor', 'Optispark', 'Opti-Spark', 'Optical'], ra: 'distributor', tools: ['harmonic balancer puller'] },
+  { id: 'distributor', name: 'Distributor, cap & rotor', layer: 'engine', terms: ['Distributor', 'Distributor Cap', 'Ignition Rotor', 'Ignition Timing', 'Ignition System'], kw: ['Distributor', 'Distributor Cap', 'Rotor', 'Ignition Timing'], ra: 'distributor cap', tools: ['timing light', 'spark plug wire puller'] },
   { id: 'ignition-coil', name: 'Ignition coil & module', layer: 'engine', terms: ['Ignition Coil', 'Ignition Control Module', 'Knock Sensor'], kw: ['Ignition Coil', 'Ignition Module', 'Knock Sensor'], ra: 'ignition coil', tools: ['spark tester'] },
 
   // ---------------- cooling & HVAC
@@ -104,7 +110,11 @@ export const PARTS = [
 
   // ---------------- drivetrain
   { id: 'transmission', name: 'Transmission ({trans})', layer: 'drivetrain', terms: ['Automatic Transmission/Transaxle', 'Fluid - A/T', 'Fluid Pan', 'Valve Body', 'Shift Solenoid', 'Pressure Regulating Solenoid', 'Torque Converter Clutch Solenoid', 'Transmission Position Sensor/Switch', 'Transmission Speed Sensor', 'Transmission Temperature Sensor/Switch', 'Vehicle Speed Sensor', 'Band Apply Servo', 'Extension Housing', 'Bell Housing', 'Case', 'Shift Cable', 'Shift Linkage', 'Transmission Mode Switch'], kw: ['Transmission', '4L60', 'Hydra-Matic', 'Torque Converter'], ra: 'automatic transmission filter', tools: ['transmission jack', 'transmission funnel', 'fluid pump'] },
+  { id: 'transaxle', name: 'Transaxle ({trans})', layer: 'drivetrain', terms: ['Automatic Transmission/Transaxle', 'Manual Transmission/Transaxle', 'Fluid - A/T', 'Fluid - M/T', 'Fluid - Differential', 'Differential Assembly', 'Clutch', 'Clutch Master Cylinder', 'Clutch Slave Cylinder', 'Shift Solenoid', 'Torque Converter Clutch Solenoid', 'Transmission Position Sensor/Switch', 'Transmission Speed Sensor', 'Vehicle Speed Sensor', 'Shift Cable', 'Shift Linkage'], kw: ['Transaxle', 'Transmission', 'Torque Converter', 'Clutch', 'Differential'], ra: 'transmission filter', tools: ['transmission jack', 'transmission funnel', 'fluid pump'] },
   { id: 'driveshaft', name: 'Driveshaft & U-joints', layer: 'drivetrain', terms: ['Drive/Propeller Shaft'], kw: ['Driveshaft', 'Drive Shaft', 'Universal Joint', 'U-Joint', 'Propeller'], ra: 'universal joint', tools: ['u-joint press', 'ball joint press'] },
+  { id: 'half-shafts', name: 'CV axles (half shafts)', layer: 'drivetrain', terms: ['Axle Shaft Assembly', 'Drive Axles, Bearings and Joints', 'Constant Velocity Joint', 'Constant Velocity Joint Boot', 'CV Joint', 'CV Boot', 'Axle Nut'], kw: ['CV Joint', 'CV Boot', 'CV Axle', 'Half Shaft', 'Halfshaft', 'Drive Axle', 'Axle Shaft'], ra: 'cv axle', tools: ['axle nut socket', 'cv boot clamp pliers', 'ball joint separator', 'slide hammer'] },
+  { id: 'transfer-case', name: 'Transfer case', layer: 'drivetrain', terms: ['Transfer Case', 'Fluid - Transfer Case', 'Transfer Case Actuator', 'Transfer Case Motor', 'Four Wheel Drive Selector Switch', 'Four Wheel Drive Indicator Lamp'], kw: ['Transfer Case', '4WD', '4x4', 'Four Wheel Drive', 'Encoder Motor'], ra: 'transfer case', tools: ['fluid pump', 'transmission jack'] },
+  { id: 'front-axle', name: 'Front differential', layer: 'drivetrain', terms: ['Differential Assembly', 'Fluid - Differential', 'Front Drive Axle', 'Axle Disconnect', 'Locking Hub', 'Pinion Seal'], kw: ['Front Differential', 'Front Axle', 'Front Drive Axle', 'Axle Actuator', 'Locking Hub'], ra: 'differential', tools: ['gear oil pump', 'seal puller'] },
   { id: 'rear-axle', name: 'Rear axle & differential', layer: 'drivetrain', terms: ['Differential Assembly', 'Differential Axle Housing', 'Axle Shaft Assembly', 'Pinion Gear', 'Fluid - Differential', 'Drive Axles, Bearings and Joints', 'Axle Beam'], kw: ['Differential', 'Axle', 'Ring and Pinion', 'Rear Axle'], ra: 'differential', tools: ['axle bearing puller', 'slide hammer', 'gear oil pump'] },
 
   // ---------------- suspension & steering
@@ -114,15 +124,18 @@ export const PARTS = [
   { id: 'sway-bar', name: 'Stabilizer (sway) bar', layer: 'suspension', terms: ['Stabilizer Bar'], kw: ['Stabilizer', 'Sway Bar', 'Stabilizer Shaft'], ra: 'sway bar link', tools: [] },
   { id: 'knuckles', name: 'Steering knuckles & wheel bearings', layer: 'suspension', terms: ['Wheel Bearing', 'Wheel Speed Sensor'], kw: ['Knuckle', 'Wheel Bearing', 'Hub', 'Spindle'], ra: 'wheel bearing', tools: ['bearing packer', 'seal puller'] },
   { id: 'steering-gear', name: 'Steering gear (box)', layer: 'suspension', terms: ['Steering Gear', 'Steering'], kw: ['Steering Gear', 'Gear Box'], ra: 'steering gear', tools: ['pitman arm puller'] },
+  { id: 'steering-rack', name: 'Steering rack & pinion', layer: 'suspension', terms: ['Steering Gear', 'Steering Gear Boot', 'Power Steering Line/Hose'], kw: ['Rack and Pinion', 'Rack & Pinion', 'Steering Rack', 'Inner Tie Rod', 'Steering Gear'], ra: 'rack and pinion', tools: ['inner tie rod tool', 'tie rod puller'] },
   { id: 'steering-linkage', name: 'Steering linkage & tie rods', layer: 'suspension', terms: [], kw: ['Tie Rod', 'Center Link', 'Idler Arm', 'Pitman Arm', 'Relay Rod', 'Steering Linkage'], ra: 'tie rod end', tools: ['tie rod puller', 'pickle fork'] },
   { id: 'power-steering-pump', name: 'Power steering pump', layer: 'suspension', terms: ['Power Steering Pump', 'Power Steering Bleeding', 'Power Steering Pressure Switch'], kw: ['Power Steering Pump', 'Power Steering'], ra: 'power steering pump', tools: ['power steering pulley puller'] },
   { id: 'rear-suspension', name: 'Rear springs, shocks & arms', layer: 'suspension', terms: ['Suspension Spring ( Coil / Leaf )', 'Suspension Strut / Shock Absorber', 'Control Arm', 'Ride Height Sensor', 'Suspension Control ( Automatic - Electronic )'], kw: ['Rear Suspension', 'Level Control', 'Trailing Arm', 'Rear Shock'], ra: 'shock / strut', tools: ['coil spring compressor'] },
-  { id: 'alignment', name: 'Alignment', layer: 'suspension', terms: ['Alignment'], kw: ['Alignment', 'Camber', 'Caster', 'Toe'], ra: 'alignment', tools: ['camber gauge'] },
+  { id: 'alignment', name: 'Alignment', layer: 'suspension', virtual: true, terms: ['Alignment'], kw: ['Alignment', 'Camber', 'Caster', 'Toe'], ra: 'alignment', tools: ['camber gauge'] },
 
   // ---------------- brakes
   { id: 'front-rotors', name: 'Front brake rotors', layer: 'brakes', terms: ['Brake Rotor/Disc'], kw: ['Rotor', 'Disc Brake'], ra: 'brake rotor', tools: ['brake caliper tool', 'torque wrench'] },
   { id: 'front-calipers', name: 'Front calipers & pads', layer: 'brakes', terms: ['Brake Caliper', 'Brake Pad'], kw: ['Caliper', 'Brake Pad', 'Disc Brake'], ra: 'brake pad', tools: ['brake caliper tool', 'c-clamp', 'brake bleeder'] },
   { id: 'rear-drums', name: 'Rear drum brakes', layer: 'brakes', terms: ['Brake Drum', 'Brake Shoe', 'Wheel Cylinder', 'Backing Plate'], kw: ['Drum Brake', 'Brake Shoe', 'Wheel Cylinder', 'Brake Drum'], ra: 'brake shoe', tools: ['brake spring tool', 'brake adjusting tool', 'drum brake'] },
+  { id: 'rear-discs', name: 'Rear disc brakes', layer: 'brakes', terms: ['Brake Rotor/Disc', 'Brake Caliper', 'Brake Pad', 'Parking Brake Shoe'], kw: ['Rear Disc', 'Rotor', 'Caliper', 'Brake Pad'], ra: 'brake rotor', tools: ['brake caliper tool', 'brake caliper wind back', 'brake bleeder'] },
+  { id: 'front-drums', name: 'Front drum brakes', layer: 'brakes', terms: ['Brake Drum', 'Brake Shoe', 'Wheel Cylinder', 'Backing Plate'], kw: ['Drum Brake', 'Brake Shoe', 'Wheel Cylinder', 'Front Brake'], ra: 'brake shoe', tools: ['brake spring tool', 'brake adjusting tool'] },
   { id: 'master-cylinder', name: 'Master cylinder & booster', layer: 'brakes', terms: ['Brake Master Cylinder', 'Vacuum Brake Booster', 'Brake Fluid', 'Brake Fluid Level Sensor/Switch', 'Brake Proportioning/Combination Valve', 'Brake Warning Indicator', 'Brake Bleeding'], kw: ['Master Cylinder', 'Booster', 'Brake Fluid', 'Bleeding'], ra: 'brake master cylinder', tools: ['brake bleeder', 'flare nut wrench', 'bench bleed kit'] },
   { id: 'abs-modulator', name: 'ABS hydraulic modulator', layer: 'brakes', terms: ['Hydraulic Control Assembly - Antilock Brakes', 'Antilock Brakes / Traction Control Systems', 'Brake Fluid Pump', 'Brake Fluid Pressure Sensor/Switch'], kw: ['Anti-Lock', 'Antilock', 'ABS', 'Modulator'], ra: 'abs modulator', tools: ['brake bleeder', 'obd1 scanner'] },
   { id: 'parking-brake', name: 'Parking brake', layer: 'brakes', terms: ['Parking Brake Cable'], kw: ['Parking Brake'], ra: 'parking brake cable', tools: ['brake cable tool'] },

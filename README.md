@@ -17,7 +17,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
   - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.
-  - **Manual browser**, **Search**, **Notes**, **Checklists**, **Shopping**.
+  - **Manual browser**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**.
 - **Viewport**:
   - Presets, X-ray, Explode and Isolate buttons.
   - Overlays: **Post-its**, **Pins**, **Grid**.
@@ -45,6 +45,16 @@ python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06
 ```
 Only the Fleetwood body exists as a 3D model so far. Other cars use it as a stand-in until they get their own template (`app/js/car.js`, `TEMPLATES`).
 
+## Projects
+What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.
+- **Board**: columns Ideas / Planned / In progress / Blocked / Done; drag a card to change its status. Type a name and press Enter to add one.
+- **A project** has a goal (what "done" looks like), priority, target date, budget, the car parts involved, and a dated progress log
+  (status changes are logged automatically).
+- Hang things on it: **checklists** (the steps), **parts & tools to get** (they also appear on the shopping list), **notes** and **logged work**.
+  New ones made from the project page join it; existing ones can be linked from the dropdowns (or a checklist's Project picker).
+- **Progress** = checklist steps done + parts in hand. It also shows what's still to buy, what's spent and whether it's heading over budget.
+- **Mark done** offers to add the whole project to the service history in one go. Parts in an open project list it in their Part tab.
+
 ## Shopping
 - **RockAuto** results load inside the app for the selected car.
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
@@ -58,7 +68,7 @@ data/manual.db, data/tree.json            search index (python tools/build_index
 data/rockauto/, data/partsgeek/           cached store catalogs per vehicle
 data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and sign-ins – never committed
 data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with
-data/cars/<car>/workspace.json            its notes, checklists, shopping list, service history
+data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).

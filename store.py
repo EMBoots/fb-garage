@@ -7,7 +7,7 @@ Everything is plain JSON under the data folder (GARAGE_DATA, default ./data):
     sessions.json                    sha256(session token) -> user, expiry
     users/<user>/garage.json         that user's car order + last open car
     cars/<carId>/car.json            the car (details, paint, manuals, owner, shares)
-    cars/<carId>/workspace.json      notes, checklists, shopping, service history (+ rev, tombstones)
+    cars/<carId>/workspace.json      notes, checklists, shopping, service history, projects (+ rev, tombstones)
     cars/<carId>/inbox.json          items sent by the browser clipper
     removed-cars/<carId>-<time>/     cars removed from the garage (kept, not deleted)
 
@@ -31,7 +31,7 @@ _lock = threading.RLock()
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 CAR_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 ROLES = ("edit", "view")
-COLLECTIONS = ("notes", "checklists", "shopping", "history")
+COLLECTIONS = ("notes", "checklists", "shopping", "history", "projects")
 SESSION_DAYS = 30
 
 DEFAULT_CAR = {
@@ -523,7 +523,7 @@ def remove_car(user, car_id):
 
 # ================================================================ workspaces (+ merge)
 def empty_workspace():
-    return {"version": 1, "rev": 0, "notes": [], "checklists": [], "shopping": [], "history": [], "deleted": {}}
+    return {"version": 1, "rev": 0, "notes": [], "checklists": [], "shopping": [], "history": [], "projects": [], "deleted": {}}
 
 
 def get_workspace(car_id):

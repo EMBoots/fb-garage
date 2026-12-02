@@ -3,14 +3,16 @@
 // in between, the server merges the two versions and sends the result back.
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history'];
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects'];
+// item collections that can belong to a project (their items carry `project: <projectId>`)
+export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
 
 export class Workspace extends EventTarget {
   constructor(car) {
     super();
     this.car = car;
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
@@ -179,7 +181,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   addHistory(fields = {}) {
     const today = new Date();
     const e = {
-      id: uid(), date: today.toISOString().slice(0, 10), time: '', end: '', mileage: '', title: '', by: 'me', who: '',
+      id: uid(), date: new Date(today - today.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), time: '', end: '', mileage: '', title: '', by: 'me', who: '',
       status: 'done', kind: 'repair', cost: '', parts: [], notes: '', log: [], refs: {}, created: now(), updated: now(), ...fields,
     };
     this.history.unshift(e);
@@ -207,6 +209,62 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   /** newest first by date (then time, then creation) */
   historySorted() {
     return [...this.history].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || b.created.localeCompare(a.created));
+  }
+
+  // ---- projects: what's being worked towards. Checklists, shopping items, notes and history entries
+  // join a project by carrying `project: <id>`; progress and money are worked out from them.
+  get projects() { return (this.data.projects ||= []); }
+  project(id) { return this.projects.find(p => p.id === id); }
+  addProject(fields = {}) {
+    const p = { id: uid(), title: 'New project', goal: '', status: 'planned', priority: 'normal', target: '', budget: '', parts: [], log: [], created: now(), updated: now(), ...fields };
+    this.projects.unshift(p);
+    this.changed('projects');
+    return p;
+  }
+  updateProject(id, fields) {
+    const p = this.project(id);
+    if (!p) return;
+    Object.assign(p, fields, { updated: now() });
+    this.changed('projects');
+  }
+  addProjectLog(id, text) {
+    const p = this.project(id);
+    if (!p || !String(text).trim()) return;
+    (p.log ||= []).push({ at: now(), text: String(text).trim() });
+    this.updateProject(id, {});
+  }
+  deleteProject(id) {
+    this._tomb(id);
+    this.data.projects = this.projects.filter(p => p.id !== id);
+    for (const k of PROJECT_LINKS) for (const it of this.data[k] || []) if (it.project === id) { it.project = null; it.updated = now(); }
+    this.changed('projects');
+  }
+  /** put an item (checklist, shopping item, note, history entry) into a project, or out of it with pid = null */
+  setProject(kind, itemId, pid) {
+    const it = (this.data[kind] || []).find(x => x.id === itemId);
+    if (!it) return;
+    it.project = pid || null;
+    it.updated = now();
+    this.changed(kind);
+  }
+  linked(pid) { return Object.fromEntries(PROJECT_LINKS.map(k => [k, (this.data[k] || []).filter(x => x.project === pid)])); }
+  /** steps done (checklist items) + parts in hand, money spent / still to spend */
+  projectStats(pid) {
+    const p = this.project(pid), l = this.linked(pid);
+    const steps = l.checklists.flatMap(c => c.items || []);
+    const stepsDone = steps.filter(i => i.done).length;
+    const price = (s) => { const n = parseFloat(String(s.price).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n * (+s.qty || 1); };
+    const cost = (e) => { const n = parseFloat(String(e.cost).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+    const have = l.shopping.filter(s => s.status === 'have').length;
+    const total = steps.length + l.shopping.length, done = stepsDone + have;
+    return {
+      steps: steps.length, stepsDone, items: l.shopping.length, have,
+      toBuy: l.shopping.filter(s => s.status === 'need').length,
+      toBuyCost: l.shopping.filter(s => s.status === 'need').reduce((a, s) => a + price(s), 0),
+      // history entries count too, except the wrap-up entry made when the project is finished (it repeats the parts total)
+      spent: l.shopping.filter(s => s.status !== 'need').reduce((a, s) => a + price(s), 0) + l.history.filter(e => !e.refs?.projectSummary).reduce((a, e) => a + cost(e), 0),
+      pct: p?.status === 'done' ? 1 : total ? done / total : 0, total, done,
+    };
   }
 
   // ---- shopping
