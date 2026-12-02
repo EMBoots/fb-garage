@@ -2,13 +2,34 @@
 // labels come from data/manuals.json (filled by load)
 export const MANUAL_LABEL = {};
 export const MANUAL_SHORT = {};
+export const MANUAL_NAME = {};  // the LEMON site's folder name, e.g. "1994 Cadillac Fleetwood V8-5.7L VIN P"
+
+const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+const MAKE_ALIAS = { volkswagen: 'vw', vw: 'volkswagen', chevrolet: 'chevy', chevy: 'chevrolet', mercedes: 'mercedes benz' };
+
+/** Does installed manual `k` fit this car? Every word of the make (or a common alias) and of the model has to appear in the manual's
+ *  label or LEMON folder name, and the manual's year (the first one in its name) has to fall in `years` ([first, last], the 3D model's
+ *  generation) or, without that, within 2 years of `year`. A manual name without a year passes on make + model alone.
+ *  With neither make nor model given, everything fits. */
+export function manualFits(k, { year, make, model, years } = {}) {
+  const mk = words(make), md = words(model);
+  if (!mk.length && !md.length) return true;
+  const text = ` ${words(MANUAL_NAME[k] + ' ' + MANUAL_LABEL[k]).join(' ')} `;
+  const has = (ws) => ws.length && ws.every(w => text.includes(` ${w} `));
+  if (mk.length && !has(mk) && !has(words(MAKE_ALIAS[mk.join(' ')]))) return false;
+  if (md.length && !has(md)) return false;
+  const my = +(`${MANUAL_NAME[k] || ''} ${MANUAL_LABEL[k] || ''}`.match(/\b(19[3-9]\d|20[0-4]\d)\b/) || [])[1];
+  if (!my) return true;
+  if (years) return my >= years[0] && my <= years[1];
+  return !+year || Math.abs(my - +year) <= 2;
+}
 
 export class Manual {
   async load() {
     const [tree, reg] = await Promise.all([fetch('/data/tree.json').then(r => r.json()), fetch('/api/manuals').then(r => r.json())]);
     this.data = tree;
-    for (const k of Object.keys(MANUAL_LABEL)) { delete MANUAL_LABEL[k]; delete MANUAL_SHORT[k]; }
-    for (const [k, v] of Object.entries(reg)) { MANUAL_LABEL[k] = v.label; MANUAL_SHORT[k] = v.short; }
+    for (const k of Object.keys(MANUAL_LABEL)) { delete MANUAL_LABEL[k]; delete MANUAL_SHORT[k]; delete MANUAL_NAME[k]; }
+    for (const [k, v] of Object.entries(reg)) { MANUAL_LABEL[k] = v.label; MANUAL_SHORT[k] = v.short; MANUAL_NAME[k] = v.name || ''; }
     this.use(Object.keys(tree.manuals));
     return this;
   }

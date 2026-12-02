@@ -1,5 +1,5 @@
 import { Viewer, OUTER_LAYERS } from './viewer.js';
-import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps } from './manual.js';
+import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps, manualFits } from './manual.js';
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
 import { TEMPLATES, templateInfo, templateOptions } from './car.js';
@@ -256,6 +256,35 @@ function choiceField(input, sel, opts, onPick) {
 }
 const optionLabels = (key, year, kind) => templateOptions(key, year, kind).map(o => o.label);
 
+/** What a manual has to match for a car (see manualFits): its year, make, model, and the model years of its 3D model's generation
+ *  when that model is the same make (a "closest body" stand-in for another car doesn't narrow the years). */
+function manualCrit({ year, make, model, template }) {
+  const info = TEMPLATES[template]?.info;
+  const same = info && String(make || '').trim().toLowerCase() === info.make.toLowerCase();
+  return { year, make, model, years: same ? info.years : null };
+}
+
+/** Manual checkboxes that show only the manuals fitting the car (`set(crit)`), plus any already ticked, with a link to show them all.
+ *  `value` = ticked keys in registry order; `onChange(keys)` runs on a tick. */
+function manualChecks(box, { checked = [], label = (k) => esc(MANUAL_LABEL[k]), foot = '', onChange } = {}) {
+  const on = new Set(checked);
+  let crit = {}, all = false;
+  const draw = () => {
+    const keys = Object.keys(MANUAL_LABEL), fit = new Set(keys.filter(k => manualFits(k, crit)));
+    const shown = keys.filter(k => all || on.has(k) || fit.has(k));
+    const what = [crit.years ? `${crit.years[0]}–${crit.years[1]}` : crit.year, crit.make, crit.model].filter(Boolean).join(' ');
+    box.innerHTML = shown.map(k => `<label${fit.has(k) ? '' : ' class="faint"'}><input type="checkbox" value="${esc(k)}" ${on.has(k) ? 'checked' : ''}> ${label(k)}</label>`).join('')
+      + (keys.length && !fit.size ? `<span class="small">No installed manual matches ${esc(what || 'this car')}.</span>` : '')
+      + (fit.size < keys.length ? `<span class="small"><a href="#" data-all>${all ? 'Show only manuals for this car' : `Show all ${keys.length} manuals`}</a></span>` : '')
+      + foot;
+    $$('input', box).forEach(x => x.onchange = () => { x.checked ? on.add(x.value) : on.delete(x.value); onChange?.(self.value); });
+    const a = $('[data-all]', box);
+    if (a) a.onclick = (e) => { e.preventDefault(); all = !all; draw(); };
+  };
+  const self = { set(c) { crit = c; draw(); }, get value() { return Object.keys(MANUAL_LABEL).filter(k => on.has(k)); } };
+  return self;
+}
+
 function openAddCar() {
   // cars that have their own 3D model, by make / model
   const known = Object.entries(TEMPLATES).filter(([, t]) => t.info)
@@ -274,8 +303,7 @@ function openAddCar() {
       <label>Paint</label><input class="field" id="nc-paint" type="color" value="#b9bcc0" style="padding:0 2px">
       <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
-      <label>Manuals</label><div class="checklist-box" id="nc-manuals">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}"> ${esc(MANUAL_LABEL[k])}</label>`).join('')}
-        <span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span></div>
+      <label>Manuals</label><div class="checklist-box" id="nc-manuals"></div>
       <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${k === 'compact-fwd' ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
       <label></label><span class="small">Set by the Car pick above. For a car without its own model, choose the closest body as a stand-in.</span>
     </div>
@@ -297,7 +325,14 @@ function openAddCar() {
       }
       choiceField(el, $('#' + sid), opts, () => { auto[id] = undefined; });
     }
+    syncManuals();
   };
+  // manuals: only the ones for this car (make + model, and the year in its generation), re-checked as the details change
+  const mans = manualChecks($('#nc-manuals'), { foot: `<span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span>` });
+  const syncManuals = () => mans.set(manualCrit({ year: yearVal(), make: $('#nc-make').value, model: $('#nc-model').value, template: $('#nc-tpl').value }));
+  ['#nc-year', '#nc-make', '#nc-model'].forEach(s => $(s).addEventListener('input', syncManuals));
+  $('#nc-tpl').addEventListener('change', syncManuals);
+  syncManuals();
   $('#nc-pick').onchange = () => {
     const k = $('#nc-pick').value, t = TEMPLATES[k];
     $('#nc-year').classList.toggle('hidden', !!k);
@@ -337,7 +372,7 @@ function openAddCar() {
     const body = {
       year: y, make: mk, model: md, trim: $('#nc-trim').value.trim(), engine: $('#nc-engine').value.trim(), trans: $('#nc-trans').value.trim(),
       nickname: $('#nc-nick').value.trim(), name: `${y} ${mk} ${md}${$('#nc-trim').value.trim() ? ' ' + $('#nc-trim').value.trim() : ''}`,
-      manuals: $$('#nc-manuals input:checked').map(x => x.value), rockauto: raUrl, template: $('#nc-tpl').value,
+      manuals: mans.value, rockauto: raUrl, template: $('#nc-tpl').value,
       paint: { body: $('#nc-paint').value, roof: $('#nc-paint').value, interior: '#5a5048', finish: 'metallic', overrides: {} },
     };
     try {
@@ -1493,21 +1528,29 @@ function propsCar(sc) {
     // rebuild the 3D model when the year picks a different variant / engine list, or the engine is one with its own build
     carChanged({ model: (k === 'year' && !!(t?.variants || t?.engines)) || (k === 'engine' && !!t?.engines) });
     if (k === 'year') syncChoices();
+    if (['year', 'make', 'model'].includes(k)) syncManuals();
     if (['engine', 'trans'].includes(k) && state.left === 'outliner') renderLeft();
   }, 300));
   syncChoices();
+  let syncManuals = () => {};
 
   const m = panel(sc, 'manuals', 'Manuals', (car.manuals || []).length);
-  m.innerHTML = `<div class="checklist-box">${Object.keys(MANUAL_LABEL).map(k => `<label><input type="checkbox" value="${k}" ${(car.manuals || []).includes(k) ? 'checked' : ''}> ${esc(MANUAL_LABEL[k])} ${mBadge(k)}${manual.data?.manuals?.[k] ? '' : ' <span class="faint">not installed</span>'}</label>`).join('')}</div>
+  m.innerHTML = `<div class="checklist-box"></div>
     <div class="small" style="margin-top:6px"><a href="#" id="go-manuals">${canUpload() ? 'Upload or manage manuals…' : 'See installed manuals…'}</a></div>`;
   $('#go-manuals', m).onclick = (e) => { e.preventDefault(); openManuals(); };
-  $$('input', m).forEach(cb => cb.onchange = () => {
-    car.manuals = $$('input:checked', m).map(x => x.value);
-    manual.use(car.manuals);
-    carChanged();
-    renderLeft();
-    m.closest('details').querySelector('[data-badge]').textContent = car.manuals.length;
+  const mans = manualChecks($('.checklist-box', m), {
+    checked: car.manuals || [],
+    label: (k) => `${esc(MANUAL_LABEL[k])} ${mBadge(k)}${manual.data?.manuals?.[k] ? '' : ' <span class="faint">not installed</span>'}`,
+    onChange: (keys) => {
+      car.manuals = keys;
+      manual.use(car.manuals);
+      carChanged();
+      renderLeft();
+      m.closest('details').querySelector('[data-badge]').textContent = car.manuals.length;
+    },
   });
+  syncManuals = () => mans.set(manualCrit(car));
+  syncManuals();
 
   const r = panel(sc, 'rockauto', 'RockAuto catalog');
   r.innerHTML = `
