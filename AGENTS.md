@@ -18,7 +18,9 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Platform:** Windows 11, PowerShell + Git Bash, Python 3.13 (`python`). `gh` CLI isn't installed; git uses Git Credential Manager.
 - **Owner's data:** don't touch the real data in `data/users/local/` except through the app. Clean up test cars and test items you create.
 - **Shopping sites:** Amazon, Harbor Freight, Summit Racing and most parts stores block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto and PartsGeek are fine to fetch politely: keep the delays and the caching.
-- **Manuals:** don't automate bulk downloads from the LEMON manual site. The owner provides the zips.
+- **Manuals:** don't automate downloads from the LEMON manual site. Zips come from the owner, or from a person using Garage › Manuals ›
+  Find on LEMON Manuals… (`/lemon/`, HANDOFF §5): the server fetches only the pages that person opens, and they type LEMON's check word
+  themselves for every download. Never fill in or guess that word in code, crawl or prefetch LEMON, or test against the real site from scripts.
 - **Design:** Blender/CAD look (tokens in `app/css/style.css` `:root`). Post-its stay yellow for notes/checklists and green for shopping.
   The app is called **Peeg** (logo + icons from the owner's artwork in `docs/brand/`); the selection / accent colour is Peeg yellow `#FFCD05`
   (`--orange` for fills, `--orange-t` for text, which is darker in the light theme).

@@ -25,6 +25,7 @@ import shutil
 import socket
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -723,9 +724,8 @@ _install_lock = threading.Lock()     # one unpack + index at a time
 def manuals_writable():
     try:
         os.makedirs(MANUALS, exist_ok=True)
-        probe = os.path.join(MANUALS, ".write-test")
-        with open(probe, "w") as f:
-            f.write("ok")
+        fd, probe = tempfile.mkstemp(prefix=".write-test-", dir=MANUALS)   # own name: two requests at once used to collide on Windows
+        os.close(fd)
         os.remove(probe)
         return True
     except OSError:
@@ -745,11 +745,15 @@ def new_upload(user, name, size, auto=False):
         raise ValueError("the file is empty")
     if size > UPLOAD_MAX:
         raise ValueError("the file is too big (3 GB max)")
+    return make_job(user, name, size, auto)
+
+
+def make_job(user, name, size, auto, state="uploading", **extra):
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     jid = uuid.uuid4().hex[:12]
     job = {"id": jid, "user": user, "file": os.path.basename(str(name or "manual.zip"))[:200], "size": size, "received": 0,
-           "state": "uploading", "msg": "", "started": time.time(), "path": os.path.join(UPLOAD_DIR, jid + ".zip"),
-           "auto": bool(auto)}
+           "state": state, "msg": "", "started": time.time(), "path": os.path.join(UPLOAD_DIR, jid + ".zip"),
+           "auto": bool(auto), **extra}
     open(job["path"], "wb").close()
     with _up_lock:
         for old in sorted(UPLOADS.values(), key=lambda j: j["started"])[:-200]:   # keep the list short (a batch can be big)
@@ -815,6 +819,130 @@ def run_install(job, key, label, short):
             print(f"[manuals] install of '{key}' failed: {e}", flush=True)
         finally:
             drop_file(job)
+
+
+# ------------------------------------------------ LEMON Manuals, through Peeg ----
+# The Manuals dialog shows LEMON Manuals' own pages in a frame, fetched by the server under /lemon/… . A person browses to a
+# manual and answers the site's "type human" check themselves; the site's answer (the zip) then goes into an upload job on
+# the server instead of to their computer, and installs itself like a bulk upload. The server only ever fetches what that
+# person clicks: one page or one download per click, never a crawl, and it never fills in the check. LEMON's scripts are
+# dropped and the pages are served sandboxed (no scripts at all), so nothing of theirs runs on Peeg's origin.
+LEMON = (os.environ.get("GARAGE_LEMON_URL") or "https://lemon-manuals.la").rstrip("/")
+LEMON_HOST = urllib.parse.urlsplit(LEMON).netloc
+LEMON_UA = "Mozilla/5.0 (compatible; Peeg/1.0; a person browsing LEMON Manuals from their Peeg garage)"
+LEMON_PAGE_MAX = 4 * 1024 * 1024
+LEMON_CSP = ("sandbox allow-forms allow-same-origin allow-popups allow-top-navigation-by-user-activation; "
+             "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+LEMON_BUSY = {}   # user -> their LEMON download job still running, or True while asking LEMON (one at a time per account; _up_lock)
+_ZIP_TYPES = ("application/zip", "application/x-zip", "application/x-zip-compressed", "application/octet-stream")
+
+
+class _LemonRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirects stay on LEMON, or go to a public https host (a file server for the zip); never to the home network."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).netloc != LEMON_HOST:
+            check_link(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_lemon_opener = urllib.request.build_opener(_LemonRedirect)
+
+
+def lemon_fetch(path_qs, form=None):
+    """GET (or POST a form body to) a page of LEMON. Returns the open response (an HTTPError is a response too)."""
+    if not path_qs.startswith("/") or re.search(r"[\s\\]", path_qs) or len(path_qs) > 2000:
+        raise ValueError("bad LEMON address")
+    headers = {"User-Agent": LEMON_UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"}
+    if form is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(LEMON + path_qs, data=form, headers=headers, method="POST" if form is not None else "GET")
+    try:
+        return _lemon_opener.open(req, timeout=90)
+    except urllib.error.HTTPError as e:
+        return e
+
+
+def lemon_rewrite(text):
+    """Their links to /x (or https://lemon-manuals.la/x) point to /lemon/x; relative links already work under /lemon/."""
+    host = re.escape(LEMON)
+    text = re.sub(r"(\b(?:href|src|action)\s*=\s*[\"']?)(?:" + host + r")?/(?!/)", r"\1/lemon/", text, flags=re.I)
+    text = re.sub(r"(url\(\s*[\"']?)(?:" + host + r")?/(?!/)", r"\1/lemon/", text, flags=re.I)
+    return text
+
+
+def lemon_page(raw, path):
+    """One of LEMON's pages, made safe to show inside Peeg: no scripts, links kept on /lemon/, folders open, a short note on top."""
+    text = raw.decode("utf-8", errors="replace")
+    text = re.sub(r"<script\b[^>]*>.*?</script\s*>", "", text, flags=re.I | re.S)
+    text = re.sub(r"<script\b[^>]*/?>", "", text, flags=re.I)
+    text = re.sub(r"""\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", "", text, flags=re.I)
+    text = re.sub(r"""<meta[^>]+http-equiv\s*=\s*["']?refresh[^>]*>""", "", text, flags=re.I)
+    text = lemon_rewrite(text)
+    bundle = path.startswith("/bundle/")
+    note = ("<b>Download manual</b> sends it straight to your Peeg server: it's installed there and linked to your cars it fits."
+            if bundle else "Find your car, open its manual and click <b>Download .zip</b>. The download goes to your Peeg server, not this computer.")
+    bar = (f'<style>.hidden{{display:block!important}} .peeg-bar{{font:13px/1.4 system-ui,sans-serif;background:#ffcd05;color:#111;'
+           f'padding:6px 10px;margin:0 0 8px}}</style><div class="peeg-bar">LEMON Manuals, shown inside Peeg. {note}</div>')
+    m = re.search(r"<body\b[^>]*>", text, flags=re.I)
+    return (text[:m.end()] + bar + text[m.end():]) if m else bar + text
+
+
+def lemon_note(title, body):
+    return (f'<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/lemon/style.css"></head><body>'
+            f'<div style="font:14px/1.5 system-ui,sans-serif;padding:16px;max-width:640px"><h2 style="margin-top:0">{html.escape(title)}</h2>'
+            f'{body}<p><a href="/lemon/">LEMON Manuals home</a></p></div></body></html>').encode("utf-8")
+
+
+def lemon_zip_name(resp, path):
+    cd = resp.headers.get("Content-Disposition") or ""
+    m = re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", cd, flags=re.I) or re.search(r'filename\s*=\s*"?([^";]+)"?', cd, flags=re.I)
+    if m:
+        return urllib.parse.unquote(m.group(1)).strip()
+    parts = [urllib.parse.unquote(x) for x in path.split("?")[0].split("/") if x and x != "bundle"]
+    return "LEMON " + " ".join(parts) + ".zip"
+
+
+def lemon_download(user, resp, first, name):
+    """Streams LEMON's zip into an upload job (in a background thread); it installs itself once it's all in."""
+    size = int(resp.headers.get("Content-Length") or 0)
+    if size > UPLOAD_MAX:
+        resp.close()
+        raise ValueError("that manual is too big (3 GB max)")
+    job = make_job(user, name, size, True, state="fetching", source="lemon")
+    with _up_lock:
+        UPLOADS[job["id"]] = job
+    LEMON_BUSY[user] = job
+
+    def run():
+        try:
+            with open(job["path"], "ab") as f:
+                buf = first
+                while buf:
+                    f.write(buf)
+                    job["received"] += len(buf)
+                    if job["received"] > UPLOAD_MAX:
+                        raise ValueError("that manual is too big (3 GB max)")
+                    if job["state"] == "cancelled":
+                        break
+                    buf = resp.read(1 << 20)
+            if job["state"] == "cancelled":   # cancelled in the Manuals dialog (the file couldn't be deleted while open)
+                drop_file(job)
+                return
+            if size and job["received"] != size:
+                raise ValueError("the download from LEMON was cut off; try again")
+            job.update(state="checking", size=job["received"])
+            print(f"[manuals] '{user}' got '{name}' from LEMON ({job['received'] // (1 << 20)} MB)", flush=True)
+            finish_upload(job)
+        except Exception as e:  # noqa: BLE001 - shown to the user
+            job.update(state="error", msg=f"Download from LEMON failed: {e}")
+            drop_file(job)
+        finally:
+            resp.close()
+            if LEMON_BUSY.get(user) is job:
+                LEMON_BUSY.pop(user, None)
+
+    threading.Thread(target=run, daemon=True).start()
+    return job
 
 
 # ------------------------------------------------------------- start-up ----
@@ -1022,6 +1150,90 @@ class Handler(SimpleHTTPRequestHandler):
         car, _ = store.require(user, car_id, need)
         return car
 
+    def send_bytes(self, data, ctype, code=200, csp=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        if csp:
+            self.send_header("Content-Security-Policy", csp)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def lemon(self, user, form=None):
+        """GET / POST /lemon/<path>: one of LEMON's pages (made safe), or its zip download sent into an upload job."""
+        self.need(user, "manuals.upload")
+        path = self.path[len("/lemon"):] or "/"
+        if form is None:
+            return self.lemon_get(user, path, None)
+        if not path.startswith("/bundle/"):
+            raise store.Denied("only LEMON's download form can be sent through Peeg")
+        if not manuals_writable():
+            raise store.Denied(f"the manuals folder ({MANUALS}) isn't writable by the server")
+        with _up_lock:   # take the account's one download slot before asking LEMON, so two quick clicks can't both start
+            busy = user in LEMON_BUSY
+            if not busy:
+                LEMON_BUSY[user] = True
+        if busy:
+            return self.send_bytes(lemon_note("One download at a time", "<p>Your last manual is still downloading to the server. "
+                                              "Wait for it to finish (Garage › Manuals… shows how far it is), then try this one.</p>"),
+                                   "text/html; charset=utf-8", 429, LEMON_CSP)
+        try:
+            return self.lemon_get(user, path, form)
+        finally:
+            if LEMON_BUSY.get(user) is True:   # no download started: free the slot
+                LEMON_BUSY.pop(user, None)
+
+    def lemon_get(self, user, path, form):
+        resp = lemon_fetch(path, form)
+        ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        final = urllib.parse.urlsplit(resp.geturl() or "")
+        if ctype in ("text/html", "application/xhtml+xml") or (not ctype and form is None):
+            with resp:
+                raw = resp.read(LEMON_PAGE_MAX)
+            if final.netloc and final.netloc != LEMON_HOST:
+                return self.send_bytes(lemon_note("That link leaves LEMON Manuals", f"<p>It goes to {html.escape(final.netloc)}, "
+                                                  "which Peeg doesn't show here.</p>"), "text/html; charset=utf-8", 200, LEMON_CSP)
+            return self.send_bytes(lemon_page(raw, path).encode("utf-8"), "text/html; charset=utf-8", resp.status, LEMON_CSP)
+        if ctype == "text/css":
+            with resp:
+                css = lemon_rewrite(resp.read(LEMON_PAGE_MAX).decode("utf-8", errors="replace"))
+            return self.send_bytes(css.encode("utf-8"), "text/css; charset=utf-8", resp.status, LEMON_CSP)
+        if ctype.startswith("image/") and ctype != "image/svg+xml":
+            with resp:
+                return self.send_bytes(resp.read(LEMON_PAGE_MAX), ctype, resp.status, LEMON_CSP)
+        first = resp.read(1 << 16)
+        zipish = first[:4] == b"PK\x03\x04" and (ctype in _ZIP_TYPES or "attachment" in (resp.headers.get("Content-Disposition") or "").lower()
+                                                or final.path.lower().endswith(".zip") or form is not None)
+        with _up_lock:   # a zip behind a plain link (GET) takes the slot here; a form POST already holds it (True)
+            busy = form is None and user in LEMON_BUSY
+            if resp.status == 200 and zipish and not busy:
+                LEMON_BUSY[user] = True
+        if resp.status != 200 or not zipish or busy:
+            resp.close()
+            return self.send_bytes(lemon_note("Nothing to show", "<p>LEMON sent something Peeg doesn't show here"
+                                              f"{' (one download at a time)' if busy else ''}.</p>"),
+                                   "text/html; charset=utf-8", 200, LEMON_CSP)
+        try:
+            job = lemon_download(user, resp, first, lemon_zip_name(resp, path))   # puts the job in the slot
+        finally:
+            if LEMON_BUSY.get(user) is True:
+                LEMON_BUSY.pop(user, None)
+        mb = f" ({job['size'] / (1 << 20):.0f} MB)" if job["size"] else ""
+        return self.send_bytes(lemon_note("Downloading to Peeg", f"<p><b>{html.escape(job['file'])}</b>{mb} is downloading to the server. "
+                                          "It's installed and linked to your cars it fits as soon as it's in; Garage › Manuals… shows "
+                                          "how far it is. You can keep browsing meanwhile.</p>"), "text/html; charset=utf-8", 200, LEMON_CSP)
+
+    def same_origin(self):
+        """A form posted from Peeg's own pages (the LEMON frame can't send the X-Garage header)."""
+        site = self.headers.get("Sec-Fetch-Site")
+        if site and site != "same-origin":
+            return False
+        origin = urllib.parse.urlsplit(self.headers.get("Origin") or "")
+        if origin.netloc:
+            return origin.netloc == self.headers.get("Host")
+        return site == "same-origin"
+
     def handle_errors(self, fn):
         try:
             return fn()
@@ -1054,6 +1266,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if user == "public":
             return super().do_GET()
+        if u.path == "/lemon" or u.path.startswith("/lemon/"):
+            return self.handle_errors(lambda: self.lemon(user))
         ms = [x for x in q.get("ms", "").split(",") if x] or None
         return self.handle_errors(lambda: self.get_api(u, q, user, ms))
 
@@ -1172,9 +1386,18 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- POST / PUT / DELETE
     def do_POST(self):
+        u = urllib.parse.urlsplit(self.path)
+        if u.path.startswith("/lemon/bundle/"):   # LEMON's download form, answered by the person in the frame
+            n = int(self.headers.get("Content-Length", 0))
+            if not self.same_origin() or n > 8192:
+                return self.send_json({"error": "refused"}, 403)
+            form = self.rfile.read(n)
+            user = self.guard()
+            if not user or user == "public":
+                return
+            return self.handle_errors(lambda: self.lemon(user, form))
         if not self.csrf_ok():
             return
-        u = urllib.parse.urlsplit(self.path)
         if u.path in ("/api/auth/login", "/api/auth/setup", "/api/auth/logout"):
             return self.handle_errors(lambda: self.auth(u.path))
         user = self.guard()
@@ -1374,7 +1597,7 @@ class Handler(SimpleHTTPRequestHandler):
         if m:   # cancel an upload / dismiss a finished one
             self.need(user, "manuals.upload")
             job = upload_job(user, m.group(1))
-            if job["state"] in ("queued", "installing"):
+            if job["state"] in ("queued", "installing", "checking"):
                 raise ValueError("it's being installed; wait for it to finish")
             job["state"] = "cancelled"
             drop_file(job)

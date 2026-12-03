@@ -110,6 +110,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 26. Then: **the manuals tool** (bulk manual install) and **mid-engine cars with the engine "in the vaguely right spot"** →
     Garage › Manuals… takes many zips / a folder / a drop, installs each with its suggested name and links it to every car it fits
     (§5 Manual uploads); `add_manual.py` takes several zips or a folder; `engineMount: 'mid'` (R8, C8) in car.js (§7 Model catalog).
+27. **LEMON Manuals inside Peeg**: browse lemon-manuals.la in the app when a manual isn't installed, and have its download go **to the
+    server** and install itself instead of to your computer. I first suggested a bookmarklet (LEMON's "type human" check is there to stop
+    automated downloads); the owner answered that a person still types the word for every download, it just lands on the NAS, and wanted
+    it without a bookmarklet → `/lemon/` pass-through (§5 LEMON pass-through). Rules kept: the person types the check word themselves
+    (Peeg never fills it in), the server only fetches pages the person opens (no crawling), one download at a time per account, only
+    accounts with `manuals.upload`.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -156,6 +162,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
+| **LEMON Manuals inside Peeg** (Garage › Manuals… › Find on LEMON Manuals…): their site in a frame through `/lemon/`, scripts removed; its Download manual goes to the server, installs itself and links to the cars it fits | done (tested against a local stand-in with LEMON's page shapes; not yet against the real site) |
 | **Bulk manual install**: many zips / a folder / drag and drop in Garage › Manuals…, uploaded one at a time, installed straight away with the suggested name (already installed or duplicate → skipped), then linked to every car of yours each manual fits; `tools/add_manual.py <zips or folders>` does the same from a terminal | done (tested with 6 synthetic zips: 4 installed, a duplicate skipped, a non-manual failed; re-upload skipped; CLI batch) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permission `manuals.upload`; admins have all | done |
 | **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account in Manage accounts | done |
@@ -210,7 +217,8 @@ taken (prints a message) – this is intentional, see §11.
 
 Environment variables: `GARAGE_PORT`, `GARAGE_HOST` (default 127.0.0.1; Docker 0.0.0.0), `GARAGE_DATA` (default ./data),
 `GARAGE_MANUALS` (default ./manuals), `GARAGE_ADMIN_USER` + `GARAGE_ADMIN_PASSWORD` (create the admin on first start),
-`GARAGE_SECURE_COOKIE=1` (force Secure cookies; normally automatic via `X-Forwarded-Proto: https`).
+`GARAGE_SECURE_COOKIE=1` (force Secure cookies; normally automatic via `X-Forwarded-Proto: https`), `GARAGE_LEMON_URL` (default
+`https://lemon-manuals.la`; point it at a local stand-in for testing).
 
 **First start / sign-in:** with no accounts the server prints `First-time setup: … setup code: XXXX-XXXX`. The setup page
 (`/login.html`) needs that code; the first account is admin and the old single-user garage (`data/users/local/…`) is moved into it
@@ -299,12 +307,31 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
 - `data/uploads/<id>.zip`: manual zips while they're being uploaded (deleted after install; the folder is cleared on start; git-ignored).
   **Upload jobs** live in memory (`UPLOADS`, last 200): `uploading → checking → ready` (pick a name, Install) `→ queued → installing → done | error`.
+  A LEMON download starts as `fetching` (server-side download, `source: "lemon"`) instead of `uploading`.
   A job created with `auto: true` (bulk) goes from `checking` straight to `queued` with `suggest()`'s name, or to **`skipped`** when that manual
   is already installed (`add_manual.is_installed`: registered **and** its folder exists) or another job in flight has the same manual name.
   `suggest(info, taken)` gets the keys of jobs in flight so two new manuals whose names share their first 20 characters don't get the same key
   (that used to overwrite the first). Client (main.js): `uploadManuals(files)` queues and uploads one at a time; `manualJobs.link[id]` → after
   `done`, `linkManualToCars(key)` adds the manual to every car in the garage you can edit where `manualFits(key, manualCrit(car))` (the open
   car through `carChanged`, others with `PUT /api/cars/<id> {manuals}`). Options `mnAuto` / `mnLink` in localStorage.
+- **LEMON pass-through** (`/lemon/<path>`, server.py `lemon_*` + `Handler.lemon` / `lemon_get`; owner request 27). The Manuals dialog's
+  **Find on LEMON Manuals…** (`toggleLemon()`) opens an iframe on `/lemon/<make>/<year>/` of the open car. The server fetches that page of
+  `LEMON` (one request per page the person opens, `LEMON_UA`, ≤ 4 MB, timeout 90 s) and sends it back made safe (`lemon_page`): `<script>`,
+  `on…=` attributes and meta refresh removed, root links (`/x`, `https://lemon-manuals.la/x`) rewritten to `/lemon/x` (`lemon_rewrite`, also
+  `url(` in their CSS), `.hidden` folders forced open (their tree needs JS), a yellow note on top. Every `/lemon/` answer has `LEMON_CSP`
+  (`sandbox allow-forms allow-same-origin allow-popups allow-top-navigation-by-user-activation; script-src 'none'; form-action 'self'`), so
+  nothing of theirs can run with Peeg's cookies. Images pass (not SVG); CSS is rewritten; anything else that isn't a zip → "Nothing to show".
+  Redirects stay on LEMON or go through `check_link` (public hosts only). A page that ends up off LEMON → "That link leaves LEMON Manuals".
+  **The download:** their bundle page is a form (`POST /bundle/<Make>/<Year>/<Model>/`, field `captcha` = the word the person types). The
+  frame posts it to `/lemon/bundle/…`; the server forwards the body as is. When the answer starts with `PK\x03\x04` (a zip), `lemon_download`
+  makes an upload job (`state: "fetching"`, `source: "lemon"`, `auto: true`, file name from Content-Disposition) and a thread streams it into
+  `data/uploads/<id>.zip` (`received` / `size` for the progress bar; Cancel works), then `finish_upload` installs it like a bulk upload. A
+  wrong answer comes back as LEMON's own page. The client links a finished `source: "lemon"` job to every car it fits (when `mnLink` is on)
+  and polls every 3 s while the frame is open.
+  **Limits:** needs `manuals.upload`; only `/bundle/` can be POSTed; `LEMON_BUSY[user]` holds the account's one download (taken under
+  `_up_lock` *before* asking LEMON, so quick double clicks start one; a second → 429 note); the POST can't carry `X-Garage` (it's a plain
+  form), so it's exempt from that check and needs `same_origin()` instead (Origin = Host, and `Sec-Fetch-Site` same-origin when sent) and a
+  body ≤ 8 KB. Never fill in or guess the check word in code, never crawl or prefetch LEMON pages, never loop downloads (AGENTS.md).
 - `data/logins.json`: sign-in log, `[{ at, user, ok, ip, agent, what: "sign-in"|"setup" }]`, oldest first; entries older than
   `LOGIN_LOG_DAYS` (90) are dropped on each write, at most `LOGIN_LOG_MAX` (5000). Failed tries keep the typed name. Written by
   `store.log_login` from `/api/auth/login` and `/api/auth/setup`; read by `login_log(user, limit, failed_only)` (newest first) and
@@ -498,7 +525,8 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 
 **Auth model:** everything except `/login.html`, `/legal.html`, `/api/legal`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
 (pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
-front end's `window.fetch` wrapper in main.js adds it). Directory listings are disabled; manual files under `/m/` are protected.
+front end's `window.fetch` wrapper in main.js adds it). The one exception is `POST /lemon/bundle/…` (a plain form in the LEMON frame), which
+is checked with `same_origin()` instead. Directory listings are disabled; manual files under `/m/` are protected.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -523,6 +551,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`) |
 | DELETE | `/api/manuals/uploads/<id>` | cancel / dismiss |
 | DELETE | `/api/manuals/<key>` | admin: unregister, drop from index, delete files |
+| GET | `/lemon/<path>` | `manuals.upload`: that page of LEMON Manuals made safe (§5 LEMON pass-through); a zip behind a link becomes a download job |
+| POST | `/lemon/bundle/<path>` | `manuals.upload`, same-origin, ≤ 8 KB form (no `X-Garage`): LEMON's download form → `fetching` job + "Downloading to Peeg" page; 429 while one is running |
 | GET | `/api/garage` | `{ active, cars: [car + role] }` (own + shared) |
 | PUT | `/api/garage` | `{ active, order }` |
 | GET/PUT | `/api/cars/<id>` | car (+ role) / update fields (edit+; owner/shares/id ignored) |
@@ -546,7 +576,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   Manuals; `.set(manualCrit(car))` shows only the manuals that fit, plus ticked ones (greyed if they don't fit), and a "Show all N manuals" link.
   `manualFits(key, {year, make, model, years})` (manual.js): every make word (or alias VW/Volkswagen, Chevy/Chevrolet, Mercedes) and model word
   must appear in the manual's label or LEMON folder name (`MANUAL_NAME`); its first year must be within `years` (the template's `info.years`, used
-  when the template is the same make) or within 2 years of the car's year. A manual name without a year matches on make + model.
+  when the template is the same make **and the car's year is in them**: the catalog falls back to the nearest generation, e.g. a 1991
+  Eldorado gets the 1992-2002 model, whose years would have ruled out a 1991 manual) or within 2 years of the car's year. A manual name without a year matches on make + model.
 - Garage: `switchCar(id)`, `carChanged({model})`, `saveGarage` (debounced PUT), `openAddCar()`, `removeCar()`.
 - Chrome: `bindChrome()` (splitters, collapse, menus), `togglePanel('left'|'right')`, `openMenu(name, anchor)`.
 - Left panel modes (`LEFT_TABS`): outliner, manual, search, projects, notes, checklists, history, shopping, toolbox (`leftOutliner`, `leftManual`, …,
@@ -887,6 +918,10 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   `.shop:not(.hdot):not(.tl-card):not(.h-card)` now (see the `.shop` note above).
 - Static files are revalidated with `If-Modified-Since`, which has one-second precision: a file rewritten twice within a second (tree.json
   during a bulk install) came back as 304 with the old copy. `manual.load()` fetches tree.json with `cache: 'no-store'`.
+- `manuals_writable()` used one fixed probe file name; two requests checking at once collided on Windows ("isn't writable"). It uses
+  `tempfile.mkstemp` now.
+- LEMON over https from Git Bash's Python 3.10 failed with "certificate has expired" (old CA bundle); the laptop's Python 3.13 and the
+  Docker image weren't tried against the real site yet. If the NAS shows that error in a LEMON download, it's the image's CA certificates.
 - PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
   stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
 
@@ -910,7 +945,8 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
    `models/<brand>.js` each), EVs (no engine bay), a cab-forward body for mid-engine cars, rear-engine cars (911-style).
 4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
    - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
-   - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.
+   - Manual: the owner downloads the LEMON zip for that car (in Peeg: Garage › Manuals… › Find on LEMON Manuals…, typing the check word
+     themselves), or `add_manual.py` with a zip. Don't build automated scraping of the manual site.
    - Model: add a `TEMPLATES` entry in car.js with that car's dimensions and layout (§7), and adjust parts.js terms to that manual's component names.
    - Create the car via `POST /api/cars` (or the Add car dialog).
 5. Possible niceties:
@@ -961,5 +997,11 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the
   friend (curl with a cookie jar) view-only writes → 403; two saves from the same rev → second one comes back `merged` with both
   edits and tombstoned deletes; an open tab shows the other user's change within ~10 s.
+- LEMON pass-through: never against the real site from a script. Run a stand-in on another port with LEMON's page shapes (a year page with
+  a `li-folder` / `ul.hidden` folder, a manual page with `/bundle/…`, a bundle page with the `captcha` form that answers a zip for the right
+  word and 403 otherwise, a page with a `<script>` and `onclick`), start Peeg with `GARAGE_LEMON_URL=http://127.0.0.1:<port>`, and check:
+  frame opens at the car's make / year, no script ran, links / CSS / images under `/lemon/`, a download shows progress, installs and links to
+  the right car only, a wrong word shows their error, three POSTs at once → one 200 + two 429, a POST with another Origin / no Origin /
+  `Sec-Fetch-Site: cross-site` → 403.
 - Clean up any test cars/items afterwards. The owner's real data: `data/users/local` (legacy, until they sign in) on the laptop,
   and on the NAS once deployed.
