@@ -498,7 +498,7 @@ table.cmp td { vertical-align: top; }
 .hform textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; }
 .timeline { position: relative; padding-left: 18px; }
 .timeline::before { content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--line); }
-.tl-year { font-weight: 600; color: var(--text2); margin: 12px 0 6px -18px; padding-left: 0; font-size: 12px; }
+.tl-year { position: relative; z-index: 1; display: table; font-weight: 600; color: var(--text2); margin: 12px 0 6px -18px; padding: 2px 6px 2px 0; font-size: 12px; background: var(--area); }   /* covers the timeline line where it passes the year */
 .tl-card { position: relative; background: var(--panel); border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; border-left: 3px solid var(--text3); }
 .tl-card.me { border-left-color: var(--orange); }
 .tl-card.shop, .tl-card.dealer { border-left-color: var(--blue); }
@@ -833,3 +833,9 @@ table.cmp td { vertical-align: top; }
 .owner-tag { display: inline-block; padding: 0 6px; border-radius: 8px; background: var(--chip); color: var(--text2); font-size: 10.5px; line-height: 16px; }
 .tb-h { margin: 18px 0 6px; font-size: 13px; font-weight: 600; }
 .tb-theirs .tb-n { padding: 0 6px; line-height: 20px; }
+.tb-n { padding: 0 6px; line-height: 20px; }
+.tb-gh { display: flex; align-items: center; gap: 8px; }
+.tb-gh .small { font-weight: 400; }
+select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
+.hbtn.on { color: var(--orange); }
+.grp-box { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; background: var(--panel); }

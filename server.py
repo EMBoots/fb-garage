@@ -985,6 +985,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(dict(store.get_toolbox(user), shared=store.shared_tools(user)))
         if u.path == "/api/toolbox/rev":
             return self.send_json({"rev": store.get_toolbox(user)["rev"], "shared": store.shared_tools_sig(user)})
+        if u.path == "/api/groups":   # groups you're in
+            return self.send_json(store.groups_for(user))
         if u.path == "/api/users":   # names only, for sharing
             return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
         if u.path == "/api/admin/users":
@@ -1157,6 +1159,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "user": name})
         if u.path == "/api/cars":
             return self.send_json(store.create_car(user, body))
+        if u.path == "/api/groups":   # { name, members } → the new group (you're its owner)
+            return self.send_json(store.create_group(user, body.get("name"), body.get("members")))
         m = CAR_RE.fullmatch(u.path)
         if m and m.group(2) == "inbox":   # browser clipper: append; the app merges it into the shopping list
             cid = m.group(1)
@@ -1200,6 +1204,9 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.fullmatch(r"/api/toolbox/co/([a-z0-9][a-z0-9_.-]{1,31})/([A-Za-z0-9_.:-]{1,80})", u.path)
         if m:   # a co-owner edits (or leaves) a tool kept in someone else's toolbox
             return self.send_json(store.co_update_tool(user, m.group(1), m.group(2), body.get("fields") or {}, bool(body.get("leave"))))
+        m = re.fullmatch(r"/api/groups/([0-9a-f]{10})", u.path)
+        if m:   # { name?, members? } or { leave: true } → the group (null once it's empty)
+            return self.send_json({"group": store.update_group(user, m.group(1), body if isinstance(body, dict) else {})})
         if u.path == "/api/garage":   # car order + last open car
             g = store.garage(user)
             if "active" in body:
@@ -1241,6 +1248,10 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.delete_api(u, user))
 
     def delete_api(self, u, user):
+        m = re.fullmatch(r"/api/groups/([0-9a-f]{10})", u.path)
+        if m:
+            store.delete_group(user, m.group(1))
+            return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
         if m:
             self.need_admin(user)

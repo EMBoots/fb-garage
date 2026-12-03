@@ -115,6 +115,14 @@ Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Too
   **Co-owned with others** and can change its details (name, brand, price, link, notes…); it shows who edited it last. A co-owner can
   **Leave**; only you can delete it or change who co-owns it.
 - A tool bought on a car's shopping list goes into the toolbox of whoever bought it (see *Shared cars* below).
+- **Groups** (**Groups…** on the Toolbox page): put the people you lend tools to in a group (e.g. "The garage guys"). Share tools into it
+  with **Share tools into it…** on the group (pick tools, or *All my tools* including later ones), with **Share…** on a tool, or with
+  **Share toolbox…**. Each group gets its own section on the Toolbox page listing everyone's tools in it, with whose they are. Anyone in a
+  group can add people; whoever made it can take people out or delete it; anyone can **Leave**.
+- **Parts owned together**: on a shopping list, the **👥** button on an item says who owns it with the buyer (tick people, or a whole group)
+  and where it's **kept** (someone's place, or *floats between you*). Once it's **Ordered** or **Have it** it shows up in each owner's
+  Toolbox under **Parts owned together**, even if the car isn't shared with them. Anyone who owns it can change where it's kept there.
+  Works for tools too: a tool marked 👥 becomes co-owned.
 
 ## Shared cars: who bought what
 When a car is shared (Car tab › Sharing), money is tracked per person:
@@ -145,7 +153,8 @@ data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and 
 data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
-data/users/<user>/toolbox.json            that person's tools (all their cars)
+data/users/<user>/toolbox.json            that person's tools (all their cars) and parts owned together
+data/groups.json                          groups of people who share tools
 data/cars/<car>/files/                    photos / PDFs attached to service history entries (+ index.json)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
