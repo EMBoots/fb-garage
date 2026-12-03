@@ -61,7 +61,11 @@ In the **Garage** menu, choose **Add car…**:
 A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zips…** (one or many), **Choose a folder…**, or
 drop the zips on the dialog. With **Install each one right away** (on by default) every manual is installed under its own name and linked to
 each of your cars it fits; manuals that are already installed are skipped. Untick it to check each name and click **Install** yourself.
-The server unpacks and indexes each one. Uploading needs the **Upload manuals** permission
+The server unpacks and indexes each one.
+No zip yet? **Find on LEMON Manuals…** in the same dialog shows the LEMON Manuals site inside Peeg, starting at your car's make and year.
+Open the manual, click its **Download .zip** link, type the word the site asks for and click **Download manual**: the zip downloads straight
+to the Peeg server (not your computer), installs itself and is linked to your cars it fits. One download at a time.
+Uploading needs the **Upload manuals** permission
 (admins have it; give it to others with a role under your name › **Manage accounts** › Roles).
 From a terminal it still works too:
 ```

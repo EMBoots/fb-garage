@@ -303,7 +303,9 @@ const optionLabels = (key, year, kind) => templateOptions(key, year, kind).map(o
 function manualCrit({ year, make, model, template, trim, body, shape }) {
   const info = TEMPLATES[template === 'auto' ? tplKey({ year, make, model, template, trim, body, shape }) : template]?.info;
   const same = info && String(make || '').trim().toLowerCase() === info.make.toLowerCase();
-  return { year, make, model, years: same ? info.years : null };
+  // the 3D model's generation only when the car is in it (the catalog falls back to the nearest generation when it has none for that year)
+  const inGen = same && info.years && (!+year || (+year >= info.years[0] && +year <= info.years[1]));
+  return { year, make, model, years: inGen ? info.years : null };
 }
 
 /** Manual checkboxes that show only the manuals fitting the car (`set(crit)`), plus any already ticked, with a link to show them all.
@@ -908,7 +910,9 @@ function openManuals() {
       or a whole folder of them), or drop them here. Each is uploaded, checked, then unpacked and indexed for search on the server (a minute or two for a big manual).</p>
     <div class="row" style="flex-wrap:wrap;gap:6px">
       <label class="btn primary" style="position:relative;overflow:hidden">Choose zips…${pick('mn-file', 'accept=".zip,application/zip" multiple')}</label>
-      <label class="btn" style="position:relative;overflow:hidden">Choose a folder…${pick('mn-dir', 'webkitdirectory')}</label></div>
+      <label class="btn" style="position:relative;overflow:hidden">Choose a folder…${pick('mn-dir', 'webkitdirectory')}</label>
+      <button class="btn" id="mn-lemon-b" title="Browse LEMON Manuals here; its Download goes straight to the server">Find on LEMON Manuals…</button></div>
+    <div id="mn-lemon"></div>
     <label class="row small mn-opt" style="margin-top:8px"><input type="checkbox" id="mn-auto" ${store.get('mnAuto', true) ? 'checked' : ''}>
       <span>Install each one right away with the name it suggests (skips manuals that are already installed)</span></label>
     <label class="row small mn-opt"><input type="checkbox" id="mn-link" ${store.get('mnLink', true) ? 'checked' : ''}>
@@ -917,6 +921,7 @@ function openManuals() {
   const go = (list) => uploadManuals([...list].filter(f => /\.zip$/i.test(f.name)));
   $('#mn-file').onchange = (e) => { go(e.target.files); e.target.value = ''; };
   $('#mn-dir').onchange = (e) => { go(e.target.files); e.target.value = ''; };
+  $('#mn-lemon-b').onclick = () => toggleLemon();
   $('#mn-auto').onchange = (e) => store.set('mnAuto', e.target.checked);
   $('#mn-link').onchange = (e) => store.set('mnLink', e.target.checked);
   const modal = up.closest('.modal') || up;
@@ -942,6 +947,19 @@ function drawManualTable() {
     try { await api('/api/manuals/' + k, { method: 'DELETE' }); delete MANUAL_LABEL[k]; await reloadManuals(); drawManualTable(); toast('Manual removed'); }
     catch (er) { toast(er.message); }
   });
+}
+/** LEMON Manuals' own site in a frame (served by Peeg under /lemon/, scripts removed). Starts at the open car's make and
+ *  year. Its "Download manual" goes to the server as an upload job, which this dialog then shows and links like a bulk upload. */
+function toggleLemon() {
+  const box = $('#mn-lemon');
+  if (box.firstChild) { box.innerHTML = ''; $('#mn-lemon-b').classList.remove('on'); return; }
+  const start = car?.make && +car.year ? `/lemon/${encodeURIComponent(car.make.trim())}/${+car.year}/` : '/lemon/';
+  box.innerHTML = `<div class="small" style="margin:8px 0 4px">Browse to the manual, open its <b>Download .zip</b> link, type the word the site asks for
+      and click <b>Download manual</b>: it downloads to the server, installs itself and is linked to your cars it fits.
+      <a href="/lemon/" target="mn-lemon-f">LEMON home</a></div>
+    <iframe name="mn-lemon-f" class="mn-lemon-f" src="${esc(start)}" title="LEMON Manuals"></iframe>`;
+  $('#mn-lemon-b').classList.add('on');
+  refreshManualJobs();
 }
 /** Uploads LEMON zips one after another (a batch can be dozens of manuals; one at a time keeps the server and the link calm).
  *  With "install right away" the server installs each as soon as it's checked, so closing the tab after the last upload is fine. */
@@ -1004,10 +1022,14 @@ async function refreshManualJobs() {
   const box = $('#mn-jobs');
   let jobs;
   try { jobs = (await api('/api/manuals/uploads')).filter(j => j.user === me.user); } catch { return; }
+  if (!manualJobs.started) {   // finished before this page was loaded: already handled then
+    manualJobs.started = true;
+    for (const j of jobs) if (['done', 'error', 'skipped'].includes(j.state)) manualJobs.seen.add(j.id);
+  }
   for (const j of jobs.filter(j => j.state === 'done' && !manualJobs.seen.has(j.id))) {
     manualJobs.seen.add(j.id);
     await reloadManuals();
-    if (manualJobs.link[j.id]) {
+    if (manualJobs.link[j.id] || (j.source === 'lemon' && store.get('mnLink', true))) {
       manualJobs.linked[j.id] = await linkManualToCars(j.key);
       renderLeft();
       renderProps();
@@ -1023,19 +1045,22 @@ async function refreshManualJobs() {
     toast(`Installed ${j.label || j.key}`);
     drawManualTable();
   }
-  if (jobs.some(j => ['checking', 'queued', 'installing'].includes(j.state)) || manualJobs.running) manualJobs.timer = setTimeout(refreshManualJobs, 1500);
+  if (jobs.some(j => ['fetching', 'checking', 'queued', 'installing'].includes(j.state)) || manualJobs.running) manualJobs.timer = setTimeout(refreshManualJobs, 1500);
+  else if ($('.mn-lemon-f')) manualJobs.timer = setTimeout(refreshManualJobs, 3000);   // a LEMON download can start in the frame any time
   if (!box) return;
   const left = manualJobs.queue.length;
   const count = (st) => jobs.filter(j => j.state === st).length;
   const sum = jobs.length + left > 1 ? `<div class="small row" style="margin-bottom:6px;gap:10px;flex-wrap:wrap"><b style="font-weight:500">${jobs.length + left} manuals:</b>
-      ${[['uploading', 'uploading'], ['done', 'installed'], ['installing', 'installing'], ['queued', 'waiting to install'], ['ready', 'to name and install'], ['skipped', 'skipped'], ['error', 'failed']]
+      ${[['uploading', 'uploading'], ['fetching', 'downloading from LEMON'], ['done', 'installed'], ['installing', 'installing'], ['queued', 'waiting to install'], ['ready', 'to name and install'], ['skipped', 'skipped'], ['error', 'failed']]
         .filter(([st]) => count(st)).map(([st, l]) => `<span>${count(st)} ${l}</span>`).join('')}${left ? `<span>${left} still to upload</span>` : ''}
       ${jobs.some(j => ['done', 'error', 'skipped'].includes(j.state)) ? '<button class="btn sm" data-a="clear" style="margin-left:auto">Dismiss finished</button>' : ''}</div>` : '';
   const busy = (j, text) => `<div class="small row"><span class="spinner"></span> ${esc(text)}</div>`;
   box.innerHTML = sum + jobs.map(j => `<div class="up-job" data-j="${esc(j.id)}">
       <div class="row"><b style="font-weight:500">${esc(j.file)}</b><span class="faint">${fmtSize(j.size)}</span>
-        ${['uploading', 'ready', 'done', 'error', 'skipped'].includes(j.state) ? `<button class="btn sm" data-a="x" style="margin-left:auto">${j.state === 'uploading' || j.state === 'ready' ? 'Cancel' : 'Dismiss'}</button>` : ''}</div>
+        ${['uploading', 'fetching', 'ready', 'done', 'error', 'skipped'].includes(j.state) ? `<button class="btn sm" data-a="x" style="margin-left:auto">${['uploading', 'fetching', 'ready'].includes(j.state) ? 'Cancel' : 'Dismiss'}</button>` : ''}</div>
       ${j.state === 'uploading' ? `<div class="progress"><div style="width:${(100 * j.received / j.size).toFixed(1)}%"></div></div><div class="small up-n">${fmtSize(j.received)} of ${fmtSize(j.size)}</div>` : ''}
+      ${j.state === 'fetching' ? (j.size ? `<div class="progress"><div style="width:${(100 * j.received / j.size).toFixed(1)}%"></div></div>` : '')
+        + `<div class="small up-n">Downloading from LEMON Manuals to the server: ${fmtSize(j.received)}${j.size ? ` of ${fmtSize(j.size)}` : ''}</div>` : ''}
       ${j.state === 'checking' ? busy(j, 'Checking the zip…') : ''}
       ${['queued', 'installing'].includes(j.state) ? busy(j, j.msg || 'Installing…') : ''}
       ${j.state === 'error' ? `<div class="small" style="color:var(--red)">${esc(j.msg)}</div>` : ''}
