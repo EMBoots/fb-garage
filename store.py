@@ -3,7 +3,8 @@ Garage storage: accounts, sessions, cars (with sharing) and per-car workspaces.
 
 Everything is plain JSON under the data folder (GARAGE_DATA, default ./data):
 
-    accounts.json                    users: name -> scrypt password hash, admin flag, role ids; roles: id -> name, permissions
+    accounts.json                    users: name -> scrypt password hash, admin flag, role ids; roles: id -> name, permissions;
+                                     rolesSeeded: ready-made role ids already added once
     sessions.json                    sha256(session token) -> user, expiry
     users/<user>/garage.json         that user's car order + last open car
     cars/<carId>/car.json            the car (details, paint, manuals, owner, shares)
@@ -254,21 +255,43 @@ def save_site(fields):
 
 # ================================================================ roles
 # A role is a named set of permissions that admins give to accounts. Admins have every permission.
-PERMISSIONS = {"manuals.upload": "Upload manuals"}
-DEFAULT_ROLES = {"uploader": {"name": "Manual uploader", "perms": ["manuals.upload"]}}
+PERMISSIONS = {"manuals.upload": "Add manuals", "manuals.remove": "Remove or replace installed manuals"}
+# ready-made roles, each added once (deleting or renaming one later sticks; `rolesSeeded` in accounts.json lists the ones added)
+DEFAULT_ROLES = {"uploader": {"name": "Manual adder", "perms": ["manuals.upload"]},
+                 "manuals": {"name": "Manual management", "perms": ["manuals.remove", "manuals.upload"]}}
+
+
+def _seed_roles(acc):
+    """Adds the ready-made roles this accounts.json hasn't had yet. True when it changed something (callers save then)."""
+    changed = False
+    if "roles" not in acc:
+        acc["roles"], acc["rolesSeeded"], changed = {}, [], True
+    roles = acc["roles"]
+    if "rolesSeeded" not in acc:   # from before "Manual management": only the uploader was ever added
+        acc["rolesSeeded"], changed = ["uploader"], True
+        up = roles.get("uploader")
+        if (up and up.get("name") == "Manual uploader"   # the old default name → "Manual adder", unless that name is taken
+                and not any(v.get("name", "").lower() == "manual adder" for v in roles.values())):
+            up["name"] = DEFAULT_ROLES["uploader"]["name"]
+    for k, v in DEFAULT_ROLES.items():
+        if k in acc["rolesSeeded"]:
+            continue
+        acc["rolesSeeded"].append(k)
+        changed = True
+        if k not in roles and not any(r.get("name", "").lower() == v["name"].lower() for r in roles.values()):
+            roles[k] = json.loads(json.dumps(v))
+    return changed
 
 
 def _roles(acc):
-    if "roles" not in acc:   # first use: start with a ready-made role (deleting it later sticks)
-        acc["roles"] = json.loads(json.dumps(DEFAULT_ROLES))
+    _seed_roles(acc)
     return acc["roles"]
 
 
 def list_roles():
     with _lock:
         acc = _accounts()
-        if "roles" not in acc and acc["users"]:
-            _roles(acc)
+        if acc["users"] and _seed_roles(acc):
             write_json(p("accounts.json"), acc)
     return [{"id": k, "name": v.get("name", k), "perms": [x for x in v.get("perms", []) if x in PERMISSIONS]}
             for k, v in sorted(acc.get("roles", {}).items(), key=lambda kv: kv[1].get("name", "").lower())]
