@@ -839,6 +839,10 @@ table.cmp td { vertical-align: top; }
 .tb-theirs .tb-n { padding: 0 6px; line-height: 20px; }
 .tb-n { padding: 0 6px; line-height: 20px; }
 .tb-gh { display: flex; align-items: center; gap: 8px; }
+.acc-tabs { margin-bottom: 10px; flex-wrap: wrap; }
+.acc-table td { vertical-align: top; }
+.lg-ok { color: var(--green); }
+.lg-bad { color: var(--c-hf); }
 .tb-gh .small { font-weight: 400; }
 select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 .hbtn.on { color: var(--orange-t); }

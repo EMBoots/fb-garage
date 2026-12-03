@@ -102,6 +102,13 @@ folder, so a backup of that folder includes them. Up to 40 MB a file. The text i
 - **Roles**: under **Manage accounts › Roles**, a role is a set of permissions (so far: **Upload manuals**). A "Manual uploader" role exists
   from the start. Tick a role next to an account to give it that permission, untick to take it away; it applies the next time they load the page.
   Admins always have every permission. Only admins can remove manuals.
+- **Groups**: **Manage accounts › Groups** lists every group (people make their own in the Toolbox to share tools). Tick roles on a
+  group and everyone in it gets them; then only admins can change who's in it.
+- **Sign-in log**: **Manage accounts** shows each account's last sign-in and last activity; the **Sign-in log** tab lists every attempt
+  (filter by account or failed only). It's kept 90 days in `data/logins.json`.
+- **Privacy & terms**: the page at `/legal.html` is public and linked from the sign-in page. Before inviting people you don't know well,
+  fill in **Manage accounts › Site** (who runs it, a contact email, where the server is). If you're in the EU / UK or invite people
+  there, the privacy rules (GDPR) apply even to a hobby site with outsiders on it. The page is a sensible template, not legal advice.
 
 Names and password hashes (scrypt, never plain text) live in `data/accounts.json` on the NAS. Sign-ins last 30 days. Repeated wrong passwords are slowed down (after 5 tries: 30 s, doubling, up to 15 min) and logged with the visitor's IP.
 

@@ -158,9 +158,16 @@ data/cars/<car>/car.json                  a car: details, paint, manuals, owner,
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
 data/users/<user>/toolbox.json            that person's tools (all their cars) and parts owned together
-data/groups.json                          groups of people who share tools
+data/groups.json                          groups of people who share tools (an admin can give a group roles)
+data/logins.json                          sign-in log (time, name, worked or not, IP, browser; kept 90 days)
+data/site.json                            who runs the site + contact, shown on the Privacy & terms page
 data/cars/<car>/files/                    photos / PDFs attached to service history entries (+ index.json)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
-Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account; the only permission so far is **Upload manuals**.
+Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account, or give to a whole group
+(Manage accounts › Groups: everyone in it gets them); the only permission so far is **Upload manuals**.
+Manage accounts also shows each account's last sign-in (time, IP, browser) and last activity, and a **Sign-in log** of every attempt.
+**Privacy & terms** (`/legal.html`, linked from the sign-in page and Help) is public. Before you invite people outside your friends,
+fill in who runs the site and a contact address under Manage accounts › **Site**. The text is a reasonable starting point for a small
+private site, not legal advice.
 Before the first sign-in, a single-user garage may still be in `data/users/local/`; it moves into the first admin account.
