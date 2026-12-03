@@ -81,7 +81,8 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   (· Paid). Warranty terms and other small print are left out. The car parts are picked from the work itself. Check the fields and save.
   Photos are cleaned up before reading (shadows, folds, stains); for the best result take the photo straight on, in good light, with
   the page filling the picture. Several files picked together count as one report (e.g. a 2-page invoice).
-- **Reports & photos** in the job form attach more files to any entry (only empty fields get filled in). The originals are kept on the
+- **Reports & photos** in the job form has two buttons: **📄 Scan a report** reads another invoice / receipt into the entry (only empty
+  fields get filled in), **📷 Add photos** just attaches pictures of the job or the parts (nothing is read, nothing changes). The originals are kept on the
   server (NAS); entries show a preview, click it to open the full file. iPhone **HEIC** photos work too: they're converted in the
   browser and a JPEG copy is kept next to the original so they open in any browser (*original HEIC* link under the text). The read text is under *Text of …* on the entry; fix OCR mistakes
   in the form. Removing a file or deleting the entry deletes the stored file.
