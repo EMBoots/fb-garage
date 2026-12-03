@@ -297,6 +297,9 @@ const BOILER = /warrant|authori[sz]|\blien\b|responsib|liab(le|ility)|refund|han
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** a word, a part number or a joiner; anything else is likely OCR noise from a stain, a logo or the table lines */
 const goodToken = (w) => /^[A-Za-z][a-z]{2,}[.,:;)]?$|^[A-Z][A-Za-z]{2,}[.,:]?$|^\(?[A-Z0-9][A-Za-z0-9/.-]*\d[A-Za-z0-9/.-]*$|^[A-Za-z]{1,3}\d[\w-]*$|^(&|-|\/|a|A|of|to|in|on|at|or|by|w\/|x|A\/C|AC|LF|RF|LR|RR|OE|OEM)$|^\$?\d[\d,]*(\.\d{2})?$/.test(w);
+// capitals that do belong at the end of a job line
+const ABBR = new Set(['AC', 'OE', 'OEM', 'ABS', 'ATF', 'BMW', 'CV', 'CVT', 'DOT', 'ECM', 'ECU', 'EGR', 'EVAP', 'HID', 'IAC', 'LED', 'LF', 'LR', 'MAF', 'MAP',
+  'OBD', 'PCM', 'PCV', 'RF', 'RR', 'SRS', 'TCM', 'TPMS', 'TPS', 'VIN', 'VVT', 'HVAC', 'CEL', 'GM', 'VW', 'LH', 'RH', 'FWD', 'RWD', 'AWD', 'II']);
 /** text up to where OCR noise starts (two noise tokens in a row), without trailing prices */
 function cleanDesc(s) {
   const ws = s.replace(/[|~=_«»“”©®°*]+/g, ' ').trim().split(/\s+/);
@@ -308,7 +311,12 @@ function cleanDesc(s) {
     if (next.length === 2 && next.every(goodToken) && next.some(w => /^[A-Za-z][a-z]{2,}/.test(w))) continue;
     break;
   }
-  while (out.length && (/^\$?\d[\d,]*(\.\d{2})?$|^[-&/]$/.test(out[out.length - 1]))) out.pop();
+  // specks and stains next to a line read as capitals ("Condenser ERE", "… CONE"): in a line written in normal case, drop
+  // ALL-CAPS scraps at the end unless they're a known abbreviation. A line that's all capitals is left alone.
+  const caps = (w) => /^[A-Z]{2,}[.,:]?$/.test(w) && !ABBR.has(w.replace(/[.,:]$/, ''));
+  const trim = () => { while (out.length && (/^\$?\d[\d,]*(\.\d{2})?$|^[-&/]$/.test(out[out.length - 1]))) out.pop(); };
+  trim();
+  if (out.some(w => /[a-z]/.test(w))) while (out.length > 1 && caps(out[out.length - 1])) { out.pop(); trim(); }
   return out.join(' ').replace(/\s*&\s*/g, ' & ').replace(/&(?=[A-Za-z])/g, '& ').trim();
 }
 

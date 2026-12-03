@@ -369,7 +369,8 @@ opens the copy and its text panel links the original. Returns `{pages, thumb (48
 - Lines of small print (`BOILER`: warranty, authorization, lien, refunds…) are dropped first.
 - The invoice's own job list: numbered jobs (`1 - Remove & Replace …`) and `Labor:` / `Part:` / `Sublet:` / fee lines (an item needs a
   description; "Parts $214.50" alone is a summary). `cleanDesc()` keeps words / part numbers up to where OCR noise starts (two non-word
-  tokens in a row) and drops trailing prices; `lineAmount()` takes the last $ amount (a missing point, "$17500", is read as $175.00).
+  tokens in a row) and drops trailing prices and, on a line in normal case, trailing ALL-CAPS scraps (a stain read as "ERE" / "CONE";
+  known abbreviations in `ABBR` stay); `lineAmount()` takes the last $ amount (a missing point, "$17500", is read as $175.00).
   Without such a list: lines with work verbs (`WORK`), also cleaned. Title = the numbered jobs, else `JOBS` labels, else the first work line.
 - who: a known chain, else the header line (first 18) with the best score: shop words (`BIZ`: Auto, Service, Repair, Import…) × 2 +
   company suffix (Inc., LLC…) + share of real words; text after a second column is cut (`COLUMN`: Invoice, Service Advisor, Date…).
