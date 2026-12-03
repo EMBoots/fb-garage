@@ -296,6 +296,11 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   updateShop(id, fields) {
     const s = this.data.shopping.find(x => x.id === id);
     if (!s) return;
+    // owned together: a new buyer moves out of `owners` and the old one stays an owner (it's still theirs too)
+    const was = s.buyer;
+    if ('buyer' in fields && (s.owners || []).length && fields.buyer !== was && !('owners' in fields)) {
+      fields = { ...fields, owners: [...new Set([...s.owners, was].filter(u => u && u !== fields.buyer))] };
+    }
     Object.assign(s, fields, { updated: now() });
     // whoever marks it ordered / in hand bought it, unless someone was already named
     if (fields.status && fields.status !== 'need' && !s.buyer && !('buyer' in fields) && this.me) s.buyer = this.me;

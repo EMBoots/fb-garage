@@ -359,6 +359,11 @@ changed back. Runs on any car you can open, when it loads and on every workspace
 are imported like tools, as `kind: "part"` unless the item is a Tool, with `coowners = owners` and the same `keptAt`. The item's values are
 copied again only when they change on the list (`from.sync` = JSON of the last copied `[owners, keptAt]`), so a "kept at" changed in the
 toolbox stays; the shopping row shows the toolbox entry's `keptAt` once it exists (`shopKept`). Emptying `owners` hides (`gone`) a part.
+**Server side too:** the client import only writes the signed-in person's own toolbox, so a buyer who never opened the car never got the
+item (and their co-owners never saw it). `store.put_workspace` therefore runs `sync_bought(car, ws, skip=saver)` after every save:
+`import_bought()` (a Python copy of `importBought`; keep the two in step, `from.sync` is the same JSON text) for the car's owner and each
+share, except the saver, whose browser does it. Changing an item's buyer while it has `owners` keeps the old buyer as an owner
+(`Workspace.updateShop`).
 
 ### Groups: `data/groups.json`
 `{ "groups": { id (10 hex): { id, name, owner, members: [user], created } } }` (store.py: `groups_for`, `create_group`, `update_group`,

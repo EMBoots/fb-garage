@@ -580,6 +580,10 @@ def put_workspace(user, car_id, doc, base_rev):
         write_json(os.path.join(car_dir(car_id), "workspace.json"), new)
         if merged is not None:
             merged["rev"] = new["rev"]
+        try:   # bought tools / shared parts go into the buyer's toolbox even if the buyer never opens this car
+            sync_bought(load_car(car_id), new, skip=norm_user(user))
+        except Exception as e:   # never fail a workspace save over this
+            print(f"[toolbox] import for {car_id} failed: {e}", flush=True)
         return new["rev"], merged
 
 
@@ -741,6 +745,73 @@ def shared_tools_sig(user):
     raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}:{','.join(t['groups'])}" for t in shared_tools(user))
     raw += "|" + "|".join(f"{g['id']}:{g['name']}:{','.join(g['members'])}" for g in groups_for(user))
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def _iso_ms():
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+
+def import_bought(tb, car, shopping, projects, me):
+    """The server's copy of Toolbox.importBought (toolbox.js; keep the two in step): put the car's shopping items that `me`
+    bought into `me`'s toolbox `tb` (tools; parts / supplies with `owners`), hide ones `me` no longer holds, and copy
+    `owners` / `keptAt` when they changed on the list (`from.sync`). Returns True if `tb` changed."""
+    changed = False
+    by_id = {t["id"]: t for t in tb["tools"]}
+    valid = set(_accounts()["users"])
+    for s in shopping:
+        if not isinstance(s, dict) or not s.get("name") or not isinstance(s.get("id"), str):
+            continue
+        owners = [u for u in s.get("owners") or [] if isinstance(u, str) and u != me]
+        wanted = s.get("kind") == "tool" or bool(owners)
+        tid = f"shop-{car['id']}-{s['id']}"
+        ex = by_id.get(tid)
+        if not wanted or (s.get("buyer") and s["buyer"] != me):
+            if ex and not ex.get("gone"):
+                ex["gone"], ex["updated"], changed = True, _iso_ms(), True
+            continue
+        if s.get("status") == "need" or (s.get("buyer") or car.get("owner")) != me:
+            continue
+        kind = "tool" if s.get("kind") == "tool" else "part"
+        kept = s.get("keptAt") if isinstance(s.get("keptAt"), str) else ""
+        sync = json.dumps([owners, kept], separators=(",", ":"), ensure_ascii=False)   # same text as JSON.stringify
+        if ex:
+            if ex.get("gone"):
+                ex["gone"], ex["updated"], changed = False, _iso_ms(), True
+            if (ex.get("kind") or "tool") != kind:
+                ex["kind"], ex["updated"], changed = kind, _iso_ms(), True
+            frm = ex.get("from") if isinstance(ex.get("from"), dict) else {}
+            if (frm.get("sync") or '[[],""]') != sync:
+                ex["coowners"] = _share_list(owners, me, valid)
+                ex["keptAt"] = kept if kept in ("", "floats") or kept in valid else ""
+                ex["from"] = dict(frm, sync=sync)
+                ex["updated"], changed = _iso_ms(), True
+            continue
+        if tid in tb["deleted"]:
+            continue
+        pj = next((x for x in projects if isinstance(x, dict) and x.get("id") == s.get("project")), None) if s.get("project") else None
+        t = _clean_tool({"id": tid, "kind": kind, "name": s["name"], "brand": "", "pn": s.get("pn") or "", "price": s.get("price") or "",
+                         "url": s.get("url") or "", "img": s.get("img") or "", "source": s.get("source") or "", "notes": s.get("notes") or "",
+                         "acquired": str(s.get("updated") or _iso_ms())[:10], "coowners": owners, "keptAt": kept,
+                         "from": {"car": car["id"], "carName": car.get("name") or "", "shop": s["id"], "project": s.get("project") or None,
+                                  "projectTitle": (pj or {}).get("title") or "", "sync": sync},
+                         "created": _iso_ms(), "updated": _iso_ms()}, me, valid)
+        tb["tools"].insert(0, t)
+        by_id[tid] = t
+        changed = True
+    return changed
+
+
+def sync_bought(car, ws, skip=None):
+    """Run import_bought for everyone on the car (owner + shares) except `skip` (whose own browser does it)."""
+    if not car:
+        return
+    people = [car.get("owner")] + [x.get("user") for x in car.get("shares") or []]
+    for me in dict.fromkeys(u for u in people if u and u != skip and user_exists(u)):
+        with _lock:
+            tb = get_toolbox(me)
+            if import_bought(tb, car, ws.get("shopping") or [], ws.get("projects") or [], me):
+                tb["rev"] = int(tb["rev"]) + 1
+                write_json(toolbox_path(me), tb)
 
 
 CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired", "keptAt")

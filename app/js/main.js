@@ -3281,6 +3281,8 @@ function toolNote(s, pad) {
   if (s.kind !== 'tool') return '';
   const mine = car && toolbox.fromShop(car.id, s.id);
   if (mine) return `<div class="small tb-note" style="padding-left:${pad}px">🧰 In your toolbox</div>`;
+  const co = car && toolbox.tool(Toolbox.shopId(car.id, s.id));   // bought by someone else, co-owned with you
+  if (co?.co) return `<div class="small tb-note" style="padding-left:${pad}px">🧰 In your toolbox (co-owned with ${esc(co.owner)})</div>`;
   const o = s.status === 'need' && toolbox.owned(s.name);
   return !o ? '' : o.co ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 You co-own “${esc(o.name)}” with ${esc(o.owner)}</div>`
     : o.owner ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 ${esc(o.owner)} shares “${esc(o.name)}” with you</div>`
