@@ -3,12 +3,16 @@
 //    that are just a scanned picture are rendered (pdf.js) and read with OCR. Also makes a small JPEG preview.
 //  - parseReport(text): best guesses for date, mileage, shop, total, what was done, and which parts of the car.
 // Both libraries load from the CDN only when a report is scanned (Tesseract's English data is ~3 MB, cached after).
+// iPhone photos (HEIC) are decoded with heic-to (libheif in a worker, ~3 MB, loaded only for a HEIC file) and get a JPEG copy, because
+// most browsers other than Safari can't show HEIC.
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js';
 const TESS_LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 // fonts PDFs name without embedding them (Helvetica…) and character maps for CJK text
 const PDFJS_FILES = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
+const HEIC = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/heic-to.min.js';
+const COPY_MAX = 4096;   // long side of the JPEG copy of a HEIC photo
 export const MAX_PAGES = 20;
 const OCR_WIDTH = 2400;   // long side a page / photo is scaled to before OCR
 const THUMB = 480;
@@ -48,9 +52,25 @@ function pdfLines(items) {
   return rows.sort((a, b) => b.y - a.y).map(r => r.parts.sort((a, b) => a.x - b.x).map(p => p.s.trim()).join('  ')).join('\n');
 }
 
+/** is this file a HEIC / HEIF picture (iPhone photos)? Checked from its first bytes, not the name. */
+export async function isHeic(file) {
+  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const tag = (a, z) => String.fromCharCode(...b.slice(a, z));
+  return tag(4, 8) === 'ftyp' && ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'].includes(tag(8, 12));
+}
+/** a HEIC photo → ImageBitmap: the browser's own decoder if it has one (Safari), else heic-to */
+async function heicBitmap(file, report) {
+  try { return await createImageBitmap(file); } catch { /* not built in */ }
+  report('Photo: loading the HEIC decoder…');
+  const { heicTo } = await import(HEIC);
+  report('Photo: converting the HEIC photo…');
+  return heicTo({ blob: file, type: 'bitmap' });
+}
+
 /**
  * Read a photo or PDF. report(message) is called with progress text.
- * → { pages: [text per page], thumb: Blob|null (JPEG preview), kind: 'pdf'|'image', note?: string }
+ * → { pages: [text per page], thumb: Blob|null (JPEG preview), copy: Blob|null (JPEG of a HEIC photo, to show it anywhere),
+ *     kind: 'pdf'|'image', note?: string }
  */
 export async function readDocument(file, report = () => {}) {
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
@@ -87,14 +107,17 @@ export async function readDocument(file, report = () => {}) {
       return { pages, thumb, kind: 'pdf', note: doc.numPages > n ? `Only the first ${n} of ${doc.numPages} pages were read.` : '' };
     }
     label = 'Photo';
-    let bmp;
-    try { bmp = await createImageBitmap(file); } catch {
-      return { pages: [''], thumb: null, kind: 'image', note: "This browser can't open that picture format (HEIC?), so its text wasn't read. It's still attached." };
+    const heic = await isHeic(file);
+    let bmp, copy = null;
+    try { bmp = heic ? await heicBitmap(file, report) : await createImageBitmap(file); } catch (e) {
+      return { pages: [''], thumb: null, copy: null, kind: 'image',
+        note: `Couldn't open that picture${heic ? ` (HEIC: ${e?.message || e})` : ''}, so its text wasn't read. It's still attached.` };
     }
+    if (heic) copy = await toBlob(drawScaled(bmp, bmp.width, bmp.height, COPY_MAX), 'image/jpeg', 0.9);
     const thumb = await toBlob(drawScaled(bmp, bmp.width, bmp.height, THUMB));
     const text = await ocr(drawScaled(bmp, bmp.width, bmp.height, OCR_WIDTH));
     bmp.close?.();
-    return { pages: [text.trim()], thumb, kind: 'image' };
+    return { pages: [text.trim()], thumb, copy, kind: 'image' };
   } finally {
     worker?.terminate();
   }

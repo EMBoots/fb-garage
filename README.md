@@ -79,7 +79,8 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   entry is filled in: what was done, date, mileage, the shop (and whether it is a dealer), the total, invoice # and the work lines as notes, and the car parts it
   mentions. Check the fields and save. Several files picked together count as one report (e.g. a 2-page invoice).
 - **Reports & photos** in the job form attach more files to any entry (only empty fields get filled in). The originals are kept on the
-  server (NAS); entries show a preview, click it to open the full file. The read text is under *Text of …* on the entry; fix OCR mistakes
+  server (NAS); entries show a preview, click it to open the full file. iPhone **HEIC** photos work too: they're converted in the
+  browser and a JPEG copy is kept next to the original so they open in any browser (*original HEIC* link under the text). The read text is under *Text of …* on the entry; fix OCR mistakes
   in the form. Removing a file or deleting the entry deletes the stored file.
 - **Search**: the box above the timeline searches titles, shops, notes, parts and the scanned text (matches are highlighted and the text
   opens). The left panel's filter and the top search box (Ctrl+K) search scanned text too.

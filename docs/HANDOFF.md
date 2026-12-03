@@ -174,7 +174,7 @@ Without manuals the app still runs: the 3D model, notes, lists, paint and RockAu
 "No manuals linked".
 
 Internet is needed in the browser for CDN libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6, and when scanning a
-report pdf.js 4.10.38 + Tesseract.js 5.1.1 with its English data, all via jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
+report pdf.js 4.10.38 + Tesseract.js 5.1.1 with its English data (+ heic-to 1.6.7 for HEIC photos), all via jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
 
 Port: 8765 by default; override with env `GARAGE_PORT` (or `PORT`). The server refuses to start if the port is
 taken (prints a message) – this is intentional, see §11.
@@ -353,12 +353,14 @@ it, so it's counted in `spent` like any part, and also shows in the project's To
 ### Service report files: `data/cars/<carId>/files/`
 `<16 hex>.<ext>` + `index.json` (`{ id: { id, name, type, size, created, by } }`). Types are sniffed from the first bytes (JPEG, PNG, WebP,
 GIF, HEIC, PDF; anything else → 400), max 40 MB (`store.FILE_MAX`). History entries reference them in
-`"docs": [{ "id", "thumb" (preview JPEG file id | null), "name", "type", "size", "pages", "text" (read text, ≤ 60k chars, editable),
+`"docs": [{ "id", "thumb" (preview JPEG file id | null), "view" (JPEG copy of a HEIC photo | null; opened instead of the original), "name", "type", "size", "pages", "text" (read text, ≤ 60k chars, editable),
 "scanned": ISO, "note" }]`. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
 **Reading** is in the browser (`app/js/scan.js`; the server stays stdlib-only and the NAS does no OCR): `readDocument(file, report)` → PDF
 text layer per page via pdf.js 4.10.38 (with `standard_fonts/` + `cmaps/` from the CDN), pages with < 40 characters of text are rendered
-and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int); photos are OCR'd at ≤ 2400 px; max 20 pages; HEIC photos can't be decoded by
-most browsers, so they're stored but not read (a note says so). Returns `{pages, thumb (480 px JPEG), kind, note}`.
+and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int); photos are OCR'd at ≤ 2400 px; max 20 pages; HEIC / HEIF photos (`isHeic()`: `ftyp`
+brand from the first bytes) use the browser's own decoder if it has one (Safari), else heic-to 1.6.7 (libheif in a worker, ~3 MB, loaded
+only for a HEIC file; LGPL, used unmodified from the CDN), and get a JPEG copy (≤ 4096 px) because other browsers can't show HEIC; the card
+opens the copy and its text panel links the original. Returns `{pages, thumb (480 px JPEG), copy (JPEG | null), kind, note}`.
 `parseReport(text, carParts())` → `{title (job labels from the JOBS table, not counting "recommended" lines), date (labelled first), mileage
 (out > in > largest), who (known chain or the header line), by (dealer if a car brand is in who, else shop), kind, cost (total line, not
 subtotal / parts / labor / tax), notes (Invoice # + work lines), parts (top 4 by name / term hits)}`.
@@ -781,7 +783,7 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   **Board** toggle: three columns with counts and cost totals (planned = "est."); drag a card to Done → "Status: … → Done" in its log and an end
   date; click a card → full card with "▴ Less"; "total spent" excludes planned jobs. Drags can be simulated in the console by dispatching
   `dragstart` / `dragover` / `drop` with one `DataTransfer` (types `text/x-history`, `text/x-project`).
-- Scanned reports: draw an invoice on a canvas (shop name, `Date: 03/14/2025`, `Mileage Out: 142,318`, work lines, `TOTAL DUE $396.05`) and set it on `#hscan input` with a DataTransfer → the form fills in; a minimal hand-written PDF (Helvetica text) goes through pdf.js without OCR. Search the VIN from the scan in `#hq` → 1 match, highlighted. Cancel deletes newly added files; deleting the entry 404s its files.
+- Scanned reports: draw an invoice on a canvas (shop name, `Date: 03/14/2025`, `Mileage Out: 142,318`, work lines, `TOTAL DUE $396.05`) and set it on `#hscan input` with a DataTransfer → the form fills in; a minimal hand-written PDF (Helvetica text) goes through pdf.js without OCR. Search the VIN from the scan in `#hq` → 1 match, highlighted. Cancel deletes newly added files; deleting the entry 404s its files. HEIC: fetch libheif's `examples/example.heic` (raw.githubusercontent.com allows CORS) into a File → original + JPEG copy (`view`) + preview stored, card opens the JPEG.
   Co-owners: a second account on `127.0.0.1:<port>` (cookies are per host, so the `localhost` tab stays signed in) sees the tool under
   Co-owned with others, edits it, Leave. Reset `car.mileage` afterwards (scanned mileage raises it).
 - Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
