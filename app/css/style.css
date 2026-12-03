@@ -563,7 +563,19 @@ table.cmp td { vertical-align: top; }
 .acc-sec { font-weight: 500; color: var(--text); margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .up-job { background: var(--panel); border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; }
 .up-job .progress { margin: 6px 0 3px; }
-.mn-lemon-f { display: block; width: 100%; height: 58vh; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+/* Manuals dialog: with LEMON open the card widens and LEMON fills a column right of the list (stacked on phones) */
+.mn-split { display: flex; gap: 14px; }
+.mn-main { flex: 1; min-width: 0; }
+#mn-lemon:empty { display: none; }
+.modal-card.mn-side { width: min(1600px, 100%); height: 88vh; }
+.mn-side #modal-body { flex: 1; min-height: 0; overflow: hidden; display: flex; }
+.mn-side .mn-split { flex: 1; min-height: 0; }
+.mn-side .mn-main { flex: 0 0 clamp(330px, 34%, 520px); overflow: auto; padding-right: 6px; }
+.mn-side #mn-lemon { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--line-d); padding-left: 14px; }
+.mn-side #mn-table td { white-space: normal; }   /* the list column is narrow: wrap names and status instead of running off */
+.mn-lemon-h { display: flex; align-items: center; gap: 10px; }
+.mn-lemon-tip { margin-bottom: 2px; }
+.mn-lemon-f { display: block; width: 100%; flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
 #mn-up.drop-on { outline: 2px dashed var(--orange); outline-offset: 4px; border-radius: 4px; }
 .mn-opt { align-items: flex-start; gap: 6px; margin-bottom: 3px; flex-wrap: nowrap; } .mn-opt span { min-width: 0; flex: 1; } .mn-opt input { margin-top: 1px; flex: none; }
 .stable input[type=checkbox] { width: auto; height: auto; accent-color: var(--blue); }
@@ -801,7 +813,12 @@ table.cmp td { vertical-align: top; }
 
   /* dialogs fill the screen */
   .modal { padding: 0; align-items: stretch; }
-  .modal-card, .modal-card.narrow { width: 100%; max-height: none; height: 100%; border-radius: 0; border: none; }
+  .modal-card, .modal-card.narrow, .modal-card.mn-side { width: 100%; max-height: none; height: 100%; border-radius: 0; border: none; }
+  .mn-side #modal-body { overflow: auto; display: block; }
+  .mn-split { flex-direction: column; }
+  .mn-side .mn-main { flex: none; overflow: visible; padding-right: 0; }
+  .mn-side #mn-lemon { border-left: none; padding-left: 0; border-top: 1px solid var(--line-d); padding-top: 10px; }
+  .mn-lemon-f { flex: none; height: 75vh; }
   .modal-h { border-radius: 0; height: 44px; }
   .form-grid { grid-template-columns: 1fr; gap: 3px; }
   .form-grid > label { text-align: left; margin-top: 6px; }
