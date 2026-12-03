@@ -103,6 +103,11 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     (privacy policy, cookies, terms of use, disclaimers; who runs it from Manage accounts › Site); **a last-login log** in the admin panel →
     sign-in log + last sign-in / last active columns; **roles and groups with the existing permissions** → Manage accounts got tabs
     (Accounts / Roles / Groups / Sign-in log / Site) and groups can carry roles (§5 Accounts). The legal text is a template, not legal advice.
+25. **Bulk 3D models** for testers whose exact car isn't known ("Audis from 1990-present … a difference between an S5, an A4 Avant and a TT
+    … without blowing through tokens … about 10 major brands"); the 3D shape needn't change much between generations. Agreed plan: three
+    tiers (§7 Model catalog). Brands: **BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, Volkswagen, Cadillac**, US market,
+    1990 to today, one line per generation (414 rows → 579 models). Also a VIN lookup (NHTSA vPIC) and a gallery page. Bulk manual install
+    was discussed (one upload of several LEMON zips) but not built yet.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -163,6 +168,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
 | **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
+| **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs; mid-engine cars (R8, C8) use a front-engine stand-in |
 | Automated tests | none (manual browser testing only) |
 
 ---
@@ -233,7 +239,11 @@ app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
 app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, projects, history, shopping, finder, toolbox, post-its, gizmo
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
-app/js/car.js             parametric low-poly car builder + TEMPLATES (one parameter set per model) + shared edge materials
+app/js/car.js             parametric low-poly car builder + TEMPLATES (one parameter set per model) + shared edge materials + resolveAuto (tiers)
+app/js/catalog.js         model catalog: BODY / LAYOUTS / generic bodies, derive() (row → build parameters), parseEngine, body/drive words
+app/js/models/<brand>.js  one line per generation for each brand (audi, bmw, buick, cadillac, chevrolet, gmc, mercedes, pontiac, subaru,
+                          volkswagen; gm.js = the shared GM look)
+app/gallery.html          3D model gallery (every model of a brand as pictures + "Try a car"); signed in only; Help › 3D model gallery
 app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
 app/js/workspace.js       per-car store (notes, checklists, shopping, history, projects), autosave + sync, clipper inbox, URL helpers
@@ -310,7 +320,9 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
     "engine": "5.7L LT1", "trans": "4L60-E", "vin": "", "mileage": "",
     "manuals": ["v8", "base"],
     "rockauto": "https://www.rockauto.com/en/catalog/cadillac,1994,fleetwood,5.7l+v8,1027381",
-    "template": "fleetwood94",
+    "template": "fleetwood94"  (or "auto": resolved at runtime, §7 Model catalog),
+    "body": "" | BODY key (sedan, coupe, conv, hatch3, hatch5, wagon, suv, pickup2, pickup4, van; used with "auto"),
+    "shape": { body, drive, engine, config } (optional, from the VIN lookup: NHTSA's body class / drive / engine mapped to our terms),
     "partsgeek": "" (optional override; default derived: https://www.partsgeek.com/catalog/<year>/<make_slug>/<model_slug>),
     "paint": { "body": "#6d1a2a", "roof": "#2b1418", "interior": "#8a6e57", "finish": "metallic",
                "overrides": { "<partId>": "#hex" }, "overrideFinish": { "<partId>": "paint|primer" } }
@@ -468,6 +480,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/partsgeek/types?car=<id>&q=` | matching PartsGeek part types for the car (catalog cached 30 days in `data/partsgeek/<year>_<make>_<model>.json`) |
 | GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
+| GET | `/api/vehicle/vin?vin=` | NHTSA vPIC decode (17 chars, no I/O/Q; cached 30 days in memory): `{ vin, year, make, model, trim, engine, trans, bodyClass, driveType, shape: {body, drive, engine, config} }`; 404 when NHTSA doesn't know it, 502 when it can't be reached |
 | GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
 **Auth model:** everything except `/login.html`, `/legal.html`, `/api/legal`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
@@ -685,6 +698,36 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   then pick it in Car settings › 3D model (gone after a reload). Look from all sides with X-ray on: parts poking through panels mean a
   parameter is off (usually `hoodLen`, `hoodY` or `rideHeight`).
 
+### Model catalog – 3D models for whole brands (`catalog.js`, `models/*.js`, `resolveAuto` in car.js)
+A car whose `template` is **`'auto'`** (Add car's default for any car that isn't picked from the Car list) gets its model from
+`resolveAuto(car)` → `{ key, over, tier, why }`; `tplKey(car)` is the key, `specFor` merges `over` last. Tiers, first match wins:
+- **own** (tier 3): a hand-built `TEMPLATES` entry with `info` whose make, years and model match, the same style if a body is asked for,
+  and every word of its `info.trim` (except body words) in the car's text.
+- **catalog** (tier 2): `CATALOG_INDEX[make]` rows whose model name or alias regex (`a`) matches the model (or model + trim); the generation
+  covering the year, else the nearest. Body: the car's `body`, else the maker's body name in the text (`named`: "EXT", "allroad"), else body
+  words (`bodyFromText`: Avant / Touring / Cabrio / Crew Cab / Sportback…), else the closest the row offers (`SIMILAR`: a "4 door" Golf → hatch5).
+  Drive from `car.shape.drive` or drive words (`driveFromText`: quattro, xDrive, 4MATIC, 4Motion, 4x4, Z71, K1500…) picks the row's `alt`.
+  The engine label is matched against the row's `engines` (exact label → its params); other text sets V / inline / boxer + turbo only when it
+  names a layout (`engineOver`), never a non-boxer on a Subaru.
+- **generic** (tier 1): `generic/<body>` (dims in `GENERIC`) + the brand's `look()` + `shapeParams(car.shape)` + the engine text.
+Rows are positional (format at the top of catalog.js). Brand file = `{ make, look(year, style, layout) → params, models: [rows] }`. Order
+matters when aliases overlap (WRX before Impreza, Encore GX before Encore, Atlas Cross Sport before Atlas, Yukon XL before Yukon).
+`derive()` works out everything else from wheelbase / length / width / height, layout (`LAYOUTS`: fwd, fwdi, awdt, fwdl, awdl, boxer, rwd,
+awdr, rwds, awds, rwdl, rwdf, rear, truck, truckr, suvf, suvi, vanr; each sets drive, engine mount, suspension, frame…) and era:
+overhang split (`FRONT`), hood length (`HOOD`), wheel size, ride height, hood height (low cars: `max(0.66, 0.66 + (1.42 − H)·0.6)` of the
+roof so a 1.2 m Corvette's engine fits), glass rakes by era, roof length; `fit()` then keeps a lift body's roof ≥ 0.6 m, a sedan's trunk
+≥ 0.38 m and a pickup's cab ahead of the bed. A hatch named Sportback / Gran Coupe / Coupe… gets a fastback (backlight 24°): the TT,
+A5/A7 Sportback, 4 Series Gran Coupe, Arteon, and Corvette C4-C7 / Camaro and Firebird 3rd-4th gen are `hatch3:Coupe` / `hatch5:…`.
+New builder styles for it: **`convertible`** (a coupe with a fabric top: roof slab + C pillars in `topColor` or near-black, no B pillar,
+2 doors) and **`van`** (lift-style roof, like an SUV). Mid-engine cars (R8, C8 `rear` layout) still get a front engine.
+**Checking**: every template × first/last year must build (1169 builds); hood clearance = for every part of the engine / cooling / fuel /
+electrical layers (not wiring, distributor, radiator hoses) sampled along its length against the sloped hood line, nothing > 4 cm above
+it (0 of 590 now; the hand-built templates pass too). Then look at each brand in `/gallery.html` (3/4 front, side, 3/4 rear).
+UI: Add car has a VIN row (`lookupVin` → fills year / make / model / trim / engine / transmission, `shape` and `body`), make / model datalists
+(`BRANDS`, `catalogModels(index, make, year)`), **Body** select and **3D model** = `modelOptions()` (Automatic, hand-built, generic bodies)
+with a note saying which tier was used (`autoNote`). The Car tab's 3D model panel has the same, with Body shown only for Automatic; editing
+year / make / model / trim / engine rebuilds the model when the resolved key or overrides change. `manualCrit` uses the resolved template.
+
 ### parts.js
 - `LAYERS` (14): body, glass, lights, interior, engine, cooling, fuel, electrical, drivetrain, suspension, brakes, exhaust, frame, wheels.
 - `PARTS` (118): `{ id, name, layer, terms: [exact manual component titles], kw: [looser "title contains" keywords], ra: 'RockAuto query', tools: ['Harbor Freight queries'] }`.
@@ -837,7 +880,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 2. **More cars**: owner has 3. For each: upload its LEMON zip (Garage › Manuals…, or `tools/add_manual.py`); Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry
    (wheelbase, overhangs, track, heights, layout options). Ideas: per-car parameter overrides stored on the car (tweak dimensions in
-   Car settings without code), more engine shapes (rotary, diesel; boxer is done), dual-rear-wheel pickups, a van style.
+   Car settings without code), more engine shapes (rotary, diesel, mid-engine; boxer is done), dual-rear-wheel pickups. Done since: the van and convertible styles
+   and the model catalog (§7). Next ideas: more brands (Ford, Toyota, Honda, Nissan… = one `models/<brand>.js` each), EVs (no engine bay),
+   **bulk manual install** (upload several LEMON zips at once, each matched to make / model / years by its folder name).
 4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
    - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
    - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.

@@ -10,8 +10,9 @@
 // ---------------------------------------------------------------- parameters
 // Any parameter left out comes from DEFAULTS (a generic compact FWD sedan).
 //   label            text in Car settings › 3D model and the Add car dialog
-//   style            'sedan' | 'coupe' | 'hatchback' | 'wagon' | 'suv' | 'pickup'
-//   doors            2 | 4 (coupe is always 2)
+//   style            'sedan' | 'coupe' | 'convertible' (coupe with a fabric top, `topColor`) | 'hatchback' | 'wagon' | 'suv' |
+//                    'van' (tall roof, short hood, tailgate) | 'pickup'
+//   doors            2 | 4 (coupe and convertible are always 2)
 // Size (metres)
 //   wheelbase        front axle to rear axle
 //   overhangF        front axle to the nose of the body (front edge of hood/fenders; bumper not included)
@@ -69,6 +70,7 @@
 
 import * as THREE from 'three';
 import { LAYER_BY_ID, PART_BY_ID } from './parts.js';
+import { buildCatalog, modelMatches, bodyFromText, driveFromText, brandFor, canonMake, norm, shapeParams, BODY } from './catalog.js';
 
 const CHROME = '#dfe3e8';
 const BLACK = '#1d1f24';
@@ -306,6 +308,73 @@ export const TEMPLATES = {
   },
 };
 
+// Generated templates (app/js/catalog.js + app/js/models/*.js): 'make/model/gen/body' keys with `gen: true`, and 'generic/<body>'
+// stand-ins with `generic: true`. They aren't listed one by one in the UI: a car with template 'auto' gets one through resolveAuto().
+const CATALOG = buildCatalog();
+Object.assign(TEMPLATES, CATALOG.templates);
+export const CATALOG_INDEX = CATALOG.index;
+const OWN = Object.entries(TEMPLATES).filter(([, t]) => t.info && !t.gen && !t.generic);
+
+/** which body (BODY key) a car is: its `body` field, else words in model / trim ("Avant", "Crew Cab"), else its VIN lookup's */
+export function carBody(car) {
+  return (BODY[car.body] && car.body) || bodyFromText(`${car.model || ''} ${car.trim || ''}`) || car.shape?.body || '';
+}
+
+/** template for a car whose template is 'auto': { key, over (extra build parameters), tier: 'own' | 'catalog' | 'generic', why } */
+export function resolveAuto(car = {}) {
+  const y = +car.year || 0, make = canonMake(car.make), text = `${car.model || ''} ${car.trim || ''}`;
+  const want = carBody(car), wantStyle = BODY[want]?.style;
+  // tier 3: a hand-built template for this exact car
+  for (const [key, t] of OWN) {
+    const i = t.info;
+    if (canonMake(i.make) !== make || !y || y < i.years[0] || y > i.years[1]) continue;
+    if (!modelMatches({ names: [norm(i.model)] }, car.model)) continue;
+    if (wantStyle && t.style !== wantStyle) continue;
+    const trimWords = norm(i.trim).split(' ').filter(w => w && !BODY_WORD.has(w));
+    if (trimWords.length && !trimWords.every(w => norm(text).split(' ').includes(w))) continue;
+    return { key, over: {}, tier: 'own', why: t.label };
+  }
+  // tier 2: a generation row of this model
+  const rows = (CATALOG_INDEX[make] || []).filter(e => modelMatches(e, car.model) || modelMatches(e, text));
+  if (rows.length) {
+    const dist = e => (y >= e.from && y <= e.to) ? 0 : Math.min(Math.abs(y - e.from), Math.abs(y - e.to));
+    // the generation covering the year (else the nearest); among those the one that has the wanted body
+    const best = Math.min(...rows.map(dist));
+    const near = rows.filter(e => dist(e) === best);
+    // the maker's own body name in the model / trim ("Escalade EXT", "A4 allroad") wins unless a body was picked
+    const words = ` ${norm(text)} `;
+    const named = e => BODY[car.body] ? '' : Object.keys(e.named || {}).find(k => words.includes(` ${e.named[k]} `)) || '';
+    const pick = near.find(named) || near.find(e => want && e.bodies.includes(want)) || near.find(e => wantStyle && e.bodies.some(b => BODY[b].style === wantStyle)) || near[0];
+    const b = named(pick) || ((want && pick.bodies.includes(want)) ? want : pick.bodies.find(x => BODY[x].style === wantStyle)
+      || (SIMILAR[want] || []).find(x => pick.bodies.includes(x)) || pick.bodies[0]);
+    const key = `${pick.base}/${b}`, t = TEMPLATES[key];
+    const drive = car.shape?.drive || driveFromText(text);
+    // an engine that isn't one of the generation's listed options (e.g. from a VIN lookup) still sets the engine layout
+    const listed = !car.engine || car.engine === t.info.engine || (t.engines || []).some(o => o.label === car.engine);
+    const eng = listed ? {} : car.shape?.engine === car.engine ? shapeParams({ engine: car.shape.engine, config: car.shape.config }) : engineOver(car.engine);
+    if (t.engine === 'boxer' && eng.engine && eng.engine !== 'boxer') delete eng.engine;
+    return { key, over: { ...((drive && t.alt?.[drive]) || {}), ...eng }, tier: 'catalog', why: t.label };
+  }
+  // tier 1: generic body in the brand's look, with the VIN lookup's drivetrain and engine
+  const b = want || 'sedan', brand = brandFor(car.make);
+  const look = brand?.look?.(y || 2010, BODY[b].style, '') || {};
+  const over = { ...look, ...shapeParams(car.shape || {}), ...(car.engine ? engineOver(car.engine) : {}) };
+  return { key: `generic/${b}`, over, tier: 'generic', why: TEMPLATES[`generic/${b}`].label };
+}
+/** the next best body when a generation doesn't come in the asked-for one (a "4 door" Golf is the 5-door hatch) */
+const SIMILAR = { sedan: ['hatch5', 'wagon'], hatch5: ['sedan', 'wagon'], wagon: ['hatch5', 'suv'], coupe: ['hatch3', 'conv'], hatch3: ['coupe', 'hatch5'],
+  conv: ['coupe', 'hatch3'], pickup2: ['pickup4'], pickup4: ['pickup2'], suv: ['wagon', 'van'], van: ['suv'] };
+const BODY_WORD = new Set(['wagon', 'sedan', 'coupe', 'hatchback', 'convertible']);
+/** a typed engine text on a generic body: only trust it when it names the layout (V8, I4, H4…) */
+function engineOver(text) {
+  return /(v|vr|w|h|i|l|flat ?)\d{1,2}/i.test(text) ? shapeParams({ engine: text }) : {};
+}
+
+/** the template key a car actually uses (resolves 'auto') */
+export function tplKey(car = {}) {
+  return car.template === 'auto' ? resolveAuto(car).key : (TEMPLATES[car.template] ? car.template : 'fleetwood94');
+}
+
 /** the variant of a template that covers `year` (or {}) */
 export function variantFor(t, year) {
   const y = parseInt(year, 10);
@@ -332,14 +401,15 @@ export function templateInfo(key, year) {
 
 /** the full parameter set for a car (template + its model-year variant + the build parameters of its engine option + defaults) */
 export function specFor(car = {}) {
-  const t = TEMPLATES[car.template] || TEMPLATES.fleetwood94;
+  const auto = car.template === 'auto' ? resolveAuto(car) : null;
+  const t = TEMPLATES[auto ? auto.key : car.template] || TEMPLATES.fleetwood94;
   const { years, info, ...yearParams } = variantFor(t, car.year);
-  const { info: _info, variants: _variants, engines: _engines, transmissions: _trans, ...params } = t;
+  const { info: _info, variants: _variants, engines: _engines, transmissions: _trans, alt: _alt, ...params } = t;
   // the car's engine text picks an engine option (exact label); its parameters (e.g. a V6 instead of a turbo four) win
   const eng = (t.engines || []).find(o => o.label === car.engine);
   const { label: _label, years: _years, ...engineParams } = eng || {};
-  const S = { ...DEFAULTS, ...params, ...yearParams, ...engineParams };
-  if (S.style === 'coupe') S.doors = 2;
+  const S = { ...DEFAULTS, ...params, ...yearParams, ...engineParams, ...(auto?.over || {}) };
+  if (S.style === 'coupe' || S.style === 'convertible') S.doors = 2;
   if (S.drive === 'rwd' || S.drive === '4x4') S.engineMount = 'longitudinal';
   return S;
 }
@@ -486,7 +556,8 @@ export function buildCar(car = {}) {
 
   // ================= LAYOUT (stations derived from the parameters)
   const style = S.style;
-  const lift = ['hatchback', 'wagon', 'suv'].includes(style);    // rear glass is part of a hatch / tailgate
+  const lift = ['hatchback', 'wagon', 'suv', 'van'].includes(style);    // rear glass is part of a hatch / tailgate
+  const soft = style === 'convertible';                                  // fabric top instead of a painted roof
   const pickup = style === 'pickup';
   const twoDoor = S.doors <= 2;
   const xF = (S.wheelbase + S.overhangR - S.overhangF) / 2 - 0.13, xR = xF - S.wheelbase;
@@ -535,6 +606,7 @@ export function buildCar(car = {}) {
   });
 
   const paint = { color: car.paint?.body || S.paint, metal: 0.35, rough: 0.35, paintRole: 'body' };
+  const fabric = { color: S.topColor || '#202124', rough: 0.95, metal: 0 };   // convertible top
   const chrome = { color: CHROME, metal: 0.9, rough: 0.2 };
   const chromeTrim = S.bumpers === 'chrome';
   const molding = S.sideMolding ?? chromeTrim;
@@ -580,11 +652,11 @@ export function buildCar(car = {}) {
     // pillars
     add('roof', slab(aX, S.hoodY + 0.02, wsTopX, topY, 0.07, 0.06, s * (ZB - 0.05)), paint);                     // A pillar
     const bp = twoDoor ? dX : bX;
-    add('roof', box(0.07, topY - belt(bp), 0.05).translate(bp - 0.015, (topY + belt(bp)) / 2, s * (ZB - 0.03)), paint); // B pillar
+    if (!soft) add('roof', box(0.07, topY - belt(bp), 0.05).translate(bp - 0.015, (topY + belt(bp)) / 2, s * (ZB - 0.03)), paint); // B pillar
     const pX = roofRearX + (lift ? 0.12 : 0.08);                                                                    // C / D pillar
-    add('roof', sidePanel(polyShape([[pX, belt(pX)], [blBotX, blBotY - 0.015], [roofRearX, S.roofY], [pX, S.roofY]]), ZB - 0.07, 0.06, s), paint);
+    add('roof', sidePanel(polyShape([[pX, belt(pX)], [blBotX, blBotY - 0.015], [roofRearX, S.roofY], [pX, S.roofY]]), ZB - 0.07, 0.06, s), soft ? fabric : paint);
   });
-  add('roof', slab(wsTopX, S.roofY, roofRearX, S.roofY, 2 * ZB - 0.04, 0.05), paint);
+  add('roof', slab(wsTopX, S.roofY, roofRearX, S.roofY, 2 * ZB - 0.04, 0.05), soft ? fabric : paint);
   const clad = { color: '#1b1c1f', rough: 0.85, metal: 0 };   // unpainted textured plastic
   if (S.cladding) {
     // wheel-arch flares: a band around each arch, standing proud of the body side

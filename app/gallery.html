@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <title>3D model gallery · Peeg</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/theme.js"></script>
+  <script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+  <style>
+    body { overflow: auto; background: var(--area); }
+    .gal { padding: 16px 20px 60px; }
+    .gal-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .gal-h img { width: 28px; height: 28px; }
+    .gal-h h1 { font-size: 18px; margin: 0 10px 0 0; }
+    .gal-try { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0 14px; }
+    .gal-try .field { width: auto; }
+    .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+    .gal-card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .gal-card img { display: block; width: 100%; aspect-ratio: 36 / 22; background: var(--viewport); }
+    .gal-card .t { padding: 6px 8px 2px; font-weight: 500; }
+    .gal-card .k { padding: 0 8px 7px; color: var(--text3); font-size: 11px; font-family: var(--mono); }
+    .gal-card.big { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+    .gal-card.big img { aspect-ratio: auto; }
+    .gal-card.big .info { padding: 10px 12px; }
+  </style>
+</head>
+<body>
+<div class="gal">
+  <div class="gal-h"><img src="/icons/logo-128.png" alt=""><h1>3D model gallery</h1>
+    <select class="field" id="mk" style="width:auto"></select>
+    <div class="grp" id="view"><button data-v="front" class="on">3/4 front</button><button data-v="side">Side</button><button data-v="rear">3/4 rear</button></div>
+    <span class="small" id="count"></span><span class="spacer"></span><a href="/">Back to Peeg</a></div>
+  <div class="small">Every 3D model of a brand, to check the generated ones at a glance. Models come from one line per generation in
+    <code>app/js/models/&lt;brand&gt;.js</code> (see <code>app/js/catalog.js</code>); hand-built ones are in <code>app/js/car.js</code>.</div>
+  <div class="gal-try"><b>Try a car:</b>
+    <input class="field" id="ty" placeholder="Year" size="5"><input class="field" id="tm" placeholder="Make" size="10">
+    <input class="field" id="to" placeholder="Model" size="14"><input class="field" id="tt" placeholder="Trim" size="12">
+    <select class="field" id="tb"></select><button class="btn primary" id="tgo">Show</button><span class="small" id="tres"></span></div>
+  <div class="gal-grid" id="grid"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { buildCar, TEMPLATES, resolveAuto, specFor } from '/js/car.js';
+import { BRANDS, BODY } from '/js/catalog.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const W = 720, H = 440;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--viewport').trim() || '#393939');
+scene.add(new THREE.HemisphereLight('#ffffff', '#444444', 1.6));
+const sun = new THREE.DirectionalLight('#ffffff', 1.6); sun.position.set(4, 8, 5); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(5, 48), new THREE.MeshStandardMaterial({ color: '#000', transparent: true, opacity: 0.18 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(28, W / H, 0.1, 100);
+let view = 'front';
+
+function snapshot(car) {
+  const { root } = buildCar(car);
+  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const d = Math.max(size.x, size.z * 1.6) * 1.75;
+  const dir = { front: [0.72, 0.32, 0.62], side: [0, 0.12, 1], rear: [-0.72, 0.32, 0.62] }[view];
+  camera.position.set(mid.x + dir[0] * d, mid.y + dir[1] * d + 0.3, mid.z + dir[2] * d);
+  camera.lookAt(mid.x, mid.y * 0.8, mid.z);
+  scene.add(root);
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  scene.remove(root);
+  root.traverse(o => { o.geometry?.dispose?.(); if (o.material && !o.userData.isEdge) o.material.dispose?.(); });
+  return url;
+}
+
+const groups = [['own', 'Hand-built models'], ['generic', 'Generic bodies'], ...BRANDS.map(b => [b.make, b.make])];
+$('#mk').innerHTML = groups.map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
+$('#mk').value = localStorage.getItem('garage:gallery') || 'Audi';
+$('#tb').innerHTML = `<option value="">Body: automatic</option>` + Object.entries(BODY).map(([k, b]) => `<option value="${k}">${b.name}</option>`).join('');
+
+function keysFor(g) {
+  return Object.entries(TEMPLATES).filter(([, t]) => g === 'own' ? !t.gen && !t.generic : g === 'generic' ? t.generic : t.gen && t.info.make === g).map(([k]) => k);
+}
+const facts = (S) => [S.style, S.drive.toUpperCase(), `${S.engine === 'v' ? 'V' : S.engine === 'boxer' ? 'H' : 'I'}${S.cylinders}${S.turbo ? ' turbo' : ''}`,
+  `wb ${S.wheelbase.toFixed(2)} m`].join(' · ');
+
+let run = 0;
+async function draw() {
+  const g = $('#mk').value, my = ++run, keys = keysFor(g);
+  localStorage.setItem('garage:gallery', g);
+  $('#count').textContent = `${keys.length} models`;
+  const grid = $('#grid');
+  grid.innerHTML = keys.map(k => `<div class="gal-card"><img alt=""><div class="t">${esc(TEMPLATES[k].label)}</div><div class="k">${esc(k)}</div></div>`).join('');
+  const cards = [...grid.children];
+  for (let i = 0; i < keys.length; i++) {
+    if (my !== run) return;
+    const t = TEMPLATES[keys[i]];
+    const car = { template: keys[i], year: t.info?.years?.[0] || 2015 };
+    try {
+      cards[i].querySelector('img').src = snapshot(car);
+      cards[i].querySelector('.k').textContent = `${keys[i]} · ${facts(specFor(car))}`;
+    } catch (e) { cards[i].querySelector('.k').textContent = `${keys[i]} · ERROR ${e.message}`; console.error(keys[i], e); }
+    await new Promise(r => setTimeout(r, 0));
+  }
+}
+$('#mk').onchange = draw;
+document.querySelectorAll('#view button').forEach(b => b.onclick = () => {
+  view = b.dataset.v;
+  document.querySelectorAll('#view button').forEach(x => x.classList.toggle('on', x === b));
+  draw();
+});
+$('#tgo').onclick = () => {
+  const car = { template: 'auto', year: +$('#ty').value || 0, make: $('#tm').value, model: $('#to').value, trim: $('#tt').value, body: $('#tb').value };
+  const r = resolveAuto(car), S = specFor(car);
+  $('#tres').textContent = '';
+  document.querySelector('.gal-card.big')?.remove();
+  const el = document.createElement('div');
+  el.className = 'gal-card big';
+  el.innerHTML = `<img alt="" src="${snapshot(car)}"><div class="info"><div class="t" style="padding:0 0 4px">${esc(r.why)}</div>
+    <div class="small">${esc({ own: 'Hand-built model', catalog: 'Model catalog', generic: 'Generic body (not in the catalog)' }[r.tier])}</div>
+    <div class="k" style="padding:6px 0 0">${esc(r.key)}<br>${esc(facts(S))}</div></div>`;
+  $('#grid').prepend(el);
+};
+draw();
+</script>
+</body>
+</html>

@@ -23,6 +23,9 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   The app is called **Peeg** (logo + icons from the owner's artwork in `docs/brand/`); the selection / accent colour is Peeg yellow `#FFCD05`
   (`--orange` for fills, `--orange-t` for text, which is darker in the light theme).
   There's a light theme too: use the CSS variables for every gray/border/accent (never a literal gray) so both themes work.
+- **New 3D models:** a whole brand or generation = lines in `app/js/models/<brand>.js` (row format at the top of `app/js/catalog.js`;
+  a new brand file also goes in `BRANDS` there). Use the maker's dimensions, then check every model builds and look at it in `/gallery.html`.
+  A hand-built model for one specific car is a `TEMPLATES` entry in `app/js/car.js` (it wins over the catalog for that car).
 - **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.
 - **Accounts & sharing:** `store.py` (accounts, roles/permissions, sessions, cars with owner/shares, workspace merge). New permissions go in `store.PERMISSIONS`; check them server-side with `Handler.need(user, perm)`. Every API write needs the `X-Garage: 1` header and a signed-in session. Never commit `data/accounts.json` / `sessions.json`.
 - **Manual uploads:** chunked upload → `tools/add_manual.py` (`inspect_zip`, `install_zip`, `remove_manual`) in a background thread; the CLI uses the same functions.

@@ -1,0 +1,43 @@
+// Cadillac (US market), 1990-2026. Row format: see app/js/catalog.js. Sizes in mm from the maker's data (approximate).
+// The hand-built fleetwood94 template in car.js covers the 1993-96 RWD Fleetwood.
+import { gmLook } from './gm.js';
+const DV = '^(sedan de ?ville|coupe de ?ville|de ?ville|dhs|dts)\\b';
+export default {
+  make: 'Cadillac',
+  look: (y, style, lk) => gmLook(y, style, lk, { grille: 'chrome', paint: '#2c2f36', interior: '#4a4038', ornament: true, ornamentTo: 2000, discFrom: 1990 }),
+  models: [
+    ['Brougham', 'D-body', 1990, 1992, 'sedan', 3086, 5613, 1940, 1450, 'rwdl', '5.0L V8|5.7L V8', { bumpers: 'chrome', vinylTop: true, roofColor: '#2a2526' }],
+    ['Fleetwood', 'C-body', 1990, 1992, 'sedan coupe', 2878, 5140, 1840, 1400, 'fwdi', '4.5L V8|4.9L V8'],
+    ['DeVille', 'C-body', 1990, 1993, 'sedan coupe', 2878, 5180, 1840, 1400, 'fwdi', '4.9L V8|4.5L V8', { a: DV }],
+    ['DeVille', 'K-body', 1994, 1999, 'sedan', 2891, 5328, 1950, 1440, 'fwdi', '4.6L V8|4.9L V8', { a: DV }],
+    ['DeVille', 'G-body', 2000, 2005, 'sedan', 2929, 5258, 1890, 1440, 'fwdi', '4.6L V8', { a: DV }],
+    ['DTS', 'G-body', 2006, 2011, 'sedan', 2936, 5275, 1900, 1463, 'fwdi', '4.6L V8', { a: '^dts' }],
+    ['Seville', 'K-body', 1990, 1991, 'sedan', 2746, 5050, 1830, 1360, 'fwdi', '4.5L V8|4.9L V8', { a: '^(sts|sls)\\b' }],
+    ['Seville', 'K-body', 1992, 1997, 'sedan', 2814, 5110, 1890, 1380, 'fwdi', '4.6L V8|4.9L V8', { a: '^(sts|sls)\\b' }],
+    ['Seville', 'G-body', 1998, 2004, 'sedan', 2850, 5019, 1905, 1415, 'fwdi', '4.6L V8', { a: '^(sts|sls)\\b' }],
+    ['Eldorado', 'E-body', 1990, 1991, 'coupe', 2746, 4970, 1830, 1360, 'fwdi', '4.5L V8|4.9L V8', { a: '^(etc|esc)\\b' }],
+    ['Eldorado', 'E-body', 1992, 2002, 'coupe', 2746, 5100, 1910, 1365, 'fwdi', '4.6L V8|4.9L V8', { a: '^(etc|esc)\\b' }],
+    ['Allante', 'V-body', 1990, 1993, 'conv', 2525, 4544, 1864, 1328, 'fwdi', '4.5L V8|4.6L V8'],
+    ['Catera', 'V-body', 1997, 2001, 'sedan', 2730, 4930, 1785, 1450, 'rwds', '3.0L V6'],
+    ['CTS', 'Sigma', 2003, 2007, 'sedan', 2880, 4830, 1793, 1440, 'rwds', '3.2L V6|3.6L V6|2.8L V6|5.7L V8|6.0L V8'],
+    ['CTS', 'Sigma II', 2008, 2013, 'sedan coupe wagon:Sport_Wagon', 2880, 4866, 1842, 1470, 'rwds/awds', '3.6L V6|3.0L V6|6.2L V8 supercharged'],
+    ['CTS', 'Alpha', 2014, 2019, 'sedan', 2910, 4966, 1833, 1454, 'rwds/awds', '2.0L I4 turbo|3.6L V6|3.6L V6 turbo|6.2L V8 supercharged'],
+    ['STS', 'Sigma', 2005, 2011, 'sedan', 2957, 4986, 1844, 1463, 'rwds/awds', '3.6L V6|4.6L V8|4.4L V8 supercharged'],
+    ['XLR', 'Y-body', 2004, 2009, 'conv', 2685, 4513, 1836, 1279, 'rwds', '4.6L V8|4.4L V8 supercharged', { topColor: '#9aa0a6' }],
+    ['ATS', 'Alpha', 2013, 2019, 'sedan coupe', 2775, 4643, 1805, 1422, 'rwds/awds', '2.0L I4 turbo|2.5L I4|3.6L V6|3.6L V6 turbo'],
+    ['CT4', 'Alpha', 2020, 2026, 'sedan', 2775, 4755, 1815, 1422, 'rwds/awds', '2.0L I4 turbo|2.7L I4 turbo|3.6L V6 turbo'],
+    ['CT5', 'Alpha II', 2020, 2026, 'sedan', 2947, 4924, 1883, 1452, 'rwds/awds', '2.0L I4 turbo|3.0L V6 turbo|6.2L V8 supercharged'],
+    ['CT6', 'Omega', 2016, 2020, 'sedan', 3109, 5182, 1880, 1472, 'rwds/awds', '2.0L I4 turbo|3.6L V6|3.0L V6 turbo|4.2L V8 turbo'],
+    ['XTS', 'Epsilon II', 2013, 2019, 'sedan', 2837, 5131, 1852, 1501, 'fwdi/awdt', '3.6L V6|3.6L V6 turbo'],
+    ['Escalade', 'GMT400', 1999, 2000, 'suv', 2954, 5126, 1956, 1890, 'suvf', '5.7L V8'],
+    ['Escalade', 'GMT800', 2002, 2006, 'suv pickup4:EXT', 2946, 5052, 2004, 1946, 'suvf', '6.0L V8|5.3L V8', { a: '^escalade (esv|ext)' }],
+    ['Escalade', 'GMT900', 2007, 2014, 'suv pickup4:EXT', 2946, 5143, 2007, 1887, 'suvf', '6.2L V8|6.0L V8 hybrid', { a: '^escalade (esv|ext)' }],
+    ['Escalade', 'K2XX', 2015, 2020, 'suv', 2946, 5179, 2045, 1889, 'suvf', '6.2L V8', { a: '^escalade esv' }],
+    ['Escalade', 'T1XX', 2021, 2026, 'suv', 3071, 5382, 2059, 1948, 'suvi', '6.2L V8|3.0L I6 turbo diesel', { a: '^escalade esv' }],
+    ['SRX', 'Sigma', 2004, 2009, 'suv', 2957, 4950, 1844, 1722, 'rwds/awds', '3.6L V6|4.6L V8'],
+    ['SRX', 'Theta', 2010, 2016, 'suv', 2807, 4834, 1910, 1669, 'fwdi/awdt', '3.0L V6|3.6L V6|2.8L V6 turbo'],
+    ['XT4', 'E2XX', 2019, 2025, 'suv', 2779, 4600, 1880, 1626, 'fwdi/awdt', '2.0L I4 turbo'],
+    ['XT5', 'C1XX', 2017, 2025, 'suv', 2857, 4815, 1903, 1700, 'fwdi/awdt', '3.6L V6|2.0L I4 turbo'],
+    ['XT6', 'C1XX', 2020, 2025, 'suv', 2863, 5050, 1964, 1775, 'fwdi/awdt', '3.6L V6|2.0L I4 turbo'],
+  ],
+};

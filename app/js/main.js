@@ -2,7 +2,8 @@ import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps, manualFits } from './manual.js';
 import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl, safeUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
-import { TEMPLATES, templateInfo, templateOptions } from './car.js';
+import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_INDEX } from './car.js';
+import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
 import { readDocument, preparePhoto, parseReport } from './scan.js';
 
@@ -299,8 +300,8 @@ const optionLabels = (key, year, kind) => templateOptions(key, year, kind).map(o
 
 /** What a manual has to match for a car (see manualFits): its year, make, model, and the model years of its 3D model's generation
  *  when that model is the same make (a "closest body" stand-in for another car doesn't narrow the years). */
-function manualCrit({ year, make, model, template }) {
-  const info = TEMPLATES[template]?.info;
+function manualCrit({ year, make, model, template, trim, body, shape }) {
+  const info = TEMPLATES[template === 'auto' ? tplKey({ year, make, model, template, trim, body, shape }) : template]?.info;
   const same = info && String(make || '').trim().toLowerCase() === info.make.toLowerCase();
   return { year, make, model, years: same ? info.years : null };
 }
@@ -326,17 +327,40 @@ function manualChecks(box, { checked = [], label = (k) => esc(MANUAL_LABEL[k]), 
   return self;
 }
 
+/** 3D model <option>s: Automatic first, then the hand-built models and the generic bodies (the generated catalog is reached through Automatic) */
+function modelOptions(sel) {
+  const own = Object.entries(TEMPLATES).filter(([, t]) => !t.gen && !t.generic), gen = Object.entries(TEMPLATES).filter(([, t]) => t.generic);
+  const o = ([k, t]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(t.label)}</option>`;
+  return `<option value="auto" ${sel === 'auto' ? 'selected' : ''}>Automatic (from year, make, model and body)</option>
+    <optgroup label="Hand-built models">${own.map(o).join('')}</optgroup><optgroup label="Generic bodies">${gen.map(o).join('')}</optgroup>`;
+}
+const TIER_NOTE = { own: 'hand-built model', catalog: 'from the model catalog', generic: "generic body: this exact car isn't in the catalog yet" };
+/** one line saying which 3D model 'auto' picks for a car */
+function autoNote(c) {
+  const r = resolveAuto(c);
+  return `${esc(r.why)} <span class="faint">· ${TIER_NOTE[r.tier]}</span>`;
+}
+const BODY_OPTS = (sel) => `<option value="">Automatic</option>` + Object.entries(BODY).map(([k, b]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${b.name}</option>`).join('');
+/** NHTSA VIN lookup (through the server) → { year, make, model, trim, engine, trans, shape } */
+async function lookupVin(vin) {
+  const v = String(vin || '').trim().toUpperCase();
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v)) throw new Error('A VIN has 17 letters and numbers (no I, O or Q)');
+  return api('/api/vehicle/vin?vin=' + v);
+}
+
 function openAddCar() {
   // cars that have their own 3D model, by make / model
-  const known = Object.entries(TEMPLATES).filter(([, t]) => t.info)
+  const known = Object.entries(TEMPLATES).filter(([, t]) => t.info && !t.gen)
     .sort(([, a], [, b]) => `${a.info.make} ${a.info.model}`.localeCompare(`${b.info.make} ${b.info.model}`));
   openModal('Add a car to the garage', `
     <div class="form-grid">
       <label>Car</label><select class="field" id="nc-pick"><option value="">Other car: type it in below</option>${known.map(([k, t]) => `<option value="${k}">${esc(t.info.make)} ${esc(t.info.model)} (${esc(t.info.gen)}, ${t.info.years[0]}–${t.info.years[1]})</option>`).join('')}</select>
-      <label></label><span class="small" id="nc-pick-s">Cars with their own 3D model. Pick yours to fill in the details, then choose its model year.</span>
+      <label></label><span class="small" id="nc-pick-s">Cars with a hand-built 3D model. Pick yours to fill in the details, then choose its model year. Any other car: type it in, or look up its VIN.</span>
+      <label>VIN</label><div class="row"><input class="field" id="nc-vin" placeholder="17 characters (optional)" maxlength="17" style="font-family:var(--mono);text-transform:uppercase"><button class="btn" id="nc-vinb">Look up</button></div>
+      <label></label><span class="small" id="nc-vin-s">Fills in the year, make, model, body and engine from NHTSA's free VIN decoder.</span>
       <label>Year</label><div><input class="field" id="nc-year" type="number" min="1950" max="2030" placeholder="2006"><select class="field hidden" id="nc-ysel"></select></div>
-      <label>Make</label><input class="field" id="nc-make" placeholder="Honda">
-      <label>Model</label><input class="field" id="nc-model" placeholder="Civic">
+      <label>Make</label><input class="field" id="nc-make" placeholder="Honda" list="nc-makes"><datalist id="nc-makes">${BRANDS.map(b => `<option value="${esc(b.make)}">`).join('')}</datalist>
+      <label>Model</label><input class="field" id="nc-model" placeholder="Civic" list="nc-models"><datalist id="nc-models"></datalist>
       <label>Trim</label><input class="field" id="nc-trim" placeholder="EX">
       <label>Engine</label><div><select class="field hidden" id="nc-esel"></select><input class="field" id="nc-engine" placeholder="1.8L L4"></div>
       <label>Transmission</label><div><select class="field hidden" id="nc-tsel"></select><input class="field" id="nc-trans" placeholder="5-speed auto"></div>
@@ -345,8 +369,9 @@ function openAddCar() {
       <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
       <label>Manuals</label><div class="checklist-box" id="nc-manuals"></div>
-      <label>3D model</label><select class="field" id="nc-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${k === 'compact-fwd' ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
-      <label></label><span class="small">Set by the Car pick above. For a car without its own model, choose the closest body as a stand-in.</span>
+      <label>Body</label><select class="field" id="nc-body">${BODY_OPTS('')}</select>
+      <label>3D model</label><select class="field" id="nc-tpl">${modelOptions('auto')}</select>
+      <label></label><span class="small" id="nc-3d"></span>
     </div>
     <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="nc-cancel">Cancel</button><button class="btn primary" id="nc-go">Add car</button></div>`, true);
   let raUrl = '';
@@ -354,8 +379,12 @@ function openAddCar() {
   const auto = { 'nc-paint': $('#nc-paint').value };
   const fill = (id, v) => { const el = $('#' + id); if (!el.value || el.value === auto[id]) { el.value = v || ''; auto[id] = el.value; } };
   const yearVal = () => ($('#nc-pick').value ? $('#nc-ysel').value : $('#nc-year').value);
+  let shape = null;   // drivetrain / engine from a VIN lookup
+  const draft = () => ({ year: yearVal(), make: $('#nc-make').value, model: $('#nc-model').value, trim: $('#nc-trim').value,
+    engine: $('#nc-engine').value, body: $('#nc-body').value, shape, template: $('#nc-tpl').value });
   const fillYear = () => {
-    const k = $('#nc-pick').value, y = $('#nc-ysel').value, info = k && templateInfo(k, y);
+    const tpl = $('#nc-tpl').value, k = $('#nc-pick').value || (tpl === 'auto' ? tplKey(draft()) : '');
+    const y = yearVal(), info = k && templateInfo(k, y);
     for (const [id, sid, kind, field] of [['nc-engine', 'nc-esel', 'engines', 'engine'], ['nc-trans', 'nc-tsel', 'transmissions', 'trans']]) {
       const el = $('#' + id), opts = info ? optionLabels(k, y, kind) : [];
       if (info) {
@@ -370,10 +399,34 @@ function openAddCar() {
   };
   // manuals: only the ones for this car (make + model, and the year in its generation), re-checked as the details change
   const mans = manualChecks($('#nc-manuals'), { foot: `<span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span>` });
-  const syncManuals = () => mans.set(manualCrit({ year: yearVal(), make: $('#nc-make').value, model: $('#nc-model').value, template: $('#nc-tpl').value }));
-  ['#nc-year', '#nc-make', '#nc-model'].forEach(s => $(s).addEventListener('input', syncManuals));
-  $('#nc-tpl').addEventListener('change', syncManuals);
+  const syncManuals = () => mans.set(manualCrit(draft()));
+  // which 3D model Automatic picks, and the model names the catalog knows for this make
+  let lastKey = '';
+  const sync3d = () => {
+    const d = draft();
+    $('#nc-3d').innerHTML = d.template === 'auto' ? (d.make || d.model ? '→ ' + autoNote(d) : 'Type the year, make and model (or look up the VIN) to pick a 3D model.') : 'Set by the Car pick above, or chosen here.';
+    $('#nc-models').innerHTML = catalogModels(CATALOG_INDEX, d.make, d.year).map(m => `<option value="${esc(m)}">`).join('');
+    const key = d.template === 'auto' ? tplKey(d) : '';
+    if (key !== lastKey && !$('#nc-pick').value) { lastKey = key; fillYear(); }
+  };
+  ['#nc-year', '#nc-make', '#nc-model', '#nc-trim'].forEach(s => $(s).addEventListener('input', debounce(() => { syncManuals(); sync3d(); }, 250)));
+  ['#nc-tpl', '#nc-body'].forEach(s => $(s).addEventListener('change', () => { syncManuals(); sync3d(); }));
   syncManuals();
+  sync3d();
+  $('#nc-vinb').onclick = async () => {
+    $('#nc-vin-s').innerHTML = '<span class="spinner"></span> asking NHTSA…';
+    try {
+      const r = await lookupVin($('#nc-vin').value);
+      if ($('#nc-pick').value) { $('#nc-pick').value = ''; $('#nc-pick').onchange(); }
+      $('#nc-year').value = r.year || '';
+      for (const [id, v] of [['nc-make', r.make], ['nc-model', r.model], ['nc-trim', r.trim], ['nc-engine', r.engine], ['nc-trans', r.trans]]) if (v) { $('#' + id).value = v; auto[id] = v; }
+      shape = r.shape || null;
+      if (r.shape?.body) $('#nc-body').value = r.shape.body;
+      $('#nc-tpl').value = 'auto';
+      $('#nc-vin-s').textContent = `${r.year} ${r.make} ${r.model}${r.trim ? ' ' + r.trim : ''}${r.bodyClass ? ' · ' + r.bodyClass : ''}${r.driveType ? ' · ' + r.driveType : ''}`;
+      syncManuals(); sync3d();
+    } catch (e) { $('#nc-vin-s').textContent = 'Lookup failed: ' + e.message; }
+  };
   $('#nc-pick').onchange = () => {
     const k = $('#nc-pick').value, t = TEMPLATES[k];
     $('#nc-year').classList.toggle('hidden', !!k);
@@ -383,14 +436,16 @@ function openAddCar() {
     const years = Array.from({ length: b - a + 1 }, (_, i) => b - i);
     $('#nc-ysel').innerHTML = `<option value="">Model year…</option>` + years.map(y => `<option value="${y}" ${y === keep ? 'selected' : ''}>${y}</option>`).join('');
     $('#nc-tpl').value = k;
+    $('#nc-body').value = '';
     fill('nc-make', t.info.make);
     fill('nc-model', t.info.model);
     fill('nc-trim', t.info.trim);
     if (t.paint) fill('nc-paint', t.paint);
     fillYear();
     if (!$('#nc-ysel').value) $('#nc-ysel').focus();
+    sync3d();
   };
-  $('#nc-ysel').onchange = fillYear;
+  $('#nc-ysel').onchange = () => { fillYear(); sync3d(); };
   $('#nc-cancel').onclick = closeModal;
   $('#nc-ra').onclick = async () => {
     const y = yearVal(), mk = $('#nc-make').value, md = $('#nc-model').value;
@@ -413,7 +468,8 @@ function openAddCar() {
     const body = {
       year: y, make: mk, model: md, trim: $('#nc-trim').value.trim(), engine: $('#nc-engine').value.trim(), trans: $('#nc-trans').value.trim(),
       nickname: $('#nc-nick').value.trim(), name: `${y} ${mk} ${md}${$('#nc-trim').value.trim() ? ' ' + $('#nc-trim').value.trim() : ''}`,
-      manuals: mans.value, rockauto: raUrl, template: $('#nc-tpl').value,
+      manuals: mans.value, rockauto: raUrl, template: $('#nc-tpl').value, body: $('#nc-body').value, vin: $('#nc-vin').value.trim().toUpperCase(),
+      ...(shape ? { shape } : {}),
       paint: { body: $('#nc-paint').value, roof: $('#nc-paint').value, interior: '#5a5048', finish: 'metallic', overrides: {} },
     };
     try {
@@ -568,6 +624,7 @@ function openMenu(name, anchor) {
       { label: 'Manuals…', go: openManuals },
       { label: 'Browser clipper (Amazon, Harbor Freight)…', go: showClipperHelp },
       { label: 'Send links from your phone…', go: showPhoneHelp },
+      { label: '3D model gallery', go: () => window.open('/gallery.html', '_blank', 'noopener') },
       { sep: 1 },
       { label: 'Privacy & terms', go: () => window.open('/legal.html', '_blank', 'noopener') },
     ],
@@ -2038,23 +2095,25 @@ function propsCar(sc) {
   const fields = [['name', 'Name'], ['nickname', 'Nickname'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['trim', 'Trim'], ['engine', 'Engine'], ['trans', 'Transmission'], ['vin', 'VIN'], ['mileage', 'Mileage']];
   const choice = { engine: 'engines', trans: 'transmissions' };
   v.innerHTML = fields.map(([k, l]) => `<div class="prop"><label>${l}</label>${choice[k] ? `<div><select class="field hidden" data-sel="${k}"></select>` : ''}<input class="field" data-k="${k}" value="${esc(car[k] ?? '')}" ${k === 'vin' ? 'style="font-family:var(--mono)"' : ''}>${choice[k] ? '</div>' : ''}</div>`).join('');
-  const t = TEMPLATES[car.template];
+  const t = () => TEMPLATES[tplKey(car)];
   // engine / transmission dropdowns list what this car's model offered in its year; a pick goes through the text field's handler
   const syncChoices = () => Object.entries(choice).forEach(([k, kind]) => {
     const inp = $(`[data-k="${k}"]`, v);
-    choiceField(inp, $(`[data-sel="${k}"]`, v), optionLabels(car.template, car.year, kind), () => inp.dispatchEvent(new Event('input')));
+    choiceField(inp, $(`[data-sel="${k}"]`, v), optionLabels(tplKey(car), car.year, kind), () => inp.dispatchEvent(new Event('input')));
   });
   $$('input', v).forEach(inp => inp.oninput = debounce(() => {
-    const k = inp.dataset.k;
+    const k = inp.dataset.k, before = car.template === 'auto' ? JSON.stringify(resolveAuto(car)) : '';
     car[k] = k === 'year' ? (+inp.value || inp.value) : inp.value;
+    const autoMoved = car.template === 'auto' && JSON.stringify(resolveAuto(car)) !== before;   // Automatic now picks another model
     // rebuild the 3D model when the year picks a different variant / engine list, or the engine is one with its own build
-    carChanged({ model: (k === 'year' && !!(t?.variants || t?.engines)) || (k === 'engine' && !!t?.engines) });
-    if (k === 'year') syncChoices();
-    if (['year', 'make', 'model'].includes(k)) syncManuals();
+    carChanged({ model: autoMoved || (k === 'year' && !!(t()?.variants || t()?.engines)) || (k === 'engine' && !!t()?.engines) });
+    if (k === 'year' || autoMoved) syncChoices();
+    if (autoMoved) drawModelNote();
+    if (['year', 'make', 'model', 'trim'].includes(k)) syncManuals();
     if (['engine', 'trans'].includes(k) && state.left === 'outliner') renderLeft();
   }, 300));
   syncChoices();
-  let syncManuals = () => {};
+  let syncManuals = () => {}, drawModelNote = () => {};
 
   const m = panel(sc, 'manuals', 'Manuals', (car.manuals || []).length);
   m.innerHTML = `<div class="checklist-box"></div>
@@ -2097,9 +2156,18 @@ function propsCar(sc) {
   $('#pg-url', pgp).onchange = (e) => { car.partsgeek = e.target.value.trim().replace(/\/+$/, ''); carChanged(); };
 
   const mo = panel(sc, 'model', '3D model');
-  mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${car.template === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
-    <div class="small" style="margin-left:98px">${car.template === 'fleetwood94' && car.model !== 'Fleetwood' ? 'Stand-in body until this car gets its own model.' : 'Low-poly model with clickable parts.'}</div>`;
-  $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); };
+  mo.innerHTML = `<div class="prop"><label>Template</label><select class="field" id="tpl">${modelOptions(car.template)}</select></div>
+    <div class="prop" id="tpl-body"><label>Body</label><select class="field" id="tpl-b">${BODY_OPTS(car.body || '')}</select></div>
+    <div class="small" style="margin-left:98px" id="tpl-note"></div>`;
+  drawModelNote = () => {
+    const auto = car.template === 'auto';
+    $('#tpl-body', mo).classList.toggle('hidden', !auto);
+    $('#tpl-note', mo).innerHTML = auto ? '→ ' + autoNote(car)
+      : car.template === 'fleetwood94' && car.model !== 'Fleetwood' ? 'Stand-in body until this car gets its own model. Try Automatic.' : 'Low-poly model with clickable parts.';
+  };
+  drawModelNote();
+  $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); drawModelNote(); syncChoices(); syncManuals(); };
+  $('#tpl-b', mo).onchange = (e) => { car.body = e.target.value; carChanged({ model: true }); drawModelNote(); syncChoices(); };
 
   const g = panel(sc, 'garage', 'Garage', garage.cars.length);
   g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}<small>${c.role === 'owner' ? (c.shares?.length ? 'shared with ' + esc(c.shares.map(s => s.user).join(', ')) : 'yours') : esc(ownerLabel(c).slice(3))}</small></div>`).join('')}</div>
