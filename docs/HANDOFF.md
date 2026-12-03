@@ -90,6 +90,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     link to http(s). Then: **co-owners for tools** ("certain things are shared when working on a project"), and **scan photos / PDFs of
     service reports into the service history**, formatted like a normal entry and **searchable**. The owner is fine with storing the images on
     the NAS and using compute. → `coowners` (§5 Toolbox), `data/cars/<car>/files/` + `scan.js` (§5 Service report files).
+22. Scan fixes on a real invoice (shop / advisor, totals, dates, junk words, matched parts) and two buttons in the job form (📄 Scan a report /
+    📷 Add photos). Then: **shopping items shared between people** ("bought by me but lives at X's garage, it's our part", or "floats
+    between us"), **groups** with a group toolbox ("me and the guys use each other's tools all the time"), and the timeline line ran through
+    the year labels (fixed: `.tl-year` covers it). The owner chose to list shared parts in a **Parts** section of the toolbox (§5 Toolbox).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -142,6 +146,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
 | **Scanned service reports**: 📄 Scan a report (photos / PDFs → OCR / PDF text in the browser → a filled-in history entry), attachments in the job form, previews + scanned text on entries, search over the text (history search box, left filter, Ctrl+K) | done (tested with a canvas-drawn invoice photo and a generated text PDF; not yet with real phone photos) |
 | **Tool co-owners**: Share… › Co-owner; co-owners edit the tool's details through the owner's file and can leave | done |
+| **Parts owned together**: 👥 on a shopping item (owners + kept at) → co-owned entry in the buyer's toolbox, listed under "Parts owned together" for every owner | done (tested with two scratch accounts) |
+| **Groups**: Toolbox › Groups… (create / members / leave / delete), share tools into a group, one group-toolbox section per group | done (tested with two scratch accounts) |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
@@ -225,7 +231,7 @@ data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for 
 data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed for the Fleetwood)
 data/users/local/garage.json                    legacy single-user garage (committed; claimed by the first admin at setup)
 data/users/local/cars/fleetwood94/workspace.json the owner's original notes etc. (committed; private repo)
-data/cars/, data/accounts.json, data/sessions.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
+data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
 data/manual.db, data/tree.json                  generated, git-ignored
 manuals/                                        extracted LEMON sites, git-ignored
 .claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
@@ -330,12 +336,15 @@ A note is linked to a part if `parts` contains it **or** its body contains `[[pa
               "from": null | { "car", "carName", "shop": shoppingItemId, "project": projectId|null, "projectTitle" }, "created", "updated" }] }
 ```
 Sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools), a tool's `"shares": [user]` (can see) and
-`"coowners": [user]` (can edit). `put_toolbox` cleans the whole document (`_clean_toolbox_doc`: unknown fields dropped, text capped, links
+`"coowners": [user]` (can edit). `shares` / `shareAll` may also hold `"group:<groupId>"` (everyone in that group; only groups the owner is
+in are kept). Entries may have `"kind": "tool" | "part"` (no kind = tool) and `"keptAt": "" | "floats" | <account>` (whose garage it's in).
+**Parts** (`kind: "part"`) are only ever sent to their co-owners (never through `shares` / `shareAll` / groups) and are left out of every tool
+list and hint on the client (`toolbox.tools`, `all`, `coOwned`, `seeOnly`, `owned()`); `toolbox.parts` lists yours + co-owned ones. `put_toolbox` cleans the whole document (`_clean_toolbox_doc`: unknown fields dropped, text capped, links
 http(s) only via `safe_link`, share lists = real accounts only, not yourself; a non-object doc → 400 "bad toolbox"). `get_toolbox` skips
 malformed entries when reading, so one bad file can't break `shared_tools` for everybody (it used to: HTTP 502 for every account). `GET /api/toolbox` adds `"shared": [tool + "owner"]` = other people's tools you can see
 (`store.shared_tools`: scans every account's toolbox.json); it is never stored (`put_toolbox` drops it). Tools you co-own come with
-`"co": true`. **Co-owners** edit with `PUT /api/toolbox/co/<owner>/<toolId>` `{fields}` (only `store.CO_FIELDS`: name, brand, pn, price, url,
-img, notes, acquired; sets `updated` + `updatedBy`, bumps the owner's rev) or `{leave: true}`; the tool stays in the owner's file, so only the
+`"co": true`, and `"groups": [groupId]` = the groups (both of you in them) it's shared into; the group share lapses when either leaves. **Co-owners** edit with `PUT /api/toolbox/co/<owner>/<toolId>` `{fields}` (only `store.CO_FIELDS`: name, brand, pn, price, url,
+img, notes, acquired, keptAt; sets `updated` + `updatedBy`, bumps the owner's rev) or `{leave: true}`; the tool stays in the owner's file, so only the
 owner can delete it or change `shares` / `coowners`. Client: `toolbox.coOwned`, `toolbox.coUpdate(owner, id, fields, leave)`; `all` = own,
 then co-owned, then see-only. `/api/toolbox/rev` also returns
 `shared` (a hash of those tools' ids + updated stamps) so a change by the owner is picked up on window focus. Shared tools are read-only.
@@ -346,6 +355,17 @@ Saved like a workspace (`store.put_toolbox`: `{rev, doc}` → `{rev, merged}`, s
 buyer, the car's owner), with the fixed id `shop-<carId>-<shopId>` (so a removed one isn't imported again: its tombstone stays in `deleted`).
 If the buyer is changed to someone else, the imported tool gets `"gone": true` (hidden, not tombstoned) and comes back if the buyer is
 changed back. Runs on any car you can open, when it loads and on every workspace change/remote update (`importTools()` in main.js).
+**Owned together:** a shopping item may have `"owners": [user]` (who owns it with the buyer) and `"keptAt"`. Items with owners (any kind)
+are imported like tools, as `kind: "part"` unless the item is a Tool, with `coowners = owners` and the same `keptAt`. The item's values are
+copied again only when they change on the list (`from.sync` = JSON of the last copied `[owners, keptAt]`), so a "kept at" changed in the
+toolbox stays; the shopping row shows the toolbox entry's `keptAt` once it exists (`shopKept`). Emptying `owners` hides (`gone`) a part.
+
+### Groups: `data/groups.json`
+`{ "groups": { id (10 hex): { id, name, owner, members: [user], created } } }` (store.py: `groups_for`, `create_group`, `update_group`,
+`delete_group`; `delete_user` takes the account out of its groups). The owner is always a member. Any member can add people or rename;
+only the owner (or an admin) can take people out or delete; anyone can leave (the next member becomes owner; an empty group is deleted).
+Client: `toolbox.groups` (loaded with the toolbox and on refresh; `shared_tools_sig` covers group changes), `groupSave(id|null, body)`,
+`groupDelete`, `group(id)`, `groupTools(id)` = your tools shared into it + others' tools whose `groups` include it.
 **Projects and money:** `project.tools` holds refs `{id, name, owner}` to toolbox tools (yours or shared with you; name + owner are kept for
 people the car is shared with, who may not see that toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
 it, so it's counted in `spent` like any part, and also shows in the project's Tools section and in the toolbox ("bought for <project>").
@@ -454,6 +474,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | POST | `/api/cars/<id>/files?name=` | edit+: raw body (photo / PDF, ≤ 40 MB) → `{ id, name, type, size, created, by }` |
 | GET / DELETE | `/api/cars/<id>/files/<fileId>` | view+: the file (`Cache-Control: private, immutable`, inline) / edit+: delete it |
 | PUT | `/api/toolbox/co/<owner>/<toolId>` | co-owner: `{ fields }` → the updated tool, or `{ leave: true }` |
+| GET / POST | `/api/groups` | groups you're in / `{ name, members }` → new group (you're its owner) |
+| PUT / DELETE | `/api/groups/<id>` | member: `{ name?, members? }` (only the owner/admin can remove people) or `{ leave: true }` → `{ group }` (null once empty) / owner or admin: delete |
 
 ---
 
@@ -490,8 +512,12 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
   (`toolSel`, `toolHints` = owned tools the project's parts call for, `addProjectTool`); the project's "add a part or tool to get" form has a type,
   and asks to use the owned tool instead when you add a Tool you already have. `refreshToolboxViews()` redraws on toolbox changes.
-  Sharing: "Shared with" column (a tool's Share… button) and **Share toolbox…** both open `shareTools(tool | null)` (checkbox per account);
-  a "Shared with you" table lists others' tools with an `.owner-tag` for who bought them. Shared tools show "(bob's)" in pickers and hints.
+  Sharing: "Shared with" column (a tool's Share… button) and **Share toolbox…** both open `shareTools(tool | null)` (groups first, then a
+  checkbox / Can see / Co-owner per account); a "Shared with you" table lists others' tools (not the ones that come through a group) with an
+  `.owner-tag` for who bought them. Shared tools show "(bob's)" in pickers and hints. `shareName(u)` names "group:<id>" entries.
+  Page order: your tools, **Parts owned together** (`#tbparts`, `keptSel(people)` picker), one section per group (`.tb-gh`, `groupTools`,
+  **Share tools into it…** → `shareIntoGroup(gid)`), Co-owned with others (with a kept-at picker), Shared with you. **Groups…** →
+  `manageGroups()`. Shopping rows: 👥 (`data-a=own`) → `shareShopItem(s, done)` (owners, kept at, "tick a whole group"), line `ownNote(s)`.
 - Shared cars: `carPeople()`, `youOr(u)`, `spentSplit(pairs, inline)` (`.spent-split` lines "You / bob / Not marked" under a total),
   `buyerSel(val, attrs)` ("bought by" / "paid by" select). Used by the shopping table (under Status), project page rows (`data-shopbuy`),
   the history form ("Paid by") and cards ("paid by …"), and the totals on the shopping list, project board, project page and history.
@@ -812,6 +838,11 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   the other account's `GET /api/toolbox` has them in `shared`; bogus / own names are dropped from `shares`. Share the car → shopping Status
   gets a "bought by" picker (auto-filled when you mark it bought); totals split per person; switching a Tool item's buyer moves it between
   the two toolboxes (hidden with `gone`, back when switched back); history form has "Paid by".
+- Groups / parts owned together (two scratch accounts made through Manage accounts, driven with urllib + a cookie jar): bob creates a group
+  with jim → both `GET /api/groups`; a tool with `shares: ["group:<id>"]` reaches jim with `groups: [id]`; a `kind: "part"` in `shareAll`
+  doesn't reach jim unless he co-owns it; jim can add people but gets 403 removing them or deleting; after jim leaves, `groups` is empty.
+  In the app: 👥 on a shopping item → tick bob, kept at bob's → Have it → it's under Parts owned together for both; change Kept at in the
+  toolbox, edit the shopping item → the toolbox value stays. Delete the test accounts afterwards (that also takes them out of groups).
 - Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
   never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without
   `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the

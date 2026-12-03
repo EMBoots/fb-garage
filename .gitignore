@@ -29,6 +29,7 @@ desktop.ini
 # Accounts and sign-in sessions (password hashes) never go into git
 /data/accounts.json
 /data/sessions.json
+/data/groups.json
 /data/users/_migrated-*/
 
 # Manual zips being uploaded through the app

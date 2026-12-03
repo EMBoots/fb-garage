@@ -1075,16 +1075,17 @@ function leftToolbox(el, keepQ = '') {
   const total = toolbox.tools.reduce((a, x) => a + money(x.price), 0);
   el.innerHTML = `
     <div class="lp-head"><div class="lp-row"><input class="field lp-q" placeholder="Filter tools…" value="${esc(keepQ)}"><button class="btn primary sm" id="tb-open">Open</button></div>
-      <div class="small" style="margin-top:4px">${toolbox.tools.length} tool${toolbox.tools.length === 1 ? '' : 's'}${total ? ' · ' + fmtMoney(total) + ' paid' : ''} · yours, on every car${toolbox.coOwned.length ? ` · ${toolbox.coOwned.length} co-owned` : ''}${toolbox.shared.length - toolbox.coOwned.length ? ` · ${toolbox.shared.length - toolbox.coOwned.length} shared with you` : ''}</div></div>
+      <div class="small" style="margin-top:4px">${toolbox.tools.length} tool${toolbox.tools.length === 1 ? '' : 's'}${total ? ' · ' + fmtMoney(total) + ' paid' : ''} · yours, on every car${toolbox.coOwned.length ? ` · ${toolbox.coOwned.length} co-owned` : ''}${toolbox.seeOnly.length ? ` · ${toolbox.seeOnly.length} shared with you` : ''}${toolbox.parts.length ? ` · ${toolbox.parts.length} part${toolbox.parts.length === 1 ? '' : 's'} owned together` : ''}</div></div>
     <div class="lp-body" id="tblist"></div>`;
   $('#tb-open', el).onclick = () => openToolbox();
   const draw = () => {
     const q = $('.lp-q', el).value.toLowerCase().trim();
     const list = $('#tblist', el);
-    const xs = toolbox.all.filter(x => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.owner || ''}`.toLowerCase().includes(q)).sort((a, b) => !!a.owner - !!b.owner || a.name.localeCompare(b.name));
-    list.innerHTML = toolbox.all.length ? '' : '<div class="empty">No tools yet. Add the ones you own; tools marked bought on a shopping list show up here by themselves.</div>';
+    const hit = (x) => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.owner || ''}`.toLowerCase().includes(q);
+    const xs = [...toolbox.all.filter(hit).sort((a, b) => !!a.owner - !!b.owner || a.name.localeCompare(b.name)), ...toolbox.parts.filter(hit).sort((a, b) => a.name.localeCompare(b.name))];
+    list.innerHTML = toolbox.all.length || toolbox.parts.length ? '' : '<div class="empty">No tools yet. Add the ones you own; tools marked bought on a shopping list show up here by themselves.</div>';
     for (const x of xs) {
-      const row = h(`<div class="li li-col"><span>${esc(x.name || '(unnamed)')}</span><span class="sub">${[toolWhose(x), x.brand, x.price, toolFrom(x)].filter(Boolean).map(esc).join(' · ')}</span></div>`);
+      const row = h(`<div class="li li-col"><span>${x.kind === 'part' ? '<span class="faint">part · </span>' : ''}${esc(x.name || '(unnamed)')}</span><span class="sub">${[toolWhose(x), keptLabel(x.keptAt), x.brand, x.price, toolFrom(x)].filter(Boolean).map(esc).join(' · ')}</span></div>`);
       row.onclick = () => openToolbox({ focus: x.id });
       list.append(row);
     }
@@ -1102,11 +1103,17 @@ function openToolbox(opts = {}) {
 const toolFrom = (x) => x.from ? `bought for ${x.from.projectTitle || x.from.carName || 'a car'}` : (x.source || '');
 /** whose a tool is, for a tool from toolbox.all: '' (yours), "co-owned with bob" or "bob's" */
 const toolWhose = (x) => !x.owner ? ((x.coowners || []).length ? `co-owned with ${x.coowners.join(', ')}` : '') : x.co ? `co-owned with ${x.owner}` : `${x.owner}'s`;
+/** an entry of a share list: an account name, or "group:<id>" → "<name> group" */
+const shareName = (u) => u.startsWith('group:') ? `${toolbox.group(u.slice(6))?.name || 'a'} group` : u;
 /** a tool's sharing, for its Share button: co-owners first, then who can just see it */
 function shareLabel(x) {
-  const co = x.coowners || [], see = toolbox.sharedWith(x).filter(u => !co.includes(u));
+  const co = x.coowners || [], see = toolbox.sharedWith(x).filter(u => !co.includes(u)).map(shareName);
   return [co.length ? `co-owned with ${co.join(', ')}` : '', see.length ? `${see.join(', ')} can see` : ''].filter(Boolean).join(' · ') || 'Share…';
 }
+/** where something owned together is kept: '' | 'floats' | an account */
+const keptLabel = (k) => !k ? '' : k === 'floats' ? 'floats between you' : k === me?.user ? 'kept at your place' : `kept at ${k}'s`;
+/** a "kept at" picker for something `people` own together (set its value after creating it) */
+const keptSel = (people) => `<select class="kept" data-kept title="Whose garage it's in"><option value="">Kept at: –</option>${people.map(u => `<option value="${esc(u)}">At ${u === me.user ? 'your place' : esc(u) + "'s"}</option>`).join('')}<option value="floats">Floats between you</option></select>`;
 function renderToolbox(el, t) {
   const q = (t.q || '').toLowerCase();
   const xs = toolbox.tools.filter(x => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.source}`.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
@@ -1118,19 +1125,24 @@ function renderToolbox(el, t) {
   const sq = (x) => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.source} ${x.owner}`.toLowerCase().includes(q);
   const byOwner = (a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name);
   const coXs = toolbox.coOwned.filter(sq).sort(byOwner);
-  const theirs = toolbox.shared.filter(x => !x.co).filter(sq).sort(byOwner);
+  const theirs = toolbox.seeOnly.filter(x => !(x.groups || []).length).filter(sq).sort(byOwner);   // the rest show under their group
+  const parts = toolbox.parts.filter(sq).sort((a, b) => a.name.localeCompare(b.name));
+  const groups = toolbox.groups;
   el.innerHTML = `<div class="shop tbx">
     <h1>Toolbox</h1>
     <div class="small" style="margin:-4px 0 10px">Your tools, shared by all your cars. Tools marked <b>Ordered</b> or <b>Have it</b> on a shopping list are added to the toolbox of whoever bought them.
       Add a tool to a project from here and it costs that project nothing; a tool bought <i>for</i> a project still counts in that project's spending.
       Share a tool (or your whole toolbox) with a friend and it shows up in their toolbox as yours, so they don't buy it again.
-      Make a friend a <b>co-owner</b> of a tool you bought together: it's in both toolboxes and either of you can edit it.</div>
+      Make a friend a <b>co-owner</b> of a tool you bought together: it's in both toolboxes and either of you can edit it.
+      Put your crew in a <b>group</b> and share tools into it: everyone in it sees them in that group's toolbox.
+      Parts you own together with someone (👥 on a shopping list item) are listed under <b>Parts owned together</b>, with whose garage they're in.</div>
     <div class="shop-summary">
       <div class="stat"><b>${toolbox.tools.length}</b><span>tools</span></div>
       <div class="stat"><b>${fmtMoney(total)}</b><span>paid for them</span></div>
       <div class="stat"><b>${bought}</b><span>from shopping lists</span></div>
       ${toolbox.coOwned.length ? `<div class="stat"><b>${toolbox.coOwned.length}</b><span>co-owned with others</span></div>` : ''}
-      ${toolbox.shared.length - toolbox.coOwned.length ? `<div class="stat"><b>${toolbox.shared.length - toolbox.coOwned.length}</b><span>shared with you</span></div>` : ''}
+      ${toolbox.seeOnly.length ? `<div class="stat"><b>${toolbox.seeOnly.length}</b><span>shared with you</span></div>` : ''}
+      ${toolbox.parts.length ? `<div class="stat"><b>${toolbox.parts.length}</b><span>parts owned together</span></div>` : ''}
     </div>
     <form class="tb-add" id="tbadd" autocomplete="off">
       <input name="name" placeholder="Tool (e.g. 3/8 in. torque wrench)" required>
@@ -1141,15 +1153,24 @@ function renderToolbox(el, t) {
       <button class="btn primary">Add</button>
     </form>
     <div class="filters"><input class="field" id="tbq" placeholder="Filter…" value="${esc(t.q || '')}" style="max-width:240px">
-      <span class="spacer"></span><span class="small">${all.length ? `Whole toolbox shared with <b>${all.map(esc).join(', ')}</b>` : ''}</span><button class="btn sm" id="tbshare">Share toolbox…</button></div>
+      <span class="spacer"></span><span class="small">${all.length ? `Whole toolbox shared with <b>${all.map(shareName).map(esc).join(', ')}</b>` : ''}</span><button class="btn sm" id="tbshare">Share toolbox…</button><button class="btn sm" id="tbgroups" title="Make a group for the people you share tools with">Groups…</button></div>
     <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th><th>Shared with</th><th></th></tr></thead><tbody id="tbbody"></tbody></table>
     ${xs.length ? '' : `<div class="empty">${toolbox.tools.length ? 'No tool matches.' : 'No tools yet. Add the ones you own above.'}</div>`}
+    ${parts.length ? `<h3 class="tb-h">Parts owned together</h3>
+      <div class="small" style="margin:-4px 0 6px">Parts bought for (or with) someone else: mark them with 👥 on a shopping list item. They're in each owner's toolbox, even if the car isn't shared.</div>
+      <table class="stable"><thead><tr><th>Part</th><th>Owned by</th><th>Kept at</th><th>Paid</th><th>From</th><th></th></tr></thead><tbody id="tbparts"></tbody></table>` : ''}
+    ${groups.map(g => { const gx = toolbox.groupTools(g.id).filter(sq); return `<h3 class="tb-h tb-gh">👥 ${esc(g.name)} <span class="small faint">${g.members.map(youOr).map(esc).join(', ')}</span>
+      <span class="spacer"></span><button class="btn sm" data-gshare="${esc(g.id)}">Share tools into it…</button></h3>
+      ${gx.length ? `<table class="stable"><thead><tr><th>Tool</th><th>Whose</th><th>Brand</th><th>Notes</th><th>Paid</th></tr></thead><tbody data-gbody="${esc(g.id)}"></tbody></table>`
+        : `<div class="small faint">${q ? 'No tool matches.' : 'Nothing shared into this group yet. Share your tools into it so the others can see what you have.'}</div>`}`; }).join('')}
     ${coXs.length ? `<h3 class="tb-h">Co-owned with others</h3>
       <div class="small" style="margin:-4px 0 6px">Kept in the other person's toolbox; you own it together, so either of you can change its details.</div>
       <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Co-owner</th><th>Got it</th><th>Paid</th><th>Projects</th><th></th></tr></thead><tbody id="tbco"></tbody></table>` : ''}
     ${theirs.length ? `<h3 class="tb-h">Shared with you</h3>
       <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Bought by</th><th>Got it</th><th>Paid</th><th>Projects</th></tr></thead><tbody id="tbshared"></tbody></table>` : ''}</div>`;
   $('#tbshare', el).onclick = () => shareTools(null);
+  $('#tbgroups', el).onclick = () => manageGroups();
+  $$('[data-gshare]', el).forEach(b => b.onclick = () => shareIntoGroup(b.dataset.gshare));
   const form = $('#tbadd', el);
   form.acquired.value = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   let extra = {};
@@ -1185,9 +1206,11 @@ function renderToolbox(el, t) {
       <td class="small">${x.from ? `${x.from.car === car?.id && x.from.project && ws.project(x.from.project) ? `<a href="#" data-pj="${esc(x.from.project)}">${esc(x.from.projectTitle || 'project')}</a>` : esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : '<span class="faint">added by hand</span>'}
         ${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
       <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}</td>
-      <td class="small"><button class="btn sm" data-a="share" title="Choose who can see this tool, or co-owns it with you">${esc(shareLabel(x))}</button></td>
+      <td class="small"><button class="btn sm" data-a="share" title="Choose who can see this tool, or co-owns it with you">${esc(shareLabel(x))}</button>${(x.coowners || []).length ? `<div>${keptSel([me.user, ...x.coowners])}</div>` : ''}</td>
       <td><button class="hbtn" data-a="del" title="Remove from the toolbox">✕</button></td></tr>`);
     $('[data-a=share]', tr).onclick = () => shareTools(x);
+    const kt = $('[data-kept]', tr);
+    if (kt) { kt.value = x.keptAt || ''; kt.onchange = () => toolbox.update(x.id, { keptAt: kt.value }); }
     $$('[data-k]', tr).forEach(inp => inp.onchange = () => toolbox.update(x.id, { [inp.dataset.k]: inp.value.trim() }));
     $('[data-a=del]', tr).onclick = () => { if (confirm(`Remove “${x.name}” from your toolbox?`)) { toolbox.remove(x.id); renderToolbox(el, t); } };
     $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
@@ -1201,15 +1224,50 @@ function renderToolbox(el, t) {
       <td class="name"><div>${x.img ? `<img src="${esc(x.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input data-k="name" value="${esc(x.name)}"></div>${x.pn ? `<div class="small mono" style="padding-left:${x.img ? 42 : 6}px">#${esc(x.pn)}</div>` : ''}
         <div style="padding-left:${x.img ? 36 : 0}px"><input data-k="notes" value="${esc(x.notes || '')}" placeholder="notes (size, where it's kept…)" class="tb-notes"></div></td>
       <td><input data-k="brand" value="${esc(x.brand || '')}" style="width:100px"></td>
-      <td><span class="owner-tag">${esc(x.owner)}</span>${others.length ? `<div class="small faint">+ ${others.map(esc).join(', ')}</div>` : ''}${x.updatedBy ? `<div class="small faint">edited by ${esc(youOr(x.updatedBy))}</div>` : ''}</td>
+      <td><span class="owner-tag">${esc(x.owner)}</span>${others.length ? `<div class="small faint">+ ${others.map(esc).join(', ')}</div>` : ''}${x.updatedBy ? `<div class="small faint">edited by ${esc(youOr(x.updatedBy))}</div>` : ''}<div>${keptSel([x.owner, ...x.coowners])}</div></td>
       <td><input data-k="acquired" type="date" value="${esc(x.acquired || '')}" style="width:120px"></td>
       <td><input data-k="price" value="${esc(x.price || '')}" style="width:76px"></td>
       <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
       <td><button class="btn sm" data-a="leave" title="Stop co-owning it (it stays in ${esc(x.owner)}'s toolbox)">Leave</button></td></tr>`);
     $$('[data-k]', tr).forEach(inp => inp.onchange = () => toolbox.coUpdate(x.owner, x.id, { [inp.dataset.k]: inp.value.trim() }));
+    const kt = $('[data-kept]', tr);
+    kt.value = x.keptAt || '';
+    kt.onchange = () => toolbox.coUpdate(x.owner, x.id, { keptAt: kt.value });
     $('[data-a=leave]', tr).onclick = () => { if (confirm(`Stop co-owning “${x.name}”? It stays in ${x.owner}'s toolbox.`)) toolbox.coUpdate(x.owner, x.id, null, true); };
     $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
     tc.append(tr);
+  }
+  const tp = $('#tbparts', el);
+  for (const x of parts) {
+    const people = x.owner ? [x.owner, ...(x.coowners || [])] : [me.user, ...(x.coowners || [])];
+    const tr = h(`<tr data-tool="${esc(x.id)}">
+      <td class="name"><div>${x.img ? `<img src="${esc(x.img)}" referrerpolicy="no-referrer" alt="">` : ''}<span class="tb-n">${esc(x.name || '(unnamed)')}</span></div>${x.pn ? `<div class="small mono" style="padding-left:${x.img ? 42 : 6}px">#${esc(x.pn)}</div>` : ''}${x.notes ? `<div class="small" style="padding-left:${x.img ? 42 : 6}px">${esc(x.notes)}</div>` : ''}</td>
+      <td>${people.map(u => `<span class="owner-tag">${esc(youOr(u))}</span>`).join(' ')}${x.owner ? `<div class="small faint">bought by ${esc(x.owner)}</div>` : '<div class="small faint">bought by you</div>'}</td>
+      <td>${keptSel(people)}</td>
+      <td class="small">${esc(x.price || '')}</td>
+      <td class="small">${x.from ? `${esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : ''}${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+      <td>${x.owner ? `<button class="btn sm" data-a="leave" title="Stop co-owning it (it stays in ${esc(x.owner)}'s toolbox)">Leave</button>` : '<button class="hbtn" data-a="del" title="Remove from your toolbox (and theirs)">✕</button>'}</td></tr>`);
+    const kt = $('[data-kept]', tr);
+    kt.value = x.keptAt || '';
+    kt.onchange = () => (x.owner ? toolbox.coUpdate(x.owner, x.id, { keptAt: kt.value }) : toolbox.update(x.id, { keptAt: kt.value }));
+    const lv = $('[data-a=leave]', tr);
+    if (lv) lv.onclick = () => { if (confirm(`Stop co-owning “${x.name}”? It stays in ${x.owner}'s toolbox.`)) toolbox.coUpdate(x.owner, x.id, null, true); };
+    const dl = $('[data-a=del]', tr);
+    if (dl) dl.onclick = () => { if (confirm(`Remove “${x.name}” from your toolbox? It goes from the co-owners' toolboxes too.`)) { toolbox.remove(x.id); renderToolbox(el, t); } };
+    tp.append(tr);
+  }
+  for (const g of groups) {
+    const gb = $(`[data-gbody="${g.id}"]`, el);
+    if (!gb) continue;
+    for (const x of toolbox.groupTools(g.id).filter(sq).sort((a, b) => (a.owner || '').localeCompare(b.owner || '') || a.name.localeCompare(b.name))) {
+      const tr = h(`<tr data-tool="${esc(x.id)}" class="tb-theirs">
+        <td class="name"><div>${x.img ? `<img src="${esc(x.img)}" referrerpolicy="no-referrer" alt="">` : ''}<span class="tb-n">${esc(x.name || '(unnamed)')}</span></div>${x.pn ? `<div class="small mono" style="padding-left:${x.img ? 42 : 6}px">#${esc(x.pn)}</div>` : ''}</td>
+        <td><span class="owner-tag">${esc(x.owner ? x.owner : 'You')}</span>${x.keptAt ? `<div class="small faint">${esc(keptLabel(x.keptAt))}</div>` : ''}</td>
+        <td class="small">${esc(x.brand || '')}</td>
+        <td class="small">${esc(x.notes || '')}${x.url ? ` <a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+        <td class="small">${esc(x.price || '')}</td></tr>`);
+      gb.append(tr);
+    }
   }
   const ts = $('#tbshared', el);
   for (const x of theirs) {
@@ -1234,12 +1292,30 @@ async function shareTools(x) {
     : 'Tick who can see every tool in your toolbox, including ones you add later. To share just a few, or to make someone a co-owner, use the Share button on each tool.'}</div><div class="mlist" id="tsh"></div>`, true);
   const box = $('#tsh');
   if (!users.length) { box.innerHTML = '<div class="empty">No other accounts yet. An admin can add them under your name › Manage accounts.</div>'; return; }
+  const groupRows = () => {
+    const all = toolbox.data.shareAll || [];
+    const tl = x && toolbox.tool(x.id);
+    for (const g of toolbox.groups) {
+      const key = 'group:' + g.id, whole = all.includes(key);
+      const on = x ? whole || (tl?.shares || []).includes(key) : whole;
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''} ${x && whole ? 'disabled' : ''}><span style="flex:1">👥 ${esc(g.name)}<small>${x && whole ? 'your whole toolbox is shared into it' : `group: ${g.members.filter(u => u !== me.user).map(esc).join(', ') || 'just you'}`}</small></span></label>`);
+      $('input', r).onchange = (e) => {
+        const cur = new Set(x ? tl?.shares || [] : all);
+        if (e.target.checked) cur.add(key); else cur.delete(key);
+        if (x) toolbox.update(x.id, { shares: [...cur] }); else toolbox.setShareAll([...cur]);
+        draw();
+        refresh();
+      };
+      box.append(r);
+    }
+  };
   const refresh = () => {
     const open = state.tabs.find(z => z.id === state.active);
     if (open?.type === 'toolbox') renderDoc(open);   // even if a toolbox field still has focus
   };
   const draw = () => {
     box.innerHTML = '';
+    groupRows();
     const all = toolbox.data.shareAll || [];
     const tl = x && toolbox.tool(x.id);
     if (x) {
@@ -1275,6 +1351,83 @@ async function shareTools(x) {
       };
       box.append(r);
     }
+  };
+  draw();
+}
+
+/** your groups: make one, change who's in it, rename, leave, delete */
+async function manageGroups() {
+  const users = (await api('/api/users').catch(() => [])).map(u => u.user);
+  openModal('Groups', `<div class="small" style="margin-bottom:8px">A group is the people you share tools with (the crew that borrows each other's stuff).
+    Share tools into a group (Share… on a tool, Share toolbox…, or Share tools into it on the group) and everyone in it sees them in the group's toolbox.
+    Anyone in a group can add people; only whoever made it can take people out or delete it.</div>
+    <div id="grl"></div>
+    <h4 style="margin:12px 0 4px">New group</h4>
+    <form id="grnew" autocomplete="off"><input class="field" name="name" placeholder="Group name (e.g. The garage guys)" required maxlength="60" style="width:100%">
+      <div class="mlist" id="grnm" style="margin:6px 0"></div><button class="btn primary">Create group</button></form>`, true);
+  const people = users.filter(u => u !== me.user);
+  const nm = $('#grnm');
+  nm.innerHTML = people.length ? people.map(u => `<label class="mi row" style="gap:8px"><input type="checkbox" value="${esc(u)}"><span>${esc(u)}</span></label>`).join('') : '<div class="empty">No other accounts yet.</div>';
+  const run = async (fn) => {
+    try { await fn(); } catch (e) { toast(e.message); }
+    draw();
+    const open = state.tabs.find(z => z.id === state.active);
+    if (open?.type === 'toolbox') renderDoc(open);   // even if a toolbox field still has focus
+  };
+  $('#grnew').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target;
+    run(async () => { const g = await toolbox.groupSave(null, { name: f.name.value.trim(), members: $$('input:checked', nm).map(c => c.value) }); toast(`Made “${g.name}”`); f.reset(); });
+  };
+  const draw = () => {
+    const box = $('#grl');
+    if (!box) return;
+    box.innerHTML = toolbox.groups.length ? '' : '<div class="empty">You aren\'t in any group yet.</div>';
+    for (const g of toolbox.groups) {
+      const boss = g.owner === me.user || me.admin;
+      const r = h(`<div class="grp-box"><div class="row" style="gap:6px"><input class="field" value="${esc(g.name)}" maxlength="60" style="flex:1"><span class="small faint">made by ${esc(youOr(g.owner))}</span>
+        <button class="btn sm" data-a="leave">Leave</button>${boss ? '<button class="btn sm" data-a="del">Delete</button>' : ''}</div>
+        <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:4px">${users.map(u => `<label class="small row" style="gap:4px"><input type="checkbox" value="${esc(u)}" ${g.members.includes(u) ? 'checked' : ''} ${u === g.owner || (!boss && g.members.includes(u)) ? 'disabled' : ''}>${esc(youOr(u))}</label>`).join('')}</div></div>`);
+      $('input.field', r).onchange = (e) => run(() => toolbox.groupSave(g.id, { name: e.target.value.trim() }));
+      $$('input[type=checkbox]', r).forEach(c => c.onchange = () => run(() => toolbox.groupSave(g.id, { members: $$('input[type=checkbox]:checked', r).map(x => x.value) })));
+      $('[data-a=leave]', r).onclick = () => { if (confirm(`Leave “${g.name}”? Your tools shared into it stop showing there.`)) run(() => toolbox.groupSave(g.id, { leave: true })); };
+      const del = $('[data-a=del]', r);
+      if (del) del.onclick = () => { if (confirm(`Delete the group “${g.name}”? Nobody's tools are deleted; they just stop being shared through it.`)) run(() => toolbox.groupDelete(g.id)); };
+      box.append(r);
+    }
+  };
+  draw();
+}
+/** pick which of your tools go into a group's toolbox (or all of them, including later ones) */
+function shareIntoGroup(gid) {
+  const g = toolbox.group(gid);
+  if (!g) return;
+  const key = 'group:' + gid;
+  openModal(`Share tools into “${g.name}”`, `<div class="small" style="margin-bottom:6px">Everyone in the group (${g.members.filter(u => u !== me.user).map(esc).join(', ') || 'just you so far'}) sees the tools you tick here.</div>
+    <label class="mi row" style="gap:8px"><input type="checkbox" id="gsall"><b>All my tools</b><span class="small faint">including ones I add later</span></label><div class="mlist" id="gsl"></div>`, true);
+  const refresh = () => { const open = state.tabs.find(z => z.id === state.active); if (open?.type === 'toolbox') renderDoc(open); };
+  const draw = () => {
+    const whole = (toolbox.data.shareAll || []).includes(key);
+    $('#gsall').checked = whole;
+    const box = $('#gsl');
+    box.innerHTML = toolbox.tools.length ? '' : '<div class="empty">No tools in your toolbox yet.</div>';
+    for (const x of [...toolbox.tools].sort((a, b) => a.name.localeCompare(b.name))) {
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${whole || (x.shares || []).includes(key) ? 'checked' : ''} ${whole ? 'disabled' : ''}><span style="flex:1">${esc(x.name || '(unnamed)')}${x.brand ? `<small>${esc(x.brand)}</small>` : ''}</span></label>`);
+      $('input', r).onchange = (e) => {
+        const cur = new Set(x.shares || []);
+        if (e.target.checked) cur.add(key); else cur.delete(key);
+        toolbox.update(x.id, { shares: [...cur] });
+        refresh();
+      };
+      box.append(r);
+    }
+  };
+  $('#gsall').onchange = (e) => {
+    const cur = new Set(toolbox.data.shareAll || []);
+    if (e.target.checked) cur.add(key); else cur.delete(key);
+    toolbox.setShareAll([...cur]);
+    draw();
+    refresh();
   };
   draw();
 }
@@ -3133,6 +3286,49 @@ function toolNote(s, pad) {
     : o.owner ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 ${esc(o.owner)} shares “${esc(o.name)}” with you</div>`
     : `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 You already have “${esc(o.name)}” in your toolbox</div>`;
 }
+/** where a shopping item is kept: what its toolbox entry says once bought (it can be changed there), else the item's own */
+const shopKept = (s) => { const x = toolbox.tool(Toolbox.shopId(car.id, s.id)); return x ? x.keptAt || '' : s.keptAt || ''; };
+/** a shopping row's "owned together" line: who owns it with the buyer and where it's kept */
+function ownNote(s, pad) {
+  const buyer = s.buyer || car.owner, o = (s.owners || []).filter(u => u !== buyer), kept = shopKept(s);
+  if (!o.length && !kept) return '';
+  return `<div class="small tb-note" style="padding-left:${pad}px">👥 ${o.length ? `Owned together: ${[buyer, ...o].map(youOr).map(esc).join(', ')}` : ''}${kept ? `${o.length ? ' · ' : ''}${esc(keptLabel(kept))}` : ''}${o.length && s.status === 'need' ? ' <span class="faint">(in their toolboxes once it\'s bought)</span>' : ''}</div>`;
+}
+/** who owns a shopping item together with its buyer, and whose garage it's kept in */
+async function shareShopItem(s, done) {
+  const users = (await api('/api/users').catch(() => [])).map(u => u.user);
+  const buyer = s.buyer || car.owner;
+  const owners = new Set((s.owners || []).filter(u => u !== buyer && users.includes(u)));
+  let kept = shopKept(s);
+  openModal(`Owned together · ${s.name}`, `<div class="small" style="margin-bottom:6px">Tick who owns this together with <b>${esc(buyer === me.user ? 'you' : buyer)}</b> (${s.status === 'need' ? 'who buys it' : 'who bought it'}).
+    Once it's <b>Ordered</b> or <b>Have it</b> it's in each of your toolboxes${s.kind === 'tool' ? '' : ', under <b>Parts owned together</b>'}, even if the car isn't shared with them.</div>
+    <div class="mlist" id="ssh"></div>
+    <div class="row" style="margin-top:8px;gap:8px"><span>Kept at</span><select class="field" id="ssk" style="width:auto"></select></div>
+    ${toolbox.groups.length ? `<div class="small" style="margin-top:8px">Tick a whole group: ${toolbox.groups.map(g => `<a href="#" data-g="${esc(g.id)}">${esc(g.name)}</a>`).join(' · ')}</div>` : ''}`, true);
+  const save = () => { ws.updateShop(s.id, { owners: [...owners], keptAt: kept }); done(); };
+  const draw = () => {
+    const box = $('#ssh');
+    const others = users.filter(u => u !== buyer);
+    box.innerHTML = others.length ? '' : '<div class="empty">No other accounts yet. An admin can add them under your name › Manage accounts.</div>';
+    for (const u of others) {
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${owners.has(u) ? 'checked' : ''}><span style="flex:1">${esc(youOr(u))}</span></label>`);
+      $('input', r).onchange = (e) => { if (e.target.checked) owners.add(u); else { owners.delete(u); if (kept === u) kept = ''; } save(); draw(); };
+      box.append(r);
+    }
+    const people = [buyer, ...owners];
+    const sel = $('#ssk');
+    sel.innerHTML = `<option value="">–</option>${people.map(u => `<option value="${esc(u)}">${u === me.user ? 'Your place' : esc(u) + "'s"}</option>`).join('')}<option value="floats">Floats between you</option>`;
+    sel.value = people.includes(kept) || kept === 'floats' ? kept : '';
+    sel.onchange = () => { kept = sel.value; save(); };
+  };
+  $$('[data-g]', $('#modal-body')).forEach(a => a.onclick = (e) => {
+    e.preventDefault();
+    for (const u of toolbox.group(a.dataset.g)?.members || []) if (u !== buyer) owners.add(u);
+    save();
+    draw();
+  });
+  draw();
+}
 function renderShopping(el, t) {
   const filter = t.filter || 'all';
   const items = ws.shopping.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
@@ -3245,7 +3441,7 @@ function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${s.status}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${s.part}" title="Show on the car">◎</button>` : ''}</td>
       <td>${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
@@ -3255,6 +3451,7 @@ function renderShopping(el, t) {
       <td style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
         <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>
+        <button class="hbtn${(s.owners || []).length ? ' on' : ''}" data-a="own" title="Owned together with someone / whose garage it's kept in">👥</button>
         ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">✎</button>` : ''}
         <button class="hbtn" data-a="del" title="Remove">✕</button></td></tr>`);
     $('[data-k=kind]', tr).value = s.kind;
@@ -3280,6 +3477,7 @@ function renderShopping(el, t) {
       if (isLink(url)) await fillShopFromLink(ws.shopping.find(x => x.id === s.id) || s, url);
       renderShopping(el, t);
     };
+    $('[data-a=own]', tr).onclick = () => shareShopItem(s, () => renderShopping(el, t));
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); };
     tb.append(tr);
   }

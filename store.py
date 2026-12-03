@@ -286,6 +286,7 @@ def delete_user(name, by):
                 changed = True
             if changed:
                 save_car(car)
+        _drop_from_groups(name)
         del acc["users"][name]
         write_json(p("accounts.json"), acc)
         udir = p("users", name)
@@ -604,10 +605,15 @@ def get_toolbox(user):
     return tb
 
 
-def _share_list(names, owner, valid):
-    """A clean list of account names to share with: real accounts, not the owner, no repeats."""
+def _share_list(names, owner, valid, groups=()):
+    """A clean list of account names to share with: real accounts, not the owner, no repeats. With `groups`
+    (ids of the owner's groups), "group:<id>" entries share with everyone in that group."""
     out = []
     for n in names if isinstance(names, list) else []:
+        if isinstance(n, str) and n.startswith("group:"):
+            if n[6:] in groups and n not in out:
+                out.append(n)
+            continue
         n = norm_user(n) if isinstance(n, str) else ""
         if n in valid and n != owner and n not in out:
             out.append(n)
@@ -629,9 +635,11 @@ def _tool_ok(t):
     return isinstance(t, dict) and isinstance(t.get("id"), str) and 0 < len(t["id"]) <= TOOL_TEXT["id"]
 
 
-def _clean_tool(t, owner, valid):
+def _clean_tool(t, owner, valid, groups=()):
     """One toolbox entry as stored: known text fields are strings of bounded length, links are http(s),
-    share / co-owner lists name real accounts. Returns None for anything that isn't a tool."""
+    share / co-owner lists name real accounts (shares may also name the owner's groups). `kind` is "tool" (default) or
+    "part" (a part owned together); `keptAt` is whose garage it's in ("" / an account / "floats").
+    Returns None for anything that isn't a tool."""
     if not _tool_ok(t):
         return None
     out = {}
@@ -640,8 +648,16 @@ def _clean_tool(t, owner, valid):
             continue
         if k in TOOL_TEXT:
             out[k] = (v if isinstance(v, str) else "" if v is None else str(v))[:TOOL_TEXT[k]]
-        elif k in ("shares", "coowners"):
+        elif k == "shares":
+            out[k] = _share_list(v, owner, valid, groups)
+        elif k == "coowners":
             out[k] = _share_list(v, owner, valid)
+        elif k == "kind":
+            if v in ("tool", "part"):
+                out[k] = v
+        elif k == "keptAt":
+            v = (v if v == "floats" else norm_user(v)) if isinstance(v, str) else ""
+            out[k] = v if v in ("", "floats") or v in valid else ""
         elif k == "gone":
             out[k] = bool(v)
         elif k == "from":
@@ -656,13 +672,13 @@ def _clean_tool(t, owner, valid):
     return out
 
 
-def _clean_toolbox_doc(doc, owner, valid):
+def _clean_toolbox_doc(doc, owner, valid, groups=()):
     if not isinstance(doc, dict) or not isinstance(doc.get("tools", []), list):
         raise ValueError("bad toolbox")
-    tools = [x for x in (_clean_tool(t, owner, valid) for t in doc.get("tools", [])[:TOOL_MAX]) if x]
+    tools = [x for x in (_clean_tool(t, owner, valid, groups) for t in doc.get("tools", [])[:TOOL_MAX]) if x]
     deleted = {k: v for k, v in (doc.get("deleted") or {}).items() if isinstance(k, str) and isinstance(v, str)} \
         if isinstance(doc.get("deleted"), dict) else {}
-    return {"tools": tools, "deleted": deleted, "shareAll": _share_list(doc.get("shareAll"), owner, valid)}
+    return {"tools": tools, "deleted": deleted, "shareAll": _share_list(doc.get("shareAll"), owner, valid, groups)}
 
 
 def put_toolbox(user, doc, base_rev):
@@ -671,7 +687,8 @@ def put_toolbox(user, doc, base_rev):
     a tool's `coowners` own it together with this person (they see it as theirs and can edit it, see co_update_tool)."""
     owner = norm_user(user)
     valid = set(_accounts()["users"])
-    doc = _clean_toolbox_doc(doc, owner, valid)   # other people's tools (`shared`) and anything unknown are dropped
+    groups = {g["id"] for g in groups_for(owner)}
+    doc = _clean_toolbox_doc(doc, owner, valid, groups)   # other people's tools (`shared`) and anything unknown are dropped
     try:
         base = None if base_rev is None else int(base_rev)
     except (TypeError, ValueError):
@@ -683,7 +700,7 @@ def put_toolbox(user, doc, base_rev):
             new["deleted"] = {**cur.get("deleted", {}), **doc["deleted"]}
         else:
             new = merge(cur, doc, TOOLBOX_COLLECTIONS)
-            new["shareAll"] = _share_list(new.get("shareAll"), owner, valid)
+            new["shareAll"] = _share_list(new.get("shareAll"), owner, valid, groups)
             merged = new
         new["rev"] = int(cur["rev"]) + 1
         write_json(toolbox_path(user), new)
@@ -693,31 +710,40 @@ def put_toolbox(user, doc, base_rev):
 
 
 def shared_tools(user):
-    """Tools other accounts share with `user`, each with `owner` = whose toolbox it's in and `co` = True when
-    `user` is a co-owner (owns it together with them) rather than just someone it's shown to."""
+    """Tools other accounts share with `user`, each with `owner` = whose toolbox it's in, `co` = True when
+    `user` is a co-owner (owns it together with them) rather than just someone it's shown to, and `groups` = ids of
+    the groups (both people in them) it's shared into. Parts (`kind: "part"`) only go to their co-owners."""
     user = norm_user(user)
+    mine = {g["id"]: g for g in groups_for(user)}
     out = []
     for name in sorted(_accounts()["users"]):
         if name == user:
             continue
         tb = get_toolbox(name)   # skips anything that isn't a tool, so one bad file can't break everyone's toolbox
+        # a group share counts while both of you are in that group
+        both = {gid for gid, g in mine.items() if name in g["members"]}
+        via_all = [x[6:] for x in tb.get("shareAll") or [] if isinstance(x, str) and x[6:] in both and x.startswith("group:")]
         everything = user in (tb.get("shareAll") or [])
         for t in tb["tools"]:
             if t.get("gone"):
                 continue
             co = user in (t.get("coowners") or [])
-            if co or everything or user in (t.get("shares") or []):
-                out.append(dict(t, owner=name, co=co))
+            if t.get("kind") == "part" and not co:
+                continue
+            via = sorted(set(via_all + [x[6:] for x in t.get("shares") or [] if isinstance(x, str) and x.startswith("group:") and x[6:] in both]))
+            if co or everything or via or user in (t.get("shares") or []):
+                out.append(dict(t, owner=name, co=co, groups=via))
     return out
 
 
 def shared_tools_sig(user):
-    """Changes when a tool shared with `user` changes (polled with the toolbox revision)."""
-    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}" for t in shared_tools(user))
+    """Changes when a tool shared with `user` changes (polled with the toolbox revision), or a group of theirs does."""
+    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}:{','.join(t['groups'])}" for t in shared_tools(user))
+    raw += "|" + "|".join(f"{g['id']}:{g['name']}:{','.join(g['members'])}" for g in groups_for(user))
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
-CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired")
+CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired", "keptAt")
 
 
 def co_update_tool(user, owner, tool_id, fields, leave=False):
@@ -743,6 +769,111 @@ def co_update_tool(user, owner, tool_id, fields, leave=False):
         tb["rev"] = int(tb["rev"]) + 1
         write_json(toolbox_path(owner), tb)
         return dict(t, owner=owner, co=not leave)
+
+
+# ================================================================ groups (people who share tools with each other)
+# data/groups.json { "groups": { id: { id, name, owner, members: [user], created } } }. The owner is always a member.
+# Tools are shared into a group with "group:<id>" in a tool's `shares` or the toolbox's `shareAll`; everyone in the
+# group sees them while the tool's owner is still in it (checked when reading, see shared_tools).
+GROUP_ID_RE = re.compile(r"[0-9a-f]{10}")
+
+
+def _groups():
+    d = read_json(p("groups.json"), None)
+    g = d.get("groups") if isinstance(d, dict) else None
+    return g if isinstance(g, dict) else {}
+
+
+def _save_groups(groups):
+    write_json(p("groups.json"), {"groups": groups})
+
+
+def _group_view(g, valid):
+    members = [m for m in g.get("members") or [] if m in valid]
+    return {"id": g["id"], "name": g.get("name") or "Group", "owner": g.get("owner"), "members": members, "created": g.get("created", "")}
+
+
+def groups_for(user):
+    """The groups `user` is in (members limited to accounts that still exist)."""
+    user = norm_user(user)
+    valid = set(_accounts()["users"])
+    out = [_group_view(g, valid) for g in _groups().values() if isinstance(g, dict) and g.get("id")]
+    return sorted([g for g in out if user in g["members"]], key=lambda g: g["name"].lower())
+
+
+def _group_name(name):
+    name = (name if isinstance(name, str) else "").strip()[:60]
+    if not name:
+        raise ValueError("give the group a name")
+    return name
+
+
+def create_group(user, name, members):
+    user = norm_user(user)
+    valid = set(_accounts()["users"])
+    with _lock:
+        groups = _groups()
+        gid = secrets.token_hex(5)
+        groups[gid] = {"id": gid, "name": _group_name(name), "owner": user,
+                       "members": [user] + _share_list(members, user, valid), "created": now()}
+        _save_groups(groups)
+        return _group_view(groups[gid], valid)
+
+
+def update_group(user, gid, body):
+    """The group's owner (or an admin) renames it / sets its members; any member can add people or leave (`leave`)."""
+    user = norm_user(user)
+    valid = set(_accounts()["users"])
+    with _lock:
+        groups = _groups()
+        g = groups.get(gid)
+        if not isinstance(g, dict) or user not in (g.get("members") or []) and not is_admin(user):
+            raise Denied("you aren't in that group")
+        boss = g.get("owner") == user or is_admin(user)
+        if body.get("leave"):
+            g["members"] = [m for m in g["members"] if m != user]
+            if not [m for m in g["members"] if m in valid]:
+                del groups[gid]
+                _save_groups(groups)
+                return None
+            if g.get("owner") == user:
+                g["owner"] = next(m for m in g["members"] if m in valid)
+        else:
+            if "name" in body:
+                g["name"] = _group_name(body["name"])
+            if "members" in body:
+                want = [g["owner"]] + _share_list(body["members"], g["owner"], valid)
+                if not boss and any(m not in want for m in g["members"] if m in valid):
+                    raise Denied(f"only {g['owner']} (who made the group) can take people out")
+                g["members"] = want
+        _save_groups(groups)
+        return _group_view(g, valid)
+
+
+def delete_group(user, gid):
+    user = norm_user(user)
+    with _lock:
+        groups = _groups()
+        g = groups.get(gid)
+        if not isinstance(g, dict):
+            raise Denied("no such group")
+        if g.get("owner") != user and not is_admin(user):
+            raise Denied(f"only {g.get('owner')} (who made the group) can delete it")
+        del groups[gid]
+        _save_groups(groups)
+
+
+def _drop_from_groups(name):
+    groups = _groups()
+    for gid, g in list(groups.items()):
+        if not isinstance(g, dict):
+            continue
+        g["members"] = [m for m in g.get("members") or [] if m != name]
+        if not g["members"]:
+            del groups[gid]
+        elif g.get("owner") == name:
+            g["owner"] = g["members"][0]
+    _save_groups(groups)
 
 
 # ================================================================ files (photos / PDFs of service reports, per car)
