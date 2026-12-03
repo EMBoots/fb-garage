@@ -14,7 +14,8 @@ const PDFJS_FILES = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
 const HEIC = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/heic-to.min.js';
 const COPY_MAX = 4096;   // long side of the JPEG copy of a HEIC photo
 export const MAX_PAGES = 20;
-const OCR_WIDTH = 2400;   // long side a page / photo is scaled to before OCR
+const OCR_SIDE = 3200;    // long side a photo is scaled to (up or down) before OCR: small print needs ~30 px tall capitals
+const PDF_OCR_WIDTH = 2550;   // a scanned PDF page is rendered at 300 dpi (letter width) for OCR
 const THUMB = 480;
 
 let pdfjsP = null;
@@ -22,9 +23,10 @@ const pdfjs = () => pdfjsP ||= import(PDFJS).then(m => { m.GlobalWorkerOptions.w
 
 const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const toBlob = (c, type = 'image/jpeg', q = 0.82) => new Promise(r => c.toBlob(r, type, q));
-function drawScaled(src, w, h, maxSide) {
-  const k = Math.min(1, maxSide / Math.max(w, h));
+function drawScaled(src, w, h, maxSide, up = false) {
+  const k = up ? maxSide / Math.max(w, h) : Math.min(1, maxSide / Math.max(w, h));
   const c = canvasOf(w * k, h * k), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
   g.fillStyle = '#fff';
   g.fillRect(0, 0, c.width, c.height);
   g.drawImage(src, 0, 0, c.width, c.height);
@@ -39,6 +41,32 @@ async function renderPage(page, width) {
   await page.render({ canvasContext: g, viewport: vp }).promise;
   return c;
 }
+/**
+ * Black text on white for OCR: a pixel is ink when it's clearly darker than the average of the area around it, so shadows,
+ * creases, stains and uneven light on a photo of a page don't turn into blotches (Tesseract's own threshold is one value for the
+ * whole picture). Works in place.
+ */
+function binarize(c, C = 25) {
+  const g = c.getContext('2d', { willReadFrequently: true }), W = c.width, H = c.height;
+  const im = g.getImageData(0, 0, W, H), d = im.data, gray = new Float32Array(W * H);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) gray[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  const S = new Float64Array((W + 1) * (H + 1));   // integral image: area sums in constant time
+  for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += gray[y * W + x]; S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + row; } }
+  const r = Math.max(10, Math.round(Math.max(W, H) / 52)) >> 1;   // ~60 px window at 3200 px: a few letters wide
+  for (let y = 0; y < H; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(H, y + r + 1);
+    for (let x = 0; x < W; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(W, x + r + 1);
+      const mean = (S[y1 * (W + 1) + x1] - S[y0 * (W + 1) + x1] - S[y1 * (W + 1) + x0] + S[y0 * (W + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      const v = gray[y * W + x] < mean - C ? 0 : 255, i = (y * W + x) * 4;
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    }
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+const letters = (t) => (t.match(/[a-z]/gi) || []).length;
+
 /** pdf.js text items → lines (top to bottom, left to right) */
 function pdfLines(items) {
   const rows = [];
@@ -85,7 +113,16 @@ export async function readDocument(file, report = () => {}) {
       });
     }
     report(`${label}: reading text…`);
-    return (await worker.recognize(canvas)).data.text;
+    const plain = canvasOf(canvas.width, canvas.height);
+    plain.getContext('2d').drawImage(canvas, 0, 0);
+    const a = (await worker.recognize(binarize(canvas))).data;
+    // OCR is touchy (one pixel more or less in the clean-up can garble a line), so when it isn't sure of the cleaned-up page
+    // (or very faint print vanished in it), read the plain picture too and keep the reading it's more confident about
+    if (letters(a.text) >= 40 && a.confidence >= 70) return a.text;
+    report(`${label}: reading again without clean-up…`);
+    const b = (await worker.recognize(plain)).data;
+    if (letters(a.text) < 40 || letters(b.text) < 40) return letters(b.text) > letters(a.text) ? b.text : a.text;
+    return b.confidence > a.confidence ? b.text : a.text;
   };
   try {
     if (isPdf) {
@@ -101,7 +138,7 @@ export async function readDocument(file, report = () => {}) {
         if (i === 1) thumb = await toBlob(await renderPage(page, THUMB));
         let text = pdfLines((await page.getTextContent()).items);
         // a scanned PDF is pictures of pages: little or no text of its own
-        if (text.replace(/\s/g, '').length < 40) text = await ocr(await renderPage(page, OCR_WIDTH));
+        if (text.replace(/\s/g, '').length < 40) text = await ocr(await renderPage(page, PDF_OCR_WIDTH));
         pages.push(text.trim());
       }
       return { pages, thumb, kind: 'pdf', note: doc.numPages > n ? `Only the first ${n} of ${doc.numPages} pages were read.` : '' };
@@ -115,7 +152,7 @@ export async function readDocument(file, report = () => {}) {
     }
     if (heic) copy = await toBlob(drawScaled(bmp, bmp.width, bmp.height, COPY_MAX), 'image/jpeg', 0.9);
     const thumb = await toBlob(drawScaled(bmp, bmp.width, bmp.height, THUMB));
-    const text = await ocr(drawScaled(bmp, bmp.width, bmp.height, OCR_WIDTH));
+    const text = await ocr(drawScaled(bmp, bmp.width, bmp.height, OCR_SIDE, true));
     bmp.close?.();
     return { pages: [text.trim()], thumb, copy, kind: 'image' };
   } finally {
@@ -149,7 +186,7 @@ function pickDate(text) {
   const ds = findDates(text);
   if (!ds.length) return '';
   const before = (d) => text.slice(Math.max(0, d.idx - 40), d.idx).toLowerCase();
-  return (ds.find(d => /(completed|closed|date out|service date|repair date|invoice date|date of service)\W*$/.test(before(d)))
+  return (ds.find(d => /(completed|closed|date out|posted date|posted|service date|repair date|invoice date|date of service)\W*$/.test(before(d)))
     || ds.find(d => /(invoice|date)\W*[:#]?\s*$/.test(before(d)))
     || ds.find(d => !/(promised|due|expires?|next|birth)\W*[a-z ]*$/.test(before(d)))
     || ds[0]).iso;
@@ -167,37 +204,64 @@ function pickMileage(text) {
   if (!ok.length) return '';
   return String((ok.find(x => x.out) || ok.reduce((a, b) => (b.n > a.n ? b : a))).n);
 }
-const MONEY = String.raw`\$?\s*(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})`;
+const AMT = String.raw`(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})`;
+const fmt$ = (n) => '$' + n.toFixed(2);
+const amount = (s) => parseFloat(String(s).replace(/,/g, ''));
+/** the last "$12.34" on a line (OCR often drops the point: "$17500" → $175.00); plain "12.34" only if there's no $ amount */
+function lineAmount(l) {
+  const withSign = [...l.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2}|\d{3,6})(?![\d.])/g)].map(m => (m[1].includes('.') ? amount(m[1]) : amount(m[1]) / 100));
+  if (withSign.length) return withSign[withSign.length - 1];
+  const plain = [...l.matchAll(new RegExp(String.raw`(?<![\d.])` + AMT + String.raw`(?![\d.])`, 'g'))].map(m => amount(m[1]));
+  return plain.length ? plain[plain.length - 1] : null;
+}
+/** the amount after a label (last match in the text, not $0.00) */
+function labelled(text, label) {
+  const hits = [...text.matchAll(new RegExp(String.raw`(?:^|[^a-z])(?:` + label + String.raw`)\b[^\d$\n]{0,24}\$?\s?` + AMT, 'gim'))].map(m => amount(m[1])).filter(n => n > 0);
+  return hits.length ? hits[hits.length - 1] : null;
+}
+/** what the job cost in all: the grand total, not the subtotal, parts / labor or tax, and not "balance due" (that's $0 once paid) */
 function pickTotal(text) {
-  const tiers = [
-    new RegExp(String.raw`(grand\s*total|total\s*due|amount\s*due|balance\s*due|total\s*amount|please\s*pay|amount\s*paid)\b[^\d$\n]{0,24}` + MONEY, 'gi'),
-    new RegExp(String.raw`(invoice\s*total|total\s*charges?|total\s*invoice)\b[^\d$\n]{0,24}` + MONEY, 'gi'),
-    new RegExp(String.raw`(^|[^a-z])(total)\b[^\d$\n]{0,24}` + MONEY, 'gim'),
-  ];
-  for (const re of tiers) {
-    const hits = [...text.matchAll(re)].filter(m => {
-      const line = text.slice(text.lastIndexOf('\n', m.index) + 1, m.index + m[0].length).toLowerCase();
-      return !/sub\s*-?\s*total|parts\s*total|labou?r\s*total|total\s*(parts|labou?r|tax)|tax/.test(line);
-    });
-    if (hits.length) return '$' + hits[hits.length - 1][hits[hits.length - 1].length - 1];
+  const tiers = [String.raw`grand\s*total|invoice\s*total|total\s*invoice|total\s*amount|amount\s*paid|total\s*charges?`,
+    String.raw`total\s*due|please\s*pay`,
+    String.raw`total(?!\s*(?:jobs?|fees?|parts?|labou?r|tax))`,
+    String.raw`amount\s*due|balance\s*due`];
+  for (const t of tiers) {
+    const n = labelled(text.split('\n').filter(l => !/sub\s*-?\s*\w{0,2}tal|parts\s*total|labou?r\s*total|\btax/i.test(l)).join('\n'), t);
+    if (n) return fmt$(n);
   }
-  const all = [...text.matchAll(/\$\s*(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})/g)].map(m => m[1]);
-  return all.length ? '$' + all.reduce((a, b) => (num(b) > num(a) ? b : a)) : '';
+  const all = [...text.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})/g)].map(m => amount(m[1]));
+  return all.length ? fmt$(Math.max(...all)) : '';
+}
+/** start time of the job: "Time-In: 11:59 AM" (or drop-off / check-in) → "11:59" */
+function pickTime(text) {
+  const m = text.match(/\b(?:time\s*-?\s*\w?n|drop\s*-?\s*off|check\s*-?\s*in|arrived?)\b[^\n]{0,28}?\b(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\b/i);
+  if (!m) return '';
+  let h = +m[1] % 12;
+  if (/p/i.test(m[3])) h += 12;
+  return h < 24 && +m[2] < 60 ? `${pad(h)}:${m[2]}` : '';
 }
 const CHAINS = ['jiffy lube', 'valvoline', 'firestone', 'pep boys', 'goodyear', 'discount tire', 'meineke', 'midas', 'monro', 'ntb', 'les schwab', 'walmart', 'costco', 'sears auto', 'aamco', 'mavis', 'christian brothers', 'take 5', 'grease monkey', 'big o tires', 'tire kingdom', 'belle tire', 'caliber', 'safelite', 'precision tune', 'quick lane', 'mr. lube', 'canadian tire', 'kal tire'];
 const BRANDS = /\b(chevrolet|chevy|ford|lincoln|toyota|lexus|honda|acura|nissan|infiniti|subaru|mazda|kia|hyundai|genesis|volkswagen|vw|audi|bmw|mini|mercedes|porsche|volvo|cadillac|buick|gmc|chrysler|dodge|jeep|ram|mitsubishi)\b/i;
-const titleCase = (s) => s === s.toUpperCase() ? s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()) : s;
+const BIZ = /\b(auto(motive)?|service[s]?|repair|motors?|garage|tires?|collision|lube|transmissions?|muffler|imports?|performance|car care|body shop|dealership)\b/i;
+const SUFFIX = /\b(inc|llc|corp|ltd|co)\.?$/i;
+// where a second column starts on a merged line ("Waterville Import Auto Service Inc.   Invoice for RO #13847")
+const COLUMN = /\s+(invoice|repair order|work order|r\.?o\.?\s*#|service advisor|advisor|posted|date|phone|tel|fax|client|customer|vehicle|estimate|page)\b.*$/i;
+const titleCase = (s) => s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[^a-z'])([a-z])/g, (_, p, c) => p + c.toUpperCase()) : s;
+/** real words (3+ letters with a vowel) vs. OCR noise in a piece of text */
+const realWord = (w) => /^[A-Za-z][a-z']*[aeiouy][a-z']*[.,:]?$/.test(w) && w.replace(/\W/g, '').length >= 3 || /^[A-Z']*[AEIOUY][A-Z']*\.?$/.test(w) && w.length >= 3 || /^(&|of|and|Co\.|Inc\.?|LLC)$/.test(w);
+const wordy = (s) => { const ws = s.split(/\s+/).filter(Boolean); return ws.length ? ws.filter(realWord).length / ws.length : 0; };
 function pickShop(text) {
   const low = text.toLowerCase();
   const chain = CHAINS.find(c => low.includes(c));
-  const lines = text.split('\n').map(l => l.replace(/[|_~=*]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 10);
-  const head = lines.find(l => {
-    const letters = (l.match(/[a-z]/gi) || []).length, digits = (l.match(/\d/g) || []).length;
-    return letters >= 4 && digits * 2 < letters && l.length <= 60
-      && !/(invoice|repair order|work order|estimate|receipt|customer|bill to|sold to|date|phone|tel\b|fax|www\.|@|page \d|vin\b|year|make|model|license)/i.test(l);
-  });
-  if (chain && !(head && head.toLowerCase().includes(chain))) return titleCase(chain);
-  return head ? titleCase(head) : '';
+  const head = text.split('\n').slice(0, 18).map(l => l.replace(/[|_~=*«»“”"]+/g, ' ').replace(COLUMN, '').replace(/\s+/g, ' ').trim())
+    .filter(l => l.length >= 6 && l.length <= 60 && letters(l) >= 6 && !/@|www\.|\d{3}\W*\d{3}\W*\d{4}/.test(l) && wordy(l) >= 0.75);
+  // the business name: shop words (Auto, Service, Repair…) and a company suffix (Inc., LLC) count; the best line wins
+  const score = (l) => (l.match(new RegExp(BIZ.source, 'gi')) || []).length * 2 + (SUFFIX.test(l) ? 2 : 0) + wordy(l);
+  const biz = head.filter(l => score(l) >= 2.75).sort((a, b) => score(b) - score(a))[0] || '';
+  if (chain && !biz.toLowerCase().includes(chain)) return chain.replace(/\b[a-z]/g, c => c.toUpperCase());
+  const name = titleCase(biz || head.find(l => !/^(bill|sold|ship)\s*to|^(address|city|state)\b/i.test(l)) || '');
+  // OCR leftovers: a stray "- " or "'" at the ends, a word read in lower case ("Waterville import Auto Service")
+  return name.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.)]+$/g, '').replace(/\b(?!(?:and|of|the|for)\b)[a-z](?=[a-z]{2})/g, c => c.toUpperCase());
 }
 const JOBS = [
   [/\b(oil\s*(and|&)\s*filter|oil change|lube,?\s*oil|\blof\b|synthetic oil|oil service)/i, 'Oil change', 'maintenance'],
@@ -221,48 +285,105 @@ const JOBS = [
   [/\b(engine air filter|air filter|cabin (air )?filter)\b/i, 'Air filter', 'maintenance'],
   [/\bwiper/i, 'Wipers', 'maintenance'],
   [/\b(diagnos\w*|check engine|engine light)\b/i, 'Diagnosis', 'repair'],
-  [/\b(a\/c|air condition\w*|refrigerant|r-?134a?)\b/i, 'A/C service', 'repair'],
+  [/\b(a\/c|air condition\w*|refrigerant|r-?134a?|freon)\b/i, 'A/C service', 'repair'],
   [/\b(exhaust|muffler|catalytic)\b/i, 'Exhaust', 'repair'],
   [/\b(shocks?|struts?)\b/i, 'Shocks / struts', 'repair'],
   [/\b(fuel pump|fuel filter|fuel injectors?)\b/i, 'Fuel system', 'repair'],
   [/\b(multi.?point inspection|courtesy inspection)\b/i, 'Inspection', 'inspection'],
 ];
 const WORK = /\b(replace[ds]?|replacing|install(ed|ing)?|r\s*&\s*r|remove[ds]? (and|&) replace[ds]?|rotate[ds]?|inspect(ed|ion)?|perform(ed)?|change[ds]?|flush(ed)?|repair(ed)?|diagnos\w*|adjust(ed)?|align\w*|balance[ds]?|mount(ed)?|test(ed)?|clean(ed)?|top(ped)? off|recommend\w*|resurface[ds]?|machine[ds]?|bleed|bled)\b/i;
+// the small print: warranty terms, authorizations, liens, refund rules… (not part of the job)
+const BOILER = /warrant|authori[sz]|\blien\b|responsib|liab(le|ility)|refund|handling charge|deposits?\b|at my risk|customer'?s expense|not be held|whichever comes first|terms and conditions|signature|disclaim|teardown|thank you|employees may|special orders|discontinued items|storage (fee|charge)/i;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** a word, a part number or a joiner; anything else is likely OCR noise from a stain, a logo or the table lines */
+const goodToken = (w) => /^[A-Za-z][a-z]{2,}[.,:;)]?$|^[A-Z][A-Za-z]{2,}[.,:]?$|^\(?[A-Z0-9][A-Za-z0-9/.-]*\d[A-Za-z0-9/.-]*$|^[A-Za-z]{1,3}\d[\w-]*$|^(&|-|\/|a|A|of|to|in|on|at|or|by|w\/|x|A\/C|AC|LF|RF|LR|RR|OE|OEM)$|^\$?\d[\d,]*(\.\d{2})?$/.test(w);
+/** text up to where OCR noise starts (two noise tokens in a row), without trailing prices */
+function cleanDesc(s) {
+  const ws = s.replace(/[|~=_«»“”©®°*]+/g, ' ').trim().split(/\s+/);
+  const out = [];
+  for (let i = 0; i < ws.length; i++) {
+    if (goodToken(ws[i])) { out.push(ws[i]); continue; }
+    // one stray mark between real words is skipped; otherwise the rest of the line is noise
+    const next = ws.slice(i + 1, i + 3);
+    if (next.length === 2 && next.every(goodToken) && next.some(w => /^[A-Za-z][a-z]{2,}/.test(w))) continue;
+    break;
+  }
+  while (out.length && (/^\$?\d[\d,]*(\.\d{2})?$|^[-&/]$/.test(out[out.length - 1]))) out.pop();
+  return out.join(' ').replace(/\s*&\s*/g, ' & ').replace(/&(?=[A-Za-z])/g, '& ').trim();
+}
 
 /**
  * Best guesses from a report's text. parts = [{ id, name, terms, kw }] of the open car.
- * → { title, date, mileage, who, by, kind, cost, notes, parts: [id] }
+ * → { title, date, end, time, mileage, who, by, kind, cost, notes, parts: [id] }
  */
 export function parseReport(text, parts = []) {
   const t = String(text || '');
-  const who = pickShop(t);
-  const jobs = [];
-  let kind = '';
-  // what was done: recommendations ("Recommended: rear wheel cylinders leaking") aren't jobs
-  const done = t.split('\n').filter(l => !/recommend|suggest|advis|declined/i.test(l)).join('\n');
-  for (const [re, label, k] of JOBS) {
-    if (!re.test(done) || jobs.includes(label) || (label === 'Brakes' && jobs.some(j => /^Brake|^Drum/.test(j)))) continue;
-    jobs.push(label); kind ||= k;
+  const lines = t.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 2);
+  const body = lines.filter(l => !BOILER.test(l));
+  // the invoice's own job list: "1 - Remove & Replace A/C Condenser", then "Labor: …  $260.59" / "Part: R134a Freon kit  1  $175.00"
+  const jobs = [], items = [];
+  for (const l of body) {
+    let m = l.match(/^\W{0,3}(?:job\s*)?(\d{1,2})\s*[-.):]\s+([A-Za-z].{5,})$/i);
+    if (m && !/^\d{1,2}[-.)]\d/.test(l)) { const d = cleanDesc(m[2]); if (d.split(' ').length >= 2) { jobs.push(d); continue; } }
+    m = l.match(/^\W{0,3}(labou?r|parts?|pat|sublet|fees?|shop supplies|supplies|hazmat|disposal)\b\s*[:.]?\s*(.*)$/i);
+    if (m) {
+      const kind = /^lab/i.test(m[1]) ? 'Labor' : /^pa/i.test(m[1]) ? 'Part' : titleCase(m[1].toLowerCase().replace(/^\w/, c => c.toUpperCase()));
+      const d = cleanDesc(m[2]), a = lineAmount(m[2]);
+      if (d) items.push({ kind, d, a });   // "Parts  $214.50" alone is a summary line, not an item
+    }
   }
-  const lines = t.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 6);
-  const work = [...new Set(lines.filter(l => WORK.test(l) && (l.match(/[a-z]/gi) || []).length > 8))].slice(0, 14)
-    .map(l => (/recommend/i.test(l) && !/^recommend/i.test(l) ? 'Recommended: ' + l : l));
-  const inv = t.match(/\b(?:invoice|ro|r\.o\.|repair order|work order)(?![a-z])\.?\s*(?:no\.?|number|#)?\s*[:#]?\s*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{2,15})\b/i);
+  // without such a list: the lines that describe work (not the small print)
+  const work = jobs.length || items.length ? [] : [...new Set(body.filter(l => WORK.test(l) && letters(l) > 8 && wordy(l) >= 0.5))].slice(0, 12)
+    .map(l => { const d = cleanDesc(l), a = lineAmount(l); return d ? d + (a ? ' · ' + fmt$(a) : '') : l; }).map(l => (/recommend/i.test(l) && !/^recommend/i.test(l) ? 'Recommended: ' + l : l));
+  const recs = jobs.length || items.length ? body.filter(l => /^\W{0,3}(recommend|suggest|advis(ed|e)\b)/i.test(l) && !/service advisor/i.test(l)).map(l => cleanDesc(l)).filter(Boolean) : [];
+  const workText = [...jobs, ...items.map(x => x.d), ...work.filter(l => !/^recommended/i.test(l))].join('\n');
+  // what kind of job: from the work only (not the small print, not recommendations)
+  const labels = [];
+  let kind = '';
+  for (const [re, label, k] of JOBS) {
+    if (!re.test(workText) || labels.includes(label) || (label === 'Brakes' && labels.some(j => /^Brake|^Drum/.test(j)))) continue;
+    labels.push(label); kind ||= k;
+  }
+  const inv = t.match(/\b(?:invoice|ro|r\.o\.|repair order|work order)(?![a-z])\.?\s*(?:for\s+ro\s*)?(?:no\.?|number|#)?\s*[:#]?\s*((?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{2,15})\b/i);
+  const advisor = t.match(/\b([Ss]ervice[ \t]*[Aa]dvisor|[Aa]dvisor|[Ss]ervice[ \t]*[Ww]riter|[Tt]echnician|[Tt]ech)[ \t]*[:#-][ \t]*([A-Z][a-z]+(?:[ \t]+[A-Z][a-z'-]+){0,2})/);
+  const who = pickShop(t);
+  const date = pickDate(t);
+  const cost = pickTotal(t);
+  const sub = labelled(t, String.raw`sub\s*-?\s*\w{0,2}tal`), tax = labelled(t, String.raw`taxes|tax|t[ao]x`);
+  const paid = /\bpaid\b|completed transactions|payment\s*(received|auth)|amount paid/i.test(t) || (/balance\s*due\W{0,6}\$?\s?0\.00/i.test(t) && cost);
+  const notes = [
+    [inv ? `Invoice #${inv[1]}` : '', advisor ? `${titleCase(advisor[1].replace(/\s+/g, ' ').replace(/^\w/, c => c.toUpperCase()))}: ${advisor[2]}` : ''].filter(Boolean).join(' · '),
+    ...(jobs.length ? jobs.map((j, i) => `${jobs.length > 1 ? `${i + 1}. ` : ''}${j}`) : []),
+    ...items.map(x => `${jobs.length ? '  ' : ''}${x.kind}: ${x.d || '—'}${x.a ? ' · ' + fmt$(x.a) : ''}`),
+    ...work,
+    ...recs.map(r => (/^recommend/i.test(r) ? r : 'Recommended: ' + r)),
+    [sub ? `Subtotal ${fmt$(sub)}` : '', tax ? `Tax ${fmt$(tax)}` : '', cost && (sub || tax) ? `Total ${cost}` : '', paid ? 'Paid' : ''].filter(Boolean).join(' · '),
+  ].filter(Boolean);
+  // which parts of the car: their names / manual terms in the work lines. A word several of the car's parts use ("rotor": brake
+  // rotors and the distributor rotor) counts for less, by how many share it.
+  const wordsOf = (p) => [...new Set([p.name.replace(/\(.*?\)|\{.*?\}/g, ''), ...(p.terms || []), ...(p.kw || [])].map(w => w.trim().toLowerCase()).filter(w => w.length >= 4))];
+  const shared = {};
+  parts.forEach(p => wordsOf(p).forEach(w => { shared[w] = (shared[w] || 0) + 1; }));
   const scored = parts.map(p => {
-    const words = [...new Set([p.name.replace(/\(.*?\)/g, ''), ...(p.terms || []), ...(p.kw || [])])].map(w => w.trim()).filter(w => w.length >= 4);
-    const hits = words.reduce((a, w) => a + (new RegExp(`\\b${esc(w)}s?\\b`, 'i').test(done) ? (w.length > 8 ? 2 : 1) : 0), 0);
-    return { id: p.id, hits };
-  }).filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits).slice(0, 4).map(x => x.id);
+    const hits = wordsOf(p).reduce((a, w) => a + (new RegExp(`\\b${esc(w)}s?\\b`, 'i').test(workText) ? (w.length > 8 ? 2 : 1) / shared[w] : 0), 0);
+    // "front brake pads and rotors" is not about the rear discs (and the other way round)
+    const side = (w) => new RegExp(String.raw`\b${w}\b`, 'i');
+    const wrongSide = ['front', 'rear'].some((sd, i) => side(sd).test(p.name) && !side(sd).test(workText) && side(['rear', 'front'][i]).test(workText));
+    return { id: p.id, hits: wrongSide ? 0 : hits };
+  }).filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits)
+    .filter((x, i, all) => x.hits >= all[0].hits / 2)   // a lone short word ("rotors" → distributor rotor) next to strong matches is noise
+    .slice(0, 4).map(x => x.id);
   return {
-    title: jobs.length ? jobs.slice(0, 3).join(', ') : work[0]?.slice(0, 80) || (who ? `Service at ${who}` : 'Service'),
-    date: pickDate(t),
+    title: (jobs.length ? jobs.slice(0, 3).join(', ') : labels.length ? labels.slice(0, 3).join(', ') : work[0]?.slice(0, 80) || (who ? `Service at ${who}` : 'Service')).slice(0, 140),
+    date,
+    end: date,   // a shop invoice is for finished work: done the day it's dated
+    time: pickTime(t),
     mileage: pickMileage(t),
     who,
     by: who && BRANDS.test(who) ? 'dealer' : 'shop',
     kind: kind || 'repair',
-    cost: pickTotal(t),
-    notes: [inv ? `Invoice #${inv[1]}` : '', ...work].filter(Boolean).join('\n'),
+    cost,
+    notes: notes.join('\n'),
     parts: scored,
   };
 }

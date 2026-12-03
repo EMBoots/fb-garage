@@ -357,13 +357,29 @@ GIF, HEIC, PDF; anything else → 400), max 40 MB (`store.FILE_MAX`). History en
 "scanned": ISO, "note" }]`. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
 **Reading** is in the browser (`app/js/scan.js`; the server stays stdlib-only and the NAS does no OCR): `readDocument(file, report)` → PDF
 text layer per page via pdf.js 4.10.38 (with `standard_fonts/` + `cmaps/` from the CDN), pages with < 40 characters of text are rendered
-and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int); photos are OCR'd at ≤ 2400 px; max 20 pages; HEIC / HEIF photos (`isHeic()`: `ftyp`
+and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int) at 300 dpi; photos are scaled (up or down) to 3200 px on the long side;
+max 20 pages. Before OCR, `binarize()` makes the picture black on white with a **local** threshold (ink = darker than the ~60 px
+neighbourhood mean by 25; integral image), which copes with shadows, folds and stains. OCR turned out to be touchy: on a real
+photographed invoice, a threshold window one pixel wider garbled a whole line. So when Tesseract's confidence on the cleaned-up page is
+< 70 % (or it found < 40 letters) the plain picture is read too and the more confident reading wins (one pass for good photos); HEIC / HEIF photos (`isHeic()`: `ftyp`
 brand from the first bytes) use the browser's own decoder if it has one (Safari), else heic-to 1.6.7 (libheif in a worker, ~3 MB, loaded
 only for a HEIC file; LGPL, used unmodified from the CDN), and get a JPEG copy (≤ 4096 px) because other browsers can't show HEIC; the card
 opens the copy and its text panel links the original. Returns `{pages, thumb (480 px JPEG), copy (JPEG | null), kind, note}`.
-`parseReport(text, carParts())` → `{title (job labels from the JOBS table, not counting "recommended" lines), date (labelled first), mileage
-(out > in > largest), who (known chain or the header line), by (dealer if a car brand is in who, else shop), kind, cost (total line, not
-subtotal / parts / labor / tax), notes (Invoice # + work lines), parts (top 4 by name / term hits)}`.
+`parseReport(text, carParts())` → `{title, date, end, time, mileage, who, by, kind, cost, notes, parts}`:
+- Lines of small print (`BOILER`: warranty, authorization, lien, refunds…) are dropped first.
+- The invoice's own job list: numbered jobs (`1 - Remove & Replace …`) and `Labor:` / `Part:` / `Sublet:` / fee lines (an item needs a
+  description; "Parts $214.50" alone is a summary). `cleanDesc()` keeps words / part numbers up to where OCR noise starts (two non-word
+  tokens in a row) and drops trailing prices; `lineAmount()` takes the last $ amount (a missing point, "$17500", is read as $175.00).
+  Without such a list: lines with work verbs (`WORK`), also cleaned. Title = the numbered jobs, else `JOBS` labels, else the first work line.
+- who: a known chain, else the header line (first 18) with the best score: shop words (`BIZ`: Auto, Service, Repair, Import…) × 2 +
+  company suffix (Inc., LLC…) + share of real words; text after a second column is cut (`COLUMN`: Invoice, Service Advisor, Date…).
+  Service advisor / writer / technician go in the notes' first line with the invoice / RO number.
+- cost: grand / invoice total first, then total due, then a plain total, and balance / amount due last; never $0.00 (a paid invoice's
+  balance due). Notes end with "Subtotal · Tax · Total · Paid" (Paid: "PAID", "Completed Transactions", payment auth, or balance due $0.00).
+- date: completed / posted / invoice date first; end = date (an invoice is for finished work); time = Time-In / drop-off / check-in.
+- parts: names and manual terms found in the job / item / work lines only (not the small print or recommendations); a word several of the
+  car's parts share counts 1 / (how many share it); a part on the other side ("rear …" when only "front" is mentioned) is skipped;
+  only matches at least half as strong as the best, top 4.
 main.js: `uploadFile`, `scanFiles(files, status)` (upload original → read → upload preview → doc), `dropFiles(docs)`, `historyHit(e, q)`
 (every word in title / shop / notes / parts / doc text), `markText`, `docSnippet`, `docLinks`. `historyForm` keeps files of the saved entry
 until Save (removed ones deleted then) and deletes files added in this form on Cancel; deleting an entry deletes its files.
