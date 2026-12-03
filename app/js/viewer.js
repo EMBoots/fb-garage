@@ -188,7 +188,7 @@ export class Viewer {
       const id = m.userData.partId;
       const mat = m.material;
       const isSel = id === this.selected, isHov = id === this.hovered && !isSel;
-      mat.emissive.set(isSel ? '#ff8a00' : isHov ? '#ffffff' : '#000');
+      mat.emissive.set(isSel ? '#ffcd05' : isHov ? '#ffffff' : '#000');
       mat.emissiveIntensity = isSel ? 0.1 : isHov ? 0.06 : 0;
       for (const ch of m.children) if (ch.userData.isEdge) ch.material = isSel ? EDGE.sel : isHov ? EDGE.hover : EDGE.normal;
       if (m.userData.glass) continue;

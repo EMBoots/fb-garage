@@ -1,6 +1,8 @@
-# Garage
+# Peeg
 
-A repair workspace for your cars, in the browser. Each car keeps its own manuals, 3D model, paint, projects, notes, checklists,
+<img src="docs/brand/peeg-logo.png" alt="Peeg" width="96">
+
+Peeg (formerly "Garage") is a repair workspace for your cars, in the browser. Each car keeps its own manuals, 3D model, paint, projects, notes, checklists,
 service history and shopping list; your tools live in a toolbox shared by all your cars. Friends can have accounts, and cars can be shared.
 
 Picking this up in a new Claude / Codex session or on another machine? Read **[docs/HANDOFF.md](docs/HANDOFF.md)** for the full picture, and **[AGENTS.md](AGENTS.md)** for the working rules. After cloning, the manuals have to be rebuilt from the LEMON zips (HANDOFF §3).
@@ -99,8 +101,8 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **For part**: click the field and type to search (e.g. "pads", "strut", "water"); suggestions from the link come first. Change it on any row.
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
-  - Use the **＋ Send to Garage** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
-- **From your phone**: share a product page to the Garage (see below).
+  - Use the **＋ Send to Peeg** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
+- **From your phone**: share a product page to Peeg (see below).
 
 ## Toolbox
 Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Toolbox**).
@@ -140,11 +142,11 @@ Open the site in your phone's browser. Below 760 px wide it shows one area at a 
 (the selected part's properties; it shows the part's name). Tapping a part in Browse shows it on the car. The magnifier at the top searches.
 Post-its sit in a row along the bottom of the 3D view, and dialogs fill the screen.
 
-**Share links to the Garage** (Help › *Send links from your phone…* has the same steps):
-- **Android / Chrome**: ⋮ › **Add to Home screen** › Install. The Garage then appears in the **Share** menu; sharing a product page opens a
+**Share links to Peeg** (Help › *Send links from your phone…* has the same steps):
+- **Android / Chrome**: ⋮ › **Add to Home screen** › Install. Peeg then appears in the **Share** menu; sharing a product page opens a
   small form that reads the link (like pasting it in the shopping list), and you pick the car and part.
 - **iPhone**: websites can't join the iOS Share menu, so make a Shortcut: **Show in Share Sheet** (URLs, Safari pages) → **URL Encode** the
-  input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Garage*.
+  input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Peeg*.
 
 ## Data
 ```

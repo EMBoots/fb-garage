@@ -1,4 +1,4 @@
-# Garage – full handoff
+# Peeg – full handoff
 
 This file is meant to let a new Claude / Codex / human session pick the project up cold.
 It covers what the owner asked for, what exists, how every piece works, the decisions made (and why),
@@ -8,7 +8,7 @@ known gotchas, and what's next. Keep it updated when you change something import
 
 ## 1. What this is
 
-A **local web app ("Garage") for organizing car repair information**, built for the owner's
+A **local web app, "Peeg" (called "Garage" until Dec 2026), for organizing car repair information**, built for the owner's
 **1994 Cadillac Fleetwood (5.7L LT1 V8, VIN code P, 4L60-E auto)**, designed to grow to
 **multiple cars (owner has 3)** and **a few friends with their own garages** (accounts + car sharing, done).
 
@@ -94,6 +94,11 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     📷 Add photos). Then: **shopping items shared between people** ("bought by me but lives at X's garage, it's our part", or "floats
     between us"), **groups** with a group toolbox ("me and the guys use each other's tools all the time"), and the timeline line ran through
     the year labels (fixed: `.tl-year` covers it). The owner chose to list shared parts in a **Parts** section of the toolbox (§5 Toolbox).
+    Later: filter the shopping list by project(s).
+23. **Renamed to Peeg** with the owner's logo (transparent, `docs/brand/peeg-logo.png`) and icon (radial purple → green gradient,
+    `docs/brand/peeg-icon.webp`), and **the orange selection / accent colour became Peeg yellow `#FFCD05`** (§7 Styling). Kept as "Garage":
+    the **Garage** menu (it lists your cars), the "3D Garage" tab, the `X-Garage` header, `GARAGE_*` variables, `garage:` localStorage keys and
+    the repo / Docker names, so nothing has to be migrated.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -209,13 +214,14 @@ Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + c
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
 tools/build_index.py      indexes registered manuals -> data/manual.db (FTS5) + data/tree.json
 tools/add_manual.py       extract + register + index a LEMON zip
-tools/make_icons.py       draws app/icons/*.png (stdlib PNG writer); rerun if the icon changes
 app/index.html            app shell (top bar, 3 areas, viewport overlays, status bar)
 app/login.html            sign-in + first-run setup page
 app/clip.html             "Send to Garage" form: bookmarklet (#json) or a phone share (?url=&title=&text=)
 app/manifest.json         web app manifest (install + share_target); public
 app/sw.js                 service worker (needed to install; only an offline page, caches nothing); public
-app/icons/                app icons (made by tools/make_icons.py); public
+app/icons/                favicon-32/64, icon-180/192/512, icon-maskable-512 (from docs/brand/peeg-icon.webp) and logo-128 (top bar, sign-in;
+                          from docs/brand/peeg-logo.png, cropped); public
+docs/brand/               the owner's original Peeg artwork (1024 px)
 app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
 app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, projects, history, shopping, finder, toolbox, post-its, gizmo
@@ -671,7 +677,12 @@ Roots named "Parts and Labor"/"Labor Times" feed the labor/OEM panel; others fee
 
 ### Styling (style.css)
 Blender-ish tokens in `:root`: `--hdr #262626`, `--area #2b2b2b`, `--panel #333`, `--widget #4a4a4a`, `--field #1f1f1f`,
-`--blue #4772b3` (active), `--sel-row #334d80`, `--orange #ffa033` (selection/accent), `--viewport #393939`. 12px Inter, mono = JetBrains Mono.
+`--blue #4772b3` (active), `--sel-row #334d80`, `--orange #ffcd05` (Peeg yellow: selection/accent fills, both themes), `--orange-t` (the accent as
+text: `#ffcd05` dark, `#8f6c00` light, since yellow text is unreadable on white), `--viewport #393939`. 12px Inter, mono = JetBrains Mono.
+3D selection: `EDGE.sel` (car.js) and the selected part's emissive (viewer.js) are `#ffcd05` too.
+**Icons** were resized from the artwork in `docs/brand/` in a browser canvas (no Pillow on the laptop; the old `tools/make_icons.py` that drew a
+car icon is gone). The maskable icon redraws the gradient (`rgb(150,0,225)` centre → `rgb(60,165,0)` at the corners, radial) with the logo at
+~65 % so Android's circle mask doesn't cut it.
 Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner rows, `.sticky` post-its (`.shop` = green, default yellow, pin = red, shop pin = blue).
 **Gotcha:** global `svg { width:14px; height:14px }` – any larger SVG needs an explicit CSS size (the gizmo has one).
 **Light / dark theme** (View › Light theme): every gray and pastel accent is a variable in `:root` (roles like `--line`, `--line-d`, `--sub`,
