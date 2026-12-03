@@ -74,6 +74,15 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
 - **Timeline** (newest first) or **Board** (Planned / In progress / Done; drag a card to change its status, click it for details).
 - **Total spent** counts done and in-progress jobs; costs on planned jobs show separately as an estimate.
+- **📄 Scan a report**: pick photos or PDFs of an invoice, receipt or inspection sheet (on a phone you can take the photo right there).
+  The text is read in your browser (PDFs with real text instantly; photos and scanned pages by OCR, a few seconds a page) and a new
+  entry is filled in: what was done, date, mileage, the shop (and whether it is a dealer), the total, invoice # and the work lines as notes, and the car parts it
+  mentions. Check the fields and save. Several files picked together count as one report (e.g. a 2-page invoice).
+- **Reports & photos** in the job form attach more files to any entry (only empty fields get filled in). The originals are kept on the
+  server (NAS); entries show a preview, click it to open the full file. The read text is under *Text of …* on the entry; fix OCR mistakes
+  in the form. Removing a file or deleting the entry deletes the stored file.
+- **Search**: the box above the timeline searches titles, shops, notes, parts and the scanned text (matches are highlighted and the text
+  opens). The left panel's filter and the top search box (Ctrl+K) search scanned text too.
 
 ## Shopping
 - **RockAuto** results load inside the app for the selected car.
@@ -94,9 +103,12 @@ Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Too
   (add it under *Parts & tools to get* as type Tool) counts in that project's spending, then joins your toolbox for the next job.
 - You get a heads-up when you're about to buy a tool you already have: on the shopping list, in a project's add form, and in the Part tab's
   *Tools that help* (owned ones show as **✓**).
-- **Share tools**: the **Share…** button on a tool picks who can see it; **Share toolbox…** shares all of them (including ones you add later).
-  Their toolbox lists them under **Shared with you** with who bought them. A friend's shared tool counts as "you have one": the heads-ups
-  above mention it, and you can add it to a project.
+- **Share tools**: the **Share…** button on a tool picks, per person, **Can see** or **Co-owner**; **Share toolbox…** lets people see all of
+  them (including ones you add later). Their toolbox lists them under **Shared with you** with who bought them. A friend's shared tool
+  counts as "you have one": the heads-ups above mention it, and you can add it to a project.
+- **Co-owners**: for gear you bought together or share on a project. The tool stays in your toolbox; your co-owners see it under
+  **Co-owned with others** and can change its details (name, brand, price, link, notes…); it shows who edited it last. A co-owner can
+  **Leave**; only you can delete it or change who co-owns it.
 - A tool bought on a car's shopping list goes into the toolbox of whoever bought it (see *Shared cars* below).
 
 ## Shared cars: who bought what
@@ -129,6 +141,7 @@ data/cars/<car>/car.json                  a car: details, paint, manuals, owner,
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
 data/users/<user>/toolbox.json            that person's tools (all their cars)
+data/cars/<car>/files/                    photos / PDFs attached to service history entries (+ index.json)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account; the only permission so far is **Upload manuals**.

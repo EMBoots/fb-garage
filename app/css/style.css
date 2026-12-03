@@ -516,6 +516,27 @@ table.cmp td { vertical-align: top; }
 .tl-notes { white-space: pre-wrap; margin-top: 6px; color: var(--text-body); font-size: 12px; }
 .tl-log { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; font-size: 11.5px; display: flex; flex-direction: column; gap: 2px; }
 .tl-actions { display: flex; gap: 4px; align-items: center; margin-top: 6px; }
+/* scanned service reports: attached files, read text, search */
+.h-search { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.h-search .field { flex: 1; max-width: 420px; }
+.h-scanning { background: var(--panel); border-radius: 4px; padding: 10px; margin-bottom: 12px; color: var(--text2); border-left: 3px solid var(--blue); }
+.h-scan-note { background: var(--chip); border-radius: 3px; padding: 6px 8px; font-size: 11.5px; color: var(--text-body); }
+.hform .h-files { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--text3); }
+.hform .h-files .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hform .h-files label.btn { display: inline-flex; flex-direction: row; font-size: 12px; color: var(--text); }
+.h-docs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.h-doc { position: relative; display: flex; flex-direction: column; width: 96px; border: 1px solid var(--line); border-radius: 3px; background: var(--field); text-decoration: none; color: var(--text2); overflow: hidden; }
+.h-doc:hover { border-color: var(--blue); }
+.h-doc img { width: 100%; height: 72px; object-fit: cover; object-position: top; display: block; background: #fff; }
+.h-doc-ic { height: 72px; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--text3); }
+.h-doc-n { font-size: 10.5px; padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-doc-x { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--pop); color: var(--text); cursor: pointer; font-size: 10px; line-height: 18px; }
+.h-doc-x:hover { background: var(--red); color: #fff; }
+.h-scan { margin-top: 4px; font-size: 11.5px; }
+.h-scan summary { cursor: pointer; color: var(--text2); }
+.h-scan textarea.field { width: 100%; margin-top: 4px; font-size: 11.5px; }
+.h-scan-t { white-space: pre-wrap; font-family: var(--mono); font-size: 11px; color: var(--text-body); background: var(--field); border-radius: 3px; padding: 6px 8px; margin-top: 4px; max-height: 320px; overflow: auto; }
+.hist mark, .h-scan mark { background: var(--orange); color: #000; border-radius: 2px; padding: 0 1px; }
 .tl-actions .field { flex: 1; max-width: 380px; }
 .badge.st-in-progress { color: var(--orange); border-color: var(--c-part-b); }
 .badge.st-planned { color: var(--c-ra); border-color: var(--c-ra-b); }
@@ -750,7 +771,7 @@ table.cmp td { vertical-align: top; }
   .doc h1 { font-size: 18px; }
   .manual-body { font-size: 14px; }
   .manual-body table { display: block; overflow-x: auto; }
-  .hist, .shop { padding: 10px 12px 60px; }
+  .hist, .shop:not(.hdot):not(.tl-card):not(.h-card) { padding: 10px 12px 60px; }   /* history entries by a shop also have the class shop */
   .shop-tools { grid-template-columns: minmax(0, 1fr); }
   .shop-tools > * { min-width: 0; }
   .shop-tools .btnrow { flex-wrap: wrap; row-gap: 4px; }

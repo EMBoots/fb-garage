@@ -337,11 +337,23 @@ export function asin(url) {
   return m ? m[1].toUpperCase() : '';
 }
 /** strip tracking junk from shop links (Amazon links become amazon.com/dp/ASIN) */
+/** the link if it's a web (http / https) link, else '' – used wherever a stored link becomes a clickable href,
+ *  so a `javascript:` link (e.g. in a tool someone shares with you) can never run */
+export function safeUrl(u) {
+  const s = String(u || '').trim();
+  return /^https?:\/\/\S+$/i.test(s) ? s : '';
+}
+/** tidy a pasted link: adds https:// to a bare "www.site.com/…", drops tracking parameters, shortens Amazon links,
+ *  and returns '' for anything that isn't a web link */
 export function cleanUrl(url) {
+  let s = String(url || '').trim();
+  if (!s) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s) && /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]|$)/i.test(s)) s = 'https://' + s;
   try {
-    const u = new URL(url.trim());
-    if (u.hostname.includes('amazon.')) { const a = asin(url); if (a) return `https://${u.hostname}/dp/${a}`; }
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    if (u.hostname.includes('amazon.')) { const a = asin(s); if (a) return `https://${u.hostname}/dp/${a}`; }
     ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'ref'].forEach(k => u.searchParams.delete(k));
     return u.toString();
-  } catch { return url.trim(); }
+  } catch { return ''; }
 }

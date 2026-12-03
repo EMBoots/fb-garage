@@ -595,10 +595,12 @@ def toolbox_path(user):
 
 
 def get_toolbox(user):
-    tb = read_json(toolbox_path(user), None) or {"rev": 0, "tools": [], "deleted": {}}
-    tb.setdefault("rev", 0)
-    tb.setdefault("tools", [])
-    tb.setdefault("deleted", {})
+    tb = read_json(toolbox_path(user), None)
+    if not isinstance(tb, dict):
+        tb = {}
+    tb["rev"] = tb.get("rev") if isinstance(tb.get("rev"), int) else 0
+    tb["tools"] = [t for t in tb.get("tools") or [] if _tool_ok(t)] if isinstance(tb.get("tools"), list) else []
+    tb["deleted"] = tb.get("deleted") if isinstance(tb.get("deleted"), dict) else {}
     return tb
 
 
@@ -612,26 +614,77 @@ def _share_list(names, owner, valid):
     return out
 
 
-def put_toolbox(user, doc, base_rev):
-    """Save a person's toolbox like a workspace: returns (rev, merged_doc_or_None).
-    Sharing: `shareAll` (the whole toolbox) and each tool's `shares` list account names that can see it."""
+TOOL_TEXT = {"id": 80, "name": 300, "brand": 120, "pn": 120, "price": 40, "url": 2000, "img": 2000, "source": 80,
+             "notes": 2000, "acquired": 10, "created": 40, "updated": 40, "updatedBy": 40}
+TOOL_MAX = 3000
+
+
+def safe_link(u):
+    """Only http(s) links are kept (a javascript: or data: link in a shared tool would run in a friend's browser)."""
+    u = u.strip() if isinstance(u, str) else ""
+    return u if re.match(r"https?://[^\s]+$", u, re.I) else ""
+
+
+def _tool_ok(t):
+    return isinstance(t, dict) and isinstance(t.get("id"), str) and 0 < len(t["id"]) <= TOOL_TEXT["id"]
+
+
+def _clean_tool(t, owner, valid):
+    """One toolbox entry as stored: known text fields are strings of bounded length, links are http(s),
+    share / co-owner lists name real accounts. Returns None for anything that isn't a tool."""
+    if not _tool_ok(t):
+        return None
+    out = {}
+    for k, v in t.items():
+        if not isinstance(k, str) or len(k) > 40:
+            continue
+        if k in TOOL_TEXT:
+            out[k] = (v if isinstance(v, str) else "" if v is None else str(v))[:TOOL_TEXT[k]]
+        elif k in ("shares", "coowners"):
+            out[k] = _share_list(v, owner, valid)
+        elif k == "gone":
+            out[k] = bool(v)
+        elif k == "from":
+            # where it was bought: { car, carName, shop, project, projectTitle } (strings or null)
+            out[k] = {kk: vv[:200] if isinstance(vv, str) else None for kk, vv in v.items()
+                      if isinstance(kk, str) and (vv is None or isinstance(vv, str))} if isinstance(v, dict) else None
+        elif isinstance(v, (str, int, float, bool)) or v is None:
+            out[k] = v[:2000] if isinstance(v, str) else v
+    out["url"] = safe_link(out.get("url", ""))
+    if out.get("img") and not (safe_link(out["img"]) or out["img"].startswith("/api/")):
+        out["img"] = ""
+    return out
+
+
+def _clean_toolbox_doc(doc, owner, valid):
     if not isinstance(doc, dict) or not isinstance(doc.get("tools", []), list):
         raise ValueError("bad toolbox")
-    doc = {k: v for k, v in doc.items() if k != "shared"}   # other people's tools come with GET; never stored here
+    tools = [x for x in (_clean_tool(t, owner, valid) for t in doc.get("tools", [])[:TOOL_MAX]) if x]
+    deleted = {k: v for k, v in (doc.get("deleted") or {}).items() if isinstance(k, str) and isinstance(v, str)} \
+        if isinstance(doc.get("deleted"), dict) else {}
+    return {"tools": tools, "deleted": deleted, "shareAll": _share_list(doc.get("shareAll"), owner, valid)}
+
+
+def put_toolbox(user, doc, base_rev):
+    """Save a person's toolbox like a workspace: returns (rev, merged_doc_or_None).
+    Sharing: `shareAll` (the whole toolbox) and each tool's `shares` list account names that can see it;
+    a tool's `coowners` own it together with this person (they see it as theirs and can edit it, see co_update_tool)."""
     owner = norm_user(user)
     valid = set(_accounts()["users"])
+    doc = _clean_toolbox_doc(doc, owner, valid)   # other people's tools (`shared`) and anything unknown are dropped
+    try:
+        base = None if base_rev is None else int(base_rev)
+    except (TypeError, ValueError):
+        raise ValueError("bad revision")
     with _lock:
         cur = get_toolbox(user)
-        if base_rev is not None and int(base_rev) == int(cur["rev"]):
-            new, merged = dict(doc), None
-            new["deleted"] = {**cur.get("deleted", {}), **(doc.get("deleted") or {})}
+        if base is not None and base == int(cur["rev"]):
+            new, merged = doc, None
+            new["deleted"] = {**cur.get("deleted", {}), **doc["deleted"]}
         else:
             new = merge(cur, doc, TOOLBOX_COLLECTIONS)
+            new["shareAll"] = _share_list(new.get("shareAll"), owner, valid)
             merged = new
-        new["shareAll"] = _share_list(new.get("shareAll"), owner, valid)
-        for t in new.get("tools", []):
-            if "shares" in t:
-                t["shares"] = _share_list(t.get("shares"), owner, valid)
         new["rev"] = int(cur["rev"]) + 1
         write_json(toolbox_path(user), new)
         if merged is not None:
@@ -640,29 +693,149 @@ def put_toolbox(user, doc, base_rev):
 
 
 def shared_tools(user):
-    """Tools other accounts share with `user` (their whole toolbox, or single tools), each with `owner` = who has it."""
+    """Tools other accounts share with `user`, each with `owner` = whose toolbox it's in and `co` = True when
+    `user` is a co-owner (owns it together with them) rather than just someone it's shown to."""
     user = norm_user(user)
-    names = sorted(_accounts()["users"])
     out = []
-    for name in names:
+    for name in sorted(_accounts()["users"]):
         if name == user:
             continue
-        tb = read_json(toolbox_path(name), None)
-        if not tb:
-            continue
+        tb = get_toolbox(name)   # skips anything that isn't a tool, so one bad file can't break everyone's toolbox
         everything = user in (tb.get("shareAll") or [])
-        for t in tb.get("tools", []):
+        for t in tb["tools"]:
             if t.get("gone"):
                 continue
-            if everything or user in (t.get("shares") or []):
-                out.append(dict(t, owner=name))
+            co = user in (t.get("coowners") or [])
+            if co or everything or user in (t.get("shares") or []):
+                out.append(dict(t, owner=name, co=co))
     return out
 
 
 def shared_tools_sig(user):
     """Changes when a tool shared with `user` changes (polled with the toolbox revision)."""
-    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}" for t in shared_tools(user))
+    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}" for t in shared_tools(user))
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired")
+
+
+def co_update_tool(user, owner, tool_id, fields, leave=False):
+    """A co-owner edits a tool kept in `owner`'s toolbox (only the descriptive fields), or leaves it (`leave`)."""
+    user, owner = norm_user(user), norm_user(owner)
+    if owner not in _accounts()["users"]:
+        raise ValueError("no such account")
+    with _lock:
+        tb = get_toolbox(owner)
+        t = next((x for x in tb["tools"] if x.get("id") == tool_id and not x.get("gone")), None)
+        if not t or user not in (t.get("coowners") or []):
+            raise Denied("you aren't a co-owner of that tool")
+        if leave:
+            t["coowners"] = [u for u in t["coowners"] if u != user]
+        else:
+            valid = set(_accounts()["users"])
+            patch = _clean_tool({"id": tool_id, **{k: v for k, v in (fields or {}).items() if k in CO_FIELDS}}, owner, valid)
+            for k in CO_FIELDS:
+                if k in (fields or {}):
+                    t[k] = patch.get(k, "")
+        t["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        t["updatedBy"] = user
+        tb["rev"] = int(tb["rev"]) + 1
+        write_json(toolbox_path(owner), tb)
+        return dict(t, owner=owner, co=not leave)
+
+
+# ================================================================ files (photos / PDFs of service reports, per car)
+# data/cars/<car>/files/<id>.<ext> + index.json { id: { id, name, type, size, created, by } }. The type comes from the
+# file's first bytes, never from what the browser says, so nothing but pictures and PDFs is ever served back.
+FILE_MAX = 40 * 1024 * 1024
+FILE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+              "image/heic": ".heic", "application/pdf": ".pdf"}
+FILE_ID_RE = re.compile(r"[0-9a-f]{16}")
+
+
+def sniff_type(head):
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if head[:5] == b"%PDF-":
+        return "application/pdf"
+    if head[4:8] == b"ftyp" and head[8:12] in (b"heic", b"heix", b"mif1", b"msf1", b"heim", b"heis", b"hevc"):
+        return "image/heic"
+    return None
+
+
+def files_dir(car_id):
+    return os.path.join(car_dir(car_id), "files")
+
+
+def _files_index(car_id):
+    idx = read_json(os.path.join(files_dir(car_id), "index.json"), {})
+    return idx if isinstance(idx, dict) else {}
+
+
+def save_file(user, car_id, name, stream, size):
+    """Store an uploaded photo / PDF for a car (edit access). `stream` has exactly `size` bytes. Returns its record."""
+    require(user, car_id, "edit")
+    if size <= 0 or size > FILE_MAX:
+        raise ValueError(f"files can be up to {FILE_MAX // (1024 * 1024)} MB")
+    d = files_dir(car_id)
+    os.makedirs(d, exist_ok=True)
+    fid = secrets.token_hex(8)
+    tmp = os.path.join(d, fid + ".part")
+    try:
+        got = 0
+        with open(tmp, "wb") as f:
+            while got < size:
+                buf = stream.read(min(size - got, 1 << 20))
+                if not buf:
+                    raise ValueError("upload interrupted")
+                f.write(buf)
+                got += len(buf)
+        with open(tmp, "rb") as f:
+            typ = sniff_type(f.read(16))
+        if not typ:
+            raise ValueError("only photos (JPEG, PNG, WebP, HEIC, GIF) and PDFs can be attached")
+        os.replace(tmp, os.path.join(d, fid + FILE_TYPES[typ]))
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    name = re.sub(r"[\x00-\x1f/\\\\]+", " ", str(name or "")).strip()[:200] or ("scan" + FILE_TYPES[typ])
+    meta = {"id": fid, "name": name, "type": typ, "size": size, "created": now(), "by": norm_user(user)}
+    with _lock:
+        idx = _files_index(car_id)
+        idx[fid] = meta
+        write_json(os.path.join(d, "index.json"), idx, backup=False)
+    return meta
+
+
+def file_for(user, car_id, fid):
+    """(path, record) of a car's stored file (view access); KeyError if there's no such file."""
+    require(user, car_id, "view")
+    meta = _files_index(car_id).get(fid) if FILE_ID_RE.fullmatch(fid or "") else None
+    if not meta or meta.get("type") not in FILE_TYPES:
+        raise KeyError("no such file")
+    return os.path.join(files_dir(car_id), fid + FILE_TYPES[meta["type"]]), meta
+
+
+def delete_file(user, car_id, fid):
+    require(user, car_id, "edit")
+    if not FILE_ID_RE.fullmatch(fid or ""):
+        raise KeyError("no such file")
+    with _lock:
+        idx = _files_index(car_id)
+        meta = idx.pop(fid, None)
+        if meta:
+            path = os.path.join(files_dir(car_id), fid + FILE_TYPES.get(meta.get("type"), ""))
+            if os.path.isfile(path):
+                os.remove(path)
+            write_json(os.path.join(files_dir(car_id), "index.json"), idx, backup=False)
+    return bool(meta)
 
 
 def inbox_path(car_id):
