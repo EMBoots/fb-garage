@@ -736,7 +736,7 @@ def job_view(j):
     return {k: v for k, v in j.items() if k != "path"}
 
 
-def new_upload(user, name, size):
+def new_upload(user, name, size, auto=False):
     if not manuals_writable():
         raise store.Denied(f"the manuals folder ({MANUALS}) isn't writable by the server; "
                            "in docker-compose.yml remove ':ro' from the manuals volume and give the folder to the app's user")
@@ -748,11 +748,12 @@ def new_upload(user, name, size):
     os.makedirs(UPLOAD_DIR, exist_ok=True)
     jid = uuid.uuid4().hex[:12]
     job = {"id": jid, "user": user, "file": os.path.basename(str(name or "manual.zip"))[:200], "size": size, "received": 0,
-           "state": "uploading", "msg": "", "started": time.time(), "path": os.path.join(UPLOAD_DIR, jid + ".zip")}
+           "state": "uploading", "msg": "", "started": time.time(), "path": os.path.join(UPLOAD_DIR, jid + ".zip"),
+           "auto": bool(auto)}
     open(job["path"], "wb").close()
     with _up_lock:
-        for old in sorted(UPLOADS.values(), key=lambda j: j["started"])[:-20]:   # keep the list short
-            if old["state"] in ("done", "error"):
+        for old in sorted(UPLOADS.values(), key=lambda j: j["started"])[:-200]:   # keep the list short (a batch can be big)
+            if old["state"] in ("done", "error", "skipped"):
                 UPLOADS.pop(old["id"], None)
         UPLOADS[jid] = job
     return job
@@ -767,14 +768,32 @@ def upload_job(user, jid):
     return job
 
 
+IN_FLIGHT = ("ready", "queued", "installing")
+
+
 def finish_upload(job):
-    """All bytes are in: check that it really is a LEMON manual and suggest a name."""
+    """All bytes are in: check that it really is a LEMON manual and suggest a name. A batch upload (`auto`) installs
+    straight away with the suggested name, unless that manual is already installed or already in this batch."""
     try:
         info = add_manual.inspect_zip(job["path"])
-        job.update(state="ready", info={"name": info["name"], "sections": [r[1] for r in info["roots"]]}, suggest=add_manual.suggest(info))
     except ValueError as e:
         job.update(state="error", msg=str(e))
         drop_file(job)
+        return
+    with _up_lock:   # two uploads finishing at once must not pick the same key
+        others = [j for j in UPLOADS.values() if j is not job and j["state"] in IN_FLIGHT and j.get("suggest")]
+        sg = add_manual.suggest(info, {j.get("key") or j["suggest"]["key"] for j in others})
+        job.update(state="ready", info={"name": info["name"], "sections": [r[1] for r in info["roots"]]}, suggest=sg)
+        if not job.get("auto"):
+            return
+        twin = next((j for j in others if j.get("info", {}).get("name", "").lower() == info["name"].lower()), None)
+        if twin or (sg["existing"] and add_manual.is_installed(sg["key"])):
+            job.update(state="skipped", key=sg["key"], label=sg["label"],
+                       msg=f"Same manual as {twin['file']}" if twin else f"Already installed as “{sg['label']}”")
+            drop_file(job)
+            return
+        job.update(state="queued", msg="Waiting for another install to finish…", key=sg["key"], label=sg["label"])
+    threading.Thread(target=run_install, args=(job, sg["key"], sg["label"], sg["short"]), daemon=True).start()
 
 
 def drop_file(job):
@@ -1215,7 +1234,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(store.admin_save_group(None, body))
         if u.path == "/api/manuals/uploads":
             self.need(user, "manuals.upload")
-            return self.send_json(job_view(new_upload(user, body.get("name"), body.get("size"))))
+            return self.send_json(job_view(new_upload(user, body.get("name"), body.get("size"), body.get("auto"))))
         m = re.fullmatch(r"/api/manuals/uploads/([0-9a-f]{12})/install", u.path)
         if m:
             self.need(user, "manuals.upload")

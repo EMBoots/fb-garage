@@ -5,6 +5,12 @@ Usually you upload the zip in the app instead (Garage menu > Manuals…). From a
 
     python tools/add_manual.py "C:/Users/me/Downloads/LEMON 2006 Honda Civic EX.zip" --key civic06 --label "2006 Civic EX" --short Civic
 
+Many at once (several zips, or a folder of them): names come from each manual's own folder name, manuals that are already
+installed are skipped (--replace installs them again):
+
+    python tools/add_manual.py "C:/Users/me/Downloads/LEMON Audi"            # every .zip in that folder
+    python tools/add_manual.py a.zip b.zip c.zip
+
 It extracts into <manuals folder>/<key>/ (GARAGE_MANUALS, default ./manuals), finds the manual's sections from its index.html,
 registers it in data/manuals.json and indexes it for search. Then pick it in the
 car's settings (Car > Manuals) in the app.
@@ -121,9 +127,16 @@ def inspect_zip(path):
     return {"dir": d, "name": name, "roots": roots}
 
 
-def suggest(info):
+def is_installed(key, reg=None):
+    """The manual is registered and its files are there (the Fleetwood entries ship registered but not installed)."""
+    e = (reg or read_registry()).get(key)
+    return bool(e) and os.path.isdir(build_index.manual_dir(e.get("dir", "")))
+
+
+def suggest(info, taken=()):
     """Key / label / badge for a manual found by inspect_zip. If the registry already has a manual with the same
-    folder name (e.g. the Fleetwood manuals listed but not installed yet), reuse that entry so cars keep their link."""
+    folder name (e.g. the Fleetwood manuals listed but not installed yet), reuse that entry so cars keep their link.
+    `taken` = keys other uploads in the same batch are about to use, so two new manuals never get the same key."""
     reg = read_registry()
     for k, v in reg.items():
         if v.get("dir", "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower() == info["name"].lower() or \
@@ -136,7 +149,7 @@ def suggest(info):
     if len(base) < 2:
         base = "manual"
     key, n = base, 2
-    while key in reg:
+    while key in reg or key in taken:
         key, n = f"{base}-{n}", n + 1
     return {"key": key, "label": info["name"], "short": short, "existing": False}
 
@@ -187,13 +200,59 @@ def remove_manual(key):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def install_many(paths, replace=False, log=print):
+    """Installs several LEMON zips with the names suggest() picks. Returns {"installed": [key], "skipped": [...], "failed": [...]}."""
+    out = {"installed": [], "skipped": [], "failed": []}
+    seen = {}
+    for i, p in enumerate(paths, 1):
+        tag = f"[{i}/{len(paths)}] {os.path.basename(p)}"
+        try:
+            info = inspect_zip(p)
+            if info["name"].lower() in seen:
+                log(f"{tag}: same manual as {seen[info['name'].lower()]}, skipped")
+                out["skipped"].append(p)
+                continue
+            sg = suggest(info)
+            if sg["existing"] and is_installed(sg["key"]) and not replace:
+                log(f"{tag}: already installed as '{sg['label']}' ({sg['key']}), skipped")
+                out["skipped"].append(p)
+                continue
+            log(f"{tag}: installing as '{sg['label']}' ({sg['key']})")
+            install_zip(p, sg["key"], sg["label"], sg["short"], log=lambda s: log("    " + s.strip()))
+            seen[info["name"].lower()] = os.path.basename(p)
+            out["installed"].append(sg["key"])
+        except ValueError as e:
+            log(f"{tag}: {e}")
+            out["failed"].append(p)
+    return out
+
+
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("source", help="LEMON .zip or extracted folder")
-    ap.add_argument("--key", required=True, help="short id, letters/digits only (e.g. civic06)")
-    ap.add_argument("--label", required=True)
+    ap = argparse.ArgumentParser(description="Add LEMON manuals: one zip / folder with --key and --label, or many zips (or a folder of zips) named automatically")
+    ap.add_argument("source", nargs="+", help="LEMON .zip, an extracted manual folder, or a folder of .zip files")
+    ap.add_argument("--key", help="short id, letters/digits only (e.g. civic06); leave out to name it automatically")
+    ap.add_argument("--label")
     ap.add_argument("--short", default=None, help="badge text shown in the app")
+    ap.add_argument("--replace", action="store_true", help="install again manuals that are already installed (batch mode)")
     a = ap.parse_args()
+    if a.key:   # one manual with the given names, as before
+        if len(a.source) > 1 or not a.label:
+            sys.exit("--key needs --label and works with a single zip or folder")
+    else:       # batch: zips and folders of zips, named automatically
+        zips = []
+        for src in a.source:
+            if src.lower().endswith(".zip"):
+                zips.append(src)
+            elif os.path.isdir(src):
+                zips += sorted(os.path.join(src, f) for f in os.listdir(src) if f.lower().endswith(".zip"))
+            else:
+                sys.exit(f"{src}: not a .zip or a folder of zips (an extracted manual needs --key and --label)")
+        if not zips:
+            sys.exit("no .zip files found")
+        r = install_many(zips, a.replace)
+        print(f"Done: {len(r['installed'])} installed, {len(r['skipped'])} skipped, {len(r['failed'])} failed.")
+        sys.exit(1 if r["failed"] else 0)
+    a.source = a.source[0]
     if not KEY_RE.fullmatch(a.key):
         sys.exit("key must be 2-24 chars of a-z 0-9 _ -")
     try:

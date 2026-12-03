@@ -106,8 +106,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 25. **Bulk 3D models** for testers whose exact car isn't known ("Audis from 1990-present … a difference between an S5, an A4 Avant and a TT
     … without blowing through tokens … about 10 major brands"); the 3D shape needn't change much between generations. Agreed plan: three
     tiers (§7 Model catalog). Brands: **BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, Volkswagen, Cadillac**, US market,
-    1990 to today, one line per generation (414 rows → 579 models). Also a VIN lookup (NHTSA vPIC) and a gallery page. Bulk manual install
-    was discussed (one upload of several LEMON zips) but not built yet.
+    1990 to today, one line per generation (414 rows → 579 models). Also a VIN lookup (NHTSA vPIC) and a gallery page.
+26. Then: **the manuals tool** (bulk manual install) and **mid-engine cars with the engine "in the vaguely right spot"** →
+    Garage › Manuals… takes many zips / a folder / a drop, installs each with its suggested name and links it to every car it fits
+    (§5 Manual uploads); `add_manual.py` takes several zips or a folder; `engineMount: 'mid'` (R8, C8) in car.js (§7 Model catalog).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -154,6 +156,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
+| **Bulk manual install**: many zips / a folder / drag and drop in Garage › Manuals…, uploaded one at a time, installed straight away with the suggested name (already installed or duplicate → skipped), then linked to every car of yours each manual fits; `tools/add_manual.py <zips or folders>` does the same from a terminal | done (tested with 6 synthetic zips: 4 installed, a duplicate skipped, a non-manual failed; re-upload skipped; CLI batch) |
 | **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permission `manuals.upload`; admins have all | done |
 | **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account in Manage accounts | done |
 | **Privacy & terms** page (`/legal.html`, public; operator / contact from Manage accounts › Site), linked from sign-in and Help | done |
@@ -168,7 +171,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
 | **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
-| **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs; mid-engine cars (R8, C8) use a front-engine stand-in |
+| **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs. Mid-engine cars (R8, C8) have the engine behind the seats (`engineMount: 'mid'`), the body is still a normal coupe shape |
 | Automated tests | none (manual browser testing only) |
 
 ---
@@ -187,6 +190,9 @@ python tools/add_manual.py "$HOME\Downloads\LEMON 1994 Cadillac Fleetwood V8-5.7
 python tools/add_manual.py "$HOME\Downloads\LEMON 1994 Cadillac Fleetwood Base.zip" --key base --label "1994 Fleetwood Base" --short Base
 python server.py      # or start_test.bat
 ```
+Many manuals at once: `python tools/add_manual.py "<folder of LEMON zips>"` (or several zip paths). Each is named from its own folder name
+(`suggest()`); manuals already installed are skipped unless `--replace`; same manual twice in one batch → the second is skipped. Exit code 1
+if any failed.
 `add_manual.py` extracts to `manuals/<key>/`, detects the manual's sections from its `index.html`,
 writes the entry into `data/manuals.json` (already committed with the same keys/paths, so it just
 re-confirms them) and indexes that manual into `data/manual.db` + `data/tree.json`.
@@ -292,6 +298,13 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 - `data/sessions.json`: `{ sha256(token): { user, created, expires, seen, info } }`; the cookie `garage_session` holds the raw token
   (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
 - `data/uploads/<id>.zip`: manual zips while they're being uploaded (deleted after install; the folder is cleared on start; git-ignored).
+  **Upload jobs** live in memory (`UPLOADS`, last 200): `uploading → checking → ready` (pick a name, Install) `→ queued → installing → done | error`.
+  A job created with `auto: true` (bulk) goes from `checking` straight to `queued` with `suggest()`'s name, or to **`skipped`** when that manual
+  is already installed (`add_manual.is_installed`: registered **and** its folder exists) or another job in flight has the same manual name.
+  `suggest(info, taken)` gets the keys of jobs in flight so two new manuals whose names share their first 20 characters don't get the same key
+  (that used to overwrite the first). Client (main.js): `uploadManuals(files)` queues and uploads one at a time; `manualJobs.link[id]` → after
+  `done`, `linkManualToCars(key)` adds the manual to every car in the garage you can edit where `manualFits(key, manualCrit(car))` (the open
+  car through `carChanged`, others with `PUT /api/cars/<id> {manuals}`). Options `mnAuto` / `mnLink` in localStorage.
 - `data/logins.json`: sign-in log, `[{ at, user, ok, ip, agent, what: "sign-in"|"setup" }]`, oldest first; entries older than
   `LOGIN_LOG_DAYS` (90) are dropped on each write, at most `LOGIN_LOG_MAX` (5000). Failed tries keep the typed name. Written by
   `store.log_login` from `/api/auth/login` and `/api/auth/setup`; read by `login_log(user, limit, failed_only)` (newest first) and
@@ -505,7 +518,7 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | PUT | `/api/admin/groups/<id>` | admin: `{ name?, members?, roles?, owner? }` → the group |
 | PUT | `/api/admin/site` | admin: `{ operator, contact, location, updated }` |
 | GET | `/api/legal` | public: the site details for the privacy page |
-| GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size }` → job |
+| GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size, auto? }` → job (`auto`: install with the suggested name as soon as it's checked, or `skipped`) |
 | PUT | `/api/manuals/uploads/<id>?offset=N` | raw bytes of the next chunk (≤ 64 MB; client sends 8 MB); 409 + `received` if out of order; after the last byte the zip is checked → state `ready` with `info` + `suggest` |
 | POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`) |
 | DELETE | `/api/manuals/uploads/<id>` | cancel / dismiss |
@@ -719,7 +732,17 @@ roof so a 1.2 m Corvette's engine fits), glass rakes by era, roof length; `fit()
 ≥ 0.38 m and a pickup's cab ahead of the bed. A hatch named Sportback / Gran Coupe / Coupe… gets a fastback (backlight 24°): the TT,
 A5/A7 Sportback, 4 Series Gran Coupe, Arteon, and Corvette C4-C7 / Camaro and Firebird 3rd-4th gen are `hatch3:Coupe` / `hatch5:…`.
 New builder styles for it: **`convertible`** (a coupe with a fabric top: roof slab + C pillars in `topColor` or near-black, no B pillar,
-2 doors) and **`van`** (lift-style roof, like an SUV). Mid-engine cars (R8, C8 `rear` layout) still get a front engine.
+2 doors) and **`van`** (lift-style roof, like an SUV).
+**Mid-engine** (`engineMount: 'mid'`, layout `rear`: R8 with `drive: 'awd'`, C8 rwd): a rear bulkhead at `bulkX = cowlX − 1.39` (behind the
+seat backs; the floor stops there), no rear seat, no spare. The engine's flywheel end sits 0.28 m ahead of the rear axle unless its belt
+would hit the bulkhead (then it moves back over the axle: the C8's does); `yE` is set from `deckY`. Transaxle = bellhousing + gearbox box
+past the axle + differential on it, rear `half-shafts`; awd adds a `driveshaft` forward under the floor to a `front-axle` differential and
+front half shafts. Coolant pipes, the battery cable and fuel lines run under the floor (y = RH − 0.04) to the front radiator / battery;
+flat fuel tank under the seats; air box in the passenger side intake (turbo: intercooler beside the engine); exhaust off the back of the
+engine to one transverse muffler behind the axle. Only the parts that build for the car are listed (`transmission`, `rear-axle`, `spare`,
+`rear-seat` aren't). The body is still the normal coupe / convertible shape. V10 / V12 blocks are 0.16 m per cylinder pair (0.19 for
+smaller V's) so a V10 fits; the master cylinder drops under the hood when it would show through (S-10 / Sonoma). Checked: the hand-built
+and generic templates build exactly as before (per-part mesh count, vertex count, bounding box).
 **Checking**: every template × first/last year must build (1169 builds); hood clearance = for every part of the engine / cooling / fuel /
 electrical layers (not wiring, distributor, radiator hoses) sampled along its length against the sloped hood line, nothing > 4 cm above
 it (0 of 590 now; the hand-built templates pass too). Then look at each brand in `/gallery.html` (3/4 front, side, 3/4 rear).
@@ -862,6 +885,8 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   class `shop` (`.hdot.shop`, `.tl-card.shop`, `.h-card.shop`). Anything new that takes `e.by` as a class must reset padding, or be more specific.
 - The phone CSS had `.hist, .shop { padding… }`, which also padded the shop-coloured dot (`.hdot.shop`) into a big blue oval; it's
   `.shop:not(.hdot):not(.tl-card):not(.h-card)` now (see the `.shop` note above).
+- Static files are revalidated with `If-Modified-Since`, which has one-second precision: a file rewritten twice within a second (tree.json
+  during a bulk install) came back as 304 with the old copy. `manual.load()` fetches tree.json with `cache: 'no-store'`.
 - PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
   stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
 
@@ -880,9 +905,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 2. **More cars**: owner has 3. For each: upload its LEMON zip (Garage › Manuals…, or `tools/add_manual.py`); Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry
    (wheelbase, overhangs, track, heights, layout options). Ideas: per-car parameter overrides stored on the car (tweak dimensions in
-   Car settings without code), more engine shapes (rotary, diesel, mid-engine; boxer is done), dual-rear-wheel pickups. Done since: the van and convertible styles
-   and the model catalog (§7). Next ideas: more brands (Ford, Toyota, Honda, Nissan… = one `models/<brand>.js` each), EVs (no engine bay),
-   **bulk manual install** (upload several LEMON zips at once, each matched to make / model / years by its folder name).
+   Car settings without code), more engine shapes (rotary, diesel; boxer and mid-engine are done), dual-rear-wheel pickups. Done since: the van
+   and convertible styles, the model catalog (§7) and bulk manual install. Next ideas: more brands (Ford, Toyota, Honda, Nissan… = one
+   `models/<brand>.js` each), EVs (no engine bay), a cab-forward body for mid-engine cars, rear-engine cars (911-style).
 4. **"Make a page for a 2006 Honda Civic" from a prompt** (owner's hypothetical). Feasible flow for an agent session:
    - RockAuto: `/api/rockauto/vehicle?year=2006&make=Honda&model=Civic` already returns the engines (tested: 1.3L hybrid, 1.8L, 1.8L CNG, 2.0L).
    - Manual: the owner downloads (or approves downloading) the LEMON zip for that car, then `add_manual.py`. Don't build automated scraping of the manual site.

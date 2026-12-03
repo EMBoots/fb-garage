@@ -40,7 +40,7 @@ export default {
     ['Q7', '4L', 2007, 2015, 'suv', 3002, 5086, 1983, 1737, 'awdl', '3.6L VR6|4.2L V8|3.0L V6 supercharged|3.0L V6 TDI'],
     ['Q7', '4M', 2017, 2026, 'suv', 2994, 5052, 1968, 1741, 'awdl', '2.0L I4 turbo (TFSI)|3.0L V6 turbo', { a: '^sq7\\b' }],
     ['Q8', '4M', 2019, 2026, 'suv', 2995, 4986, 1995, 1705, 'awdl', '3.0L V6 turbo|4.0L V8 turbo', { a: '^(sq8|rs ?q8)\\b' }],
-    ['R8', '42', 2008, 2015, 'coupe conv:Spyder', 2650, 4431, 1904, 1252, 'rear', '4.2L V8|5.2L V10'],
-    ['R8', '4S', 2017, 2023, 'coupe conv:Spyder', 2650, 4426, 1940, 1240, 'rear', '5.2L V10'],
+    ['R8', '42', 2008, 2015, 'coupe conv:Spyder', 2650, 4431, 1904, 1252, 'rear', '4.2L V8|5.2L V10', { drive: 'awd' }],
+    ['R8', '4S', 2017, 2023, 'coupe conv:Spyder', 2650, 4426, 1940, 1240, 'rear', '5.2L V10', { drive: 'awd' }],
   ],
 };
