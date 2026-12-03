@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#262626">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png">
+  <title>Privacy &amp; terms · Peeg</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/theme.js"></script>
+  <style>
+    body { overflow: auto; background: var(--area); }
+    .legal { max-width: 760px; margin: 0 auto; padding: 24px 22px 60px; line-height: 1.6; font-size: 13.5px; color: var(--text-body, var(--text)); }
+    .legal-h { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .legal-h img { width: 34px; height: 34px; }
+    .legal h1 { font-size: 22px; margin: 0; }
+    .legal h2 { font-size: 17px; margin: 30px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .legal h3 { font-size: 13.5px; margin: 16px 0 4px; }
+    .legal ul { padding-left: 20px; margin: 4px 0; }
+    .legal li { margin: 3px 0; }
+    .legal .toc a { margin-right: 14px; }
+    .legal .who { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; margin: 10px 0; }
+    .legal .missing { color: var(--orange-t); }
+    .legal code { font-family: var(--mono); font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="legal">
+  <div class="legal-h"><img src="/icons/logo-128.png" alt=""><h1>Privacy &amp; terms</h1></div>
+  <div class="small">Last updated <span data-f="updated">2026-12-03</span> · <a href="/">Back to Peeg</a></div>
+  <div class="toc" style="margin-top:8px"><a href="#privacy">Privacy policy</a><a href="#cookies">Cookies</a><a href="#terms">Terms of use</a><a href="#disclaimers">Disclaimers</a></div>
+
+  <div class="who">This copy of Peeg is run by <b data-f="operator">the person who runs this site</b>.
+    Contact: <b data-f="contact">ask the person who invited you</b>.
+    <span data-show="location">The server is in <b data-f="location"></b>.</span>
+    <div class="small missing hidden" id="fillme">Admins: fill in who runs this site and a contact address under your name › Manage accounts › Site.</div></div>
+
+  <h2 id="privacy">Privacy policy</h2>
+  <p>Peeg is a private, invite-only workspace for working on cars. Accounts are made by an admin; there's no public sign-up.
+    This policy says what is stored about you, why, who can see it and what you can ask for.</p>
+
+  <h3>What is stored</h3>
+  <ul>
+    <li><b>Your account:</b> user name, display name, whether you're an admin, your roles and groups, and when the account was made.
+      Your password is never stored, only a one-way scrypt hash of it.</li>
+    <li><b>Sign-ins:</b> while you're signed in, a session record (a hash of the sign-in cookie, your browser's user-agent text, when it
+      was made and last used). It ends when you sign out or after 30 days without use.</li>
+    <li><b>Sign-in log:</b> for each sign-in attempt, the time, the user name typed, whether it worked, your IP address and your browser's
+      user-agent text. Admins see it to spot break-in attempts. Entries are deleted after 90 days. Failed sign-ins are also written to the
+      server's log with the IP address.</li>
+    <li><b>What you put in:</b> your cars (including details such as the VIN, mileage and paint), notes, checklists, projects, shopping
+      lists, service history, toolbox, groups, and who you share things with.</li>
+    <li><b>Files you upload:</b> photos and PDFs attached to service history entries, and the text read from them. Invoices and receipts
+      often contain personal details (names, addresses, phone numbers, the last digits of a card): cover anything you don't want stored before
+      you upload it. Manuals uploaded by people with that permission.</li>
+    <li><b>In your browser only:</b> preferences such as the theme, open tabs and panel layout (local storage), not sent to the server.</li>
+  </ul>
+
+  <h3>Why</h3>
+  <p>Only to run the service you asked for: to sign you in and keep your account secure, to store and show your cars, lists and files,
+    and to share them with the people you choose. The legal basis (where the GDPR / UK GDPR applies) is providing the service to you and the
+    site's legitimate interest in keeping it secure. Nothing is used for advertising or profiling, and nothing is sold.</p>
+
+  <h3>Who can see it</h3>
+  <ul>
+    <li><b>You</b>, and the people you share a car, a tool, a part or a group with, as you set it.</li>
+    <li><b>Admins of this site</b>, who manage accounts and can see everything on the server.</li>
+    <li><b>Service providers</b> needed to run it: the network provider that carries the traffic to the server (for example Cloudflare, if the
+      site is reached through a Cloudflare tunnel) handles your IP address and the pages in transit.</li>
+  </ul>
+  <p>There are no analytics, trackers or ads.</p>
+
+  <h3>Other sites your browser talks to</h3>
+  <ul>
+    <li><b>jsDelivr</b> (code libraries: three.js, marked, DOMPurify, and when you scan a report pdf.js, Tesseract.js with its language data and
+      heic-to) and <b>Google Fonts</b> (the Inter and JetBrains Mono fonts). Like any website, they receive your IP address and browser details
+      when your browser downloads these files.</li>
+    <li><b>Stores</b> (RockAuto, PartsGeek, Amazon, Harbor Freight, Summit Racing and others) only when you open their links or use the clipper
+      on their pages. When Peeg looks up prices or reads a product link for you, the server makes that request, not your browser, so the store
+      sees the server's address, not yours.</li>
+    <li>Reading text from photos and PDFs (OCR) happens in your browser; only the file and the text you keep are sent to the server.</li>
+  </ul>
+
+  <h3>How long it's kept</h3>
+  <p>Your account and content are kept until they're deleted. A removed car is kept in an archive folder on the server so it can be
+    restored; ask an admin if you want it gone for good. Sign-in records: 30 days after last use. Sign-in log: 90 days. The server also keeps
+    one backup copy of each data file, replaced on every save.</p>
+
+  <h3>Your rights</h3>
+  <p>You can ask the person who runs this site to show you, correct, export or delete what's stored about you, or to stop using it. Use the
+    contact above. If you're in the EU / UK you may also complain to your data protection authority; California residents have similar rights
+    under the CCPA (no personal information is sold or shared for advertising).</p>
+
+  <h3>Security</h3>
+  <p>Passwords are hashed with scrypt; sign-in cookies are HttpOnly and sent over HTTPS when the site uses it; repeated wrong passwords are
+    slowed down; every change needs a signed-in session. No system is perfectly secure; tell the contact above if you think your account was
+    misused.</p>
+
+  <h3>Children</h3>
+  <p>Peeg isn't meant for children. Don't make an account for anyone under 16.</p>
+
+  <h3>Changes</h3>
+  <p>If this policy changes, the date at the top changes too.</p>
+
+  <h2 id="cookies">Cookies</h2>
+  <p>Peeg sets one cookie, <code>garage_session</code>: it keeps you signed in (HttpOnly, SameSite=Lax, up to 30 days). It's strictly
+    necessary for the site to work, so no consent banner is needed. There are no tracking, advertising or analytics cookies. Preferences are
+    kept in your browser's local storage and never leave it.</p>
+
+  <h2 id="terms">Terms of use</h2>
+  <ul>
+    <li><b>Invite only.</b> Your account is for you; don't share your password. Admins can change, suspend or delete accounts.</li>
+    <li><b>Free and as is.</b> Peeg is provided free of charge, with no promise that it will be available, keep your data, or keep working the
+      way it does now. It can change or stop at any time. Keep your own copies of anything important.</li>
+    <li><b>Your content is yours.</b> You keep the rights to what you add. You give this site permission to store it and show it to the
+      people you share it with. Only upload what you have the right to, including other people's personal details.</li>
+    <li><b>Service manuals</b> are copyrighted by their publishers. They're only for signed-in users of this site: don't copy or
+      redistribute them, and only upload manuals you're allowed to use.</li>
+    <li><b>Don't misuse it:</b> nothing illegal, no attempts to get into other people's accounts or data, no attacks on the server, and no
+      automated scraping of stores through it.</li>
+    <li>Where the law allows, these terms are governed by the law of the place where the person who runs this site lives.</li>
+  </ul>
+
+  <h2 id="disclaimers">Disclaimers</h2>
+  <ul>
+    <li><b>Working on cars is dangerous.</b> Manual pages, labor times, part matches, the 3D model, torque values, scanned invoices and
+      anything else shown here may be wrong, incomplete or for a different vehicle. Check against the manufacturer's information, use proper
+      safety equipment and procedures, and get a qualified mechanic when in doubt. You're responsible for the work you do.</li>
+    <li><b>No warranty, limited liability.</b> To the fullest extent the law allows, the service is provided without warranties of any kind,
+      and the people who run it aren't liable for damage, injury or loss from using it or relying on it. Nothing here limits liability that
+      can't be limited by law.</li>
+    <li><b>Prices and parts</b> come from the stores' own sites and may be out of date. Purchases are between you and the store.</li>
+    <li><b>Not affiliated.</b> Peeg is an independent hobby project, not affiliated with or endorsed by RockAuto, PartsGeek, Amazon, Harbor
+      Freight, Summit Racing, any manual publisher, or any vehicle maker. Their names and trademarks belong to their owners and are used only
+      to name them. Store links don't earn anyone a commission.</li>
+  </ul>
+</div>
+<script>
+  fetch('/api/legal').then(r => r.json()).then(d => {
+    for (const el of document.querySelectorAll('[data-f]')) if (d[el.dataset.f]) el.textContent = d[el.dataset.f];
+    for (const el of document.querySelectorAll('[data-show]')) el.classList.toggle('hidden', !d[el.dataset.show]);
+    if (!d.operator || !d.contact) document.getElementById('fillme').classList.remove('hidden');
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.contact || '')) {
+      const c = document.querySelector('[data-f=contact]');
+      c.innerHTML = '';
+      const a = document.createElement('a'); a.href = 'mailto:' + d.contact; a.textContent = d.contact; c.append(a);
+    }
+  }).catch(() => {});
+</script>
+</body>
+</html>

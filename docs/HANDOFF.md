@@ -99,6 +99,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     `docs/brand/peeg-icon.webp`), and **the orange selection / accent colour became Peeg yellow `#FFCD05`** (§7 Styling). Kept as "Garage":
     the **Garage** menu (it lists your cars), the "3D Garage" tab, the `X-Garage` header, `GARAGE_*` variables, `garage:` localStorage keys and
     the repo / Docker names, so nothing has to be migrated.
+24. "Boring stuff" before sharing it beyond friends: **a privacy policy and the legally needed disclaimers** → public `app/legal.html`
+    (privacy policy, cookies, terms of use, disclaimers; who runs it from Manage accounts › Site); **a last-login log** in the admin panel →
+    sign-in log + last sign-in / last active columns; **roles and groups with the existing permissions** → Manage accounts got tabs
+    (Accounts / Roles / Groups / Sign-in log / Site) and groups can carry roles (§5 Accounts). The legal text is a template, not legal advice.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -145,7 +149,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
-| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes; permission `manuals.upload`; admins have all | done |
+| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permission `manuals.upload`; admins have all | done |
+| **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account in Manage accounts | done |
+| **Privacy & terms** page (`/legal.html`, public; operator / contact from Manage accounts › Site), linked from sign-in and Help | done |
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
 | **Tool sharing**: share single tools or the whole toolbox with other accounts; their toolbox lists them under "Shared with you" with who bought them; shared tools count as "you have one" in every hint and can go on projects | done |
 | **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
@@ -216,6 +222,7 @@ tools/build_index.py      indexes registered manuals -> data/manual.db (FTS5) + 
 tools/add_manual.py       extract + register + index a LEMON zip
 app/index.html            app shell (top bar, 3 areas, viewport overlays, status bar)
 app/login.html            sign-in + first-run setup page
+app/legal.html            Privacy & terms (public)
 app/clip.html             "Send to Garage" form: bookmarklet (#json) or a phone share (?url=&title=&text=)
 app/manifest.json         web app manifest (install + share_target); public
 app/sw.js                 service worker (needed to install; only an offline page, caches nothing); public
@@ -237,7 +244,7 @@ data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for 
 data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed for the Fleetwood)
 data/users/local/garage.json                    legacy single-user garage (committed; claimed by the first admin at setup)
 data/users/local/cars/fleetwood94/workspace.json the owner's original notes etc. (committed; private repo)
-data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
+data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/logins.json, data/site.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
 data/manual.db, data/tree.json                  generated, git-ignored
 manuals/                                        extracted LEMON sites, git-ignored
 .claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
@@ -275,6 +282,14 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 - `data/sessions.json`: `{ sha256(token): { user, created, expires, seen, info } }`; the cookie `garage_session` holds the raw token
   (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
 - `data/uploads/<id>.zip`: manual zips while they're being uploaded (deleted after install; the folder is cleared on start; git-ignored).
+- `data/logins.json`: sign-in log, `[{ at, user, ok, ip, agent, what: "sign-in"|"setup" }]`, oldest first; entries older than
+  `LOGIN_LOG_DAYS` (90) are dropped on each write, at most `LOGIN_LOG_MAX` (5000). Failed tries keep the typed name. Written by
+  `store.log_login` from `/api/auth/login` and `/api/auth/setup`; read by `login_log(user, limit, failed_only)` (newest first) and
+  `last_logins()`. `list_users(detail=True)` (admins) adds `lastLogin` {at, ip, agent}, `lastSeen` (newest session `seen`) and `groups`.
+- `data/site.json`: `{ operator, contact, location, updated }` (`store.SITE_FIELDS`, `get_site` / `save_site`; `updated` = YYYY-MM-DD),
+  shown on `/legal.html` through the public `GET /api/legal`. Both files are git-ignored.
+- **Permissions** = the account's own `roles` + the `roles` of every group it's in (`store.permissions`). Deleting a role removes it
+  from accounts and groups.
 
 ### Cars (current layout – one folder per car, shared between accounts)
 - `data/cars/<carId>/car.json`: the car fields below **plus** `"owner": "<user>"`, `"shares": [{ "user", "role": "edit"|"view" }]`, `"created"`.
@@ -372,8 +387,10 @@ share, except the saver, whose browser does it. Changing an item's buyer while i
 (`Workspace.updateShop`).
 
 ### Groups: `data/groups.json`
-`{ "groups": { id (10 hex): { id, name, owner, members: [user], created } } }` (store.py: `groups_for`, `create_group`, `update_group`,
-`delete_group`; `delete_user` takes the account out of its groups). The owner is always a member. Any member can add people or rename;
+`{ "groups": { id (10 hex): { id, name, owner, members: [user], created, roles?: [roleId] } } }` (store.py: `groups_for`, `create_group`,
+`update_group`, `delete_group`, `all_groups` and `admin_save_group` for admins; `delete_user` takes the account out of its groups).
+`roles` (set by admins only) give every member those permissions, so a group with roles can only change members through an admin
+(`update_group` refuses others with 403); renaming, leaving and deleting work as before. The owner is always a member. Any member can add people or rename;
 only the owner (or an admin) can take people out or delete; anyone can leave (the next member becomes owner; an empty group is deleted).
 Client: `toolbox.groups` (loaded with the toolbox and on refresh; `shared_tools_sig` covers group changes), `groupSave(id|null, body)`,
 `groupDelete`, `group(id)`, `groupTools(id)` = your tools shared into it + others' tools whose `groups` include it.
@@ -453,7 +470,7 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 | GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
-**Auth model:** everything except `/login.html`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
+**Auth model:** everything except `/login.html`, `/legal.html`, `/api/legal`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
 (pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
 front end's `window.fetch` wrapper in main.js adds it). Directory listings are disabled; manual files under `/m/` are protected.
 
@@ -463,13 +480,18 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | POST | `/api/auth/setup` | public, only while there are no accounts: `{ code, user, password }` → first admin, claims legacy garage |
 | POST | `/api/auth/login` / `/api/auth/logout` | `{ user, password }`; throttled per IP and per name |
 | POST | `/api/auth/password` | `{ old, new }` (signs out other sessions) |
-| GET/POST | `/api/admin/users` | admin: list / create `{ user, password, admin }` |
+| GET/POST | `/api/admin/users` | admin: list (with `lastLogin`, `lastSeen`, `groups`) / create `{ user, password, admin }` |
 | PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
 | GET | `/api/users` | names of all accounts (for the Share picker) |
 | GET/PUT | `/api/toolbox` | the signed-in person's toolbox + `shared` (tools others share with them, each with `owner`) / `{ rev, doc }` → `{ rev, merged }` |
 | GET | `/api/toolbox/rev` | `{ rev, shared }`: own revision + a hash of the shared tools (checked on window focus) |
 | GET/POST | `/api/admin/roles` | admin: `{ roles: [{ id, name, perms }], permissions: { key: label } }` / create `{ name, perms }` |
-| PUT/DELETE | `/api/admin/roles/<id>` | admin: rename / change perms; delete (removed from every account) |
+| PUT/DELETE | `/api/admin/roles/<id>` | admin: rename / change perms; delete (removed from every account and group) |
+| GET | `/api/admin/logins?user=&failed=1&limit=` | admin: sign-in log, newest first (default 300, max 2000) |
+| GET/POST | `/api/admin/groups` | admin: every group (with `roles`) / create `{ name, members, roles, owner? }` |
+| PUT | `/api/admin/groups/<id>` | admin: `{ name?, members?, roles?, owner? }` → the group |
+| PUT | `/api/admin/site` | admin: `{ operator, contact, location, updated }` |
+| GET | `/api/legal` | public: the site details for the privacy page |
 | GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size }` → job |
 | PUT | `/api/manuals/uploads/<id>?offset=N` | raw bytes of the next chunk (≤ 64 MB; client sends 8 MB); 409 + `received` if out of order; after the last byte the zip is checked → state `ready` with `info` + `suggest` |
 | POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`) |
@@ -569,10 +591,14 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
 - Accounts/sharing (main.js): `firstCar()` (new account with no cars), `saveCar` (debounced PUT /api/cars/<id>), `saveGarage` (order + active),
-  `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts`, `propsSharing` (Car tab › Sharing), `refreshAfterChange(remote)`
+  `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts(startTab)` (tabs `#acc-tabs`: accounts, roles, groups,
+  log, site; `fmtWhen`, `uaShort` format the sign-in columns), `propsSharing` (Car tab › Sharing), `refreshAfterChange(remote)`
   (re-render after a local change or a remote save/merge), account menu (`openMenu('account')` from the user chip).
 - workspace.js: `rev`, `readOnly`, `startSync()/stopSync()` (poll `/rev`), `_adopt(doc)`, `_tomb(id)` (deletes record tombstones), `save()` handles `merged`.
-- `app/login.html`: sign-in + first-run setup page (plain script, no modules).
+- `app/login.html`: sign-in + first-run setup page (plain script, no modules); links to the Privacy & terms page.
+- `app/legal.html`: public privacy policy / cookies / terms / disclaimers (static text + `/api/legal` for operator, contact, location,
+  date; a note asks admins to fill them in while empty). Keep it true when you add something that stores personal data or a new
+  third party the browser talks to (and bump the date in Manage accounts › Site).
 - `app/clip.html`: module page. `#<json>` from the bookmarklet, or `?url=&title=&text=` from the share target / iOS Shortcut (Android often
   puts the link inside `text`); a shared link is read with `/api/link` (catalog pages → pick a listing), part suggested with `rankParts`.
   Signed out → `/login.html?next=` keeps the query. Without `window.opener` it shows "✓ Added" + Open the Garage instead of closing.
@@ -806,7 +832,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
      for them to block; never work around a block;
    - the clipper bookmarklet uses the site's origin, so it works the same once hosted (users re-drag it from the hosted site);
    - move the per-user JSON files to SQLite if several people edit at once (the whole-document PUT is last-write-wins).
-1. ~~Local login for friends~~ (done). Ideas: self-service invite links, "last seen" in Manage accounts, per-car activity log
+1. ~~Local login for friends~~ (done; last sign-in / last seen and a sign-in log too). Ideas: self-service invite links, per-car activity log
    ("Bob added a note"), email/password reset (needs a mail service).
 2. **More cars**: owner has 3. For each: upload its LEMON zip (Garage › Manuals…, or `tools/add_manual.py`); Add car → Find on RockAuto; tick manuals.
 3. **Per-car 3D templates**: the parametric builder is done (§7). For each of the owner's cars, add one `TEMPLATES` entry

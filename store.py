@@ -169,10 +169,87 @@ def set_admin(name, flag):
         write_json(p("accounts.json"), acc)
 
 
-def list_users():
-    return [{"user": k, "admin": bool(v.get("admin")), "display": v.get("display", k), "created": v.get("created"),
-             "roles": v.get("roles", [])}
-            for k, v in sorted(_accounts()["users"].items())]
+def list_users(detail=False):
+    """Accounts (name, admin, display, created, roles). With `detail` (admins): `lastLogin` {at, ip, agent} = last good sign-in,
+    `lastSeen` = when one of its sign-ins was last used (to the hour), `groups` = [{id, name}]."""
+    out = [{"user": k, "admin": bool(v.get("admin")), "display": v.get("display", k), "created": v.get("created"),
+            "roles": v.get("roles", [])}
+           for k, v in sorted(_accounts()["users"].items())]
+    if detail:
+        last = last_logins()
+        seen = {}
+        for rec in _sessions().values():
+            if isinstance(rec, dict) and rec.get("user"):
+                seen[rec["user"]] = max(seen.get(rec["user"], 0), rec.get("seen") or 0)
+        groups = all_groups()
+        for u in out:
+            u["lastLogin"] = last.get(u["user"])
+            u["lastSeen"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen[u["user"]])) if seen.get(u["user"]) else None
+            u["groups"] = [{"id": g["id"], "name": g["name"]} for g in groups if u["user"] in g["members"]]
+    return out
+
+
+# ================================================================ sign-in log
+# data/logins.json: [{ at, user, ok, ip, agent, what }] newest last; kept 90 days and at most LOGIN_LOG_MAX entries.
+# `what`: "sign-in" (password form) or "setup" (first admin). Failed tries keep the name that was typed.
+LOGIN_LOG_DAYS = 90
+LOGIN_LOG_MAX = 5000
+
+
+def _login_log():
+    d = read_json(p("logins.json"), [])
+    return d if isinstance(d, list) else []
+
+
+def log_login(user, ok, ip="", agent="", what="sign-in"):
+    with _lock:
+        cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - LOGIN_LOG_DAYS * 86400))
+        log = [x for x in _login_log() if isinstance(x, dict) and str(x.get("at", "")) >= cutoff]
+        log.append({"at": now(), "user": norm_user(user)[:40], "ok": bool(ok), "ip": str(ip or "")[:64],
+                    "agent": str(agent or "")[:200], "what": what})
+        write_json(p("logins.json"), log[-LOGIN_LOG_MAX:], backup=False)
+
+
+def login_log(user=None, limit=300, failed_only=False):
+    """Newest first."""
+    out = []
+    for x in reversed(_login_log()):
+        if not isinstance(x, dict) or (user and x.get("user") != norm_user(user)) or (failed_only and x.get("ok")):
+            continue
+        out.append(x)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def last_logins():
+    """{ user: { at, ip, agent } } of each account's last good sign-in that's still in the log."""
+    last = {}
+    for x in _login_log():
+        if isinstance(x, dict) and x.get("ok"):
+            last[x.get("user")] = {"at": x.get("at"), "ip": x.get("ip", ""), "agent": x.get("agent", "")}
+    return last
+
+
+# ================================================================ site details (shown on the privacy / terms page)
+SITE_FIELDS = {"operator": 120, "contact": 200, "location": 120, "updated": 10}
+
+
+def get_site():
+    d = read_json(p("site.json"), {})
+    d = d if isinstance(d, dict) else {}
+    return {k: str(d.get(k) or "")[:n] for k, n in SITE_FIELDS.items()}
+
+
+def save_site(fields):
+    cur = get_site()
+    for k, n in SITE_FIELDS.items():
+        if k in (fields or {}):
+            cur[k] = " ".join(str(fields[k] or "").split())[:n]
+    if cur["updated"] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cur["updated"]):
+        raise ValueError("date: YYYY-MM-DD")
+    write_json(p("site.json"), cur)
+    return cur
 
 
 # ================================================================ roles
@@ -228,6 +305,12 @@ def delete_role(role_id):
             if role_id in rec.get("roles", []):
                 rec["roles"] = [r for r in rec["roles"] if r != role_id]
         write_json(p("accounts.json"), acc)
+        groups = _groups()
+        if any(role_id in (g.get("roles") or []) for g in groups.values() if isinstance(g, dict)):
+            for g in groups.values():
+                if isinstance(g, dict) and role_id in (g.get("roles") or []):
+                    g["roles"] = [r for r in g["roles"] if r != role_id]
+            _save_groups(groups)
 
 
 def set_roles(name, role_ids):
@@ -252,7 +335,8 @@ def permissions(name):
     if rec.get("admin"):
         return set(PERMISSIONS)
     roles = acc.get("roles", {})
-    return {x for r in rec.get("roles", []) for x in roles.get(r, {}).get("perms", []) if x in PERMISSIONS}
+    mine = set(rec.get("roles", [])) | {r for g in groups_for(name) for r in g.get("roles", [])}   # own roles + those of the groups it's in
+    return {x for r in mine for x in roles.get(r, {}).get("perms", []) if x in PERMISSIONS}
 
 
 def has_perm(name, perm):
@@ -861,7 +945,44 @@ def _save_groups(groups):
 
 def _group_view(g, valid):
     members = [m for m in g.get("members") or [] if m in valid]
-    return {"id": g["id"], "name": g.get("name") or "Group", "owner": g.get("owner"), "members": members, "created": g.get("created", "")}
+    return {"id": g["id"], "name": g.get("name") or "Group", "owner": g.get("owner"), "members": members, "created": g.get("created", ""),
+            "roles": [r for r in g.get("roles") or [] if isinstance(r, str)]}
+
+
+def all_groups():
+    """Every group (admins' view)."""
+    valid = set(_accounts()["users"])
+    return sorted([_group_view(g, valid) for g in _groups().values() if isinstance(g, dict) and g.get("id")], key=lambda g: g["name"].lower())
+
+
+def admin_save_group(gid, body):
+    """An admin creates (gid None) or changes a group: name, members, owner, roles (permissions for everyone in it)."""
+    acc = _accounts()
+    valid, roles = set(acc["users"]), set(acc.get("roles", {}))
+    with _lock:
+        groups = _groups()
+        if gid is None:
+            gid = secrets.token_hex(5)
+            groups[gid] = {"id": gid, "name": _group_name(body.get("name")), "owner": None, "members": [], "created": now(), "roles": []}
+        g = groups.get(gid)
+        if not isinstance(g, dict):
+            raise Denied("no such group")
+        if "name" in body:
+            g["name"] = _group_name(body["name"])
+        if "members" in body:
+            g["members"] = [m for m in dict.fromkeys(norm_user(x) for x in body["members"] or [] if isinstance(x, str)) if m in valid]
+        if "roles" in body:
+            g["roles"] = sorted({str(r) for r in body["roles"] or []} & roles)
+        if "owner" in body and norm_user(body["owner"]) in valid:
+            g["owner"] = norm_user(body["owner"])
+        if g.get("owner") and g["owner"] not in g["members"]:
+            g["members"].insert(0, g["owner"])
+        if not g.get("owner") and g["members"]:
+            g["owner"] = g["members"][0]
+        if not g["members"]:
+            raise ValueError("a group needs at least one person in it")
+        _save_groups(groups)
+        return _group_view(g, valid)
 
 
 def groups_for(user):
@@ -914,6 +1035,8 @@ def update_group(user, gid, body):
                 g["name"] = _group_name(body["name"])
             if "members" in body:
                 want = [g["owner"]] + _share_list(body["members"], g["owner"], valid)
+                if g.get("roles") and not is_admin(user) and sorted(want) != sorted(m for m in g["members"] if m in valid):
+                    raise Denied("this group gives its members permissions, so only an admin can change who's in it")
                 if not boss and any(m not in want for m in g["members"] if m in valid):
                     raise Denied(f"only {g['owner']} (who made the group) can take people out")
                 g["members"] = want

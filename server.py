@@ -774,7 +774,7 @@ def setup_code():
 
 # ---------------------------------------------------------------- server ----
 COOKIE = "garage_session"
-PUBLIC = ("/login.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
+PUBLIC = ("/login.html", "/legal.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
 CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave))?")
 FILE_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/files(?:/([0-9a-f]{16}))?")   # service report photos / PDFs
 
@@ -961,6 +961,8 @@ class Handler(SimpleHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/api/health":
             return self.send_json({"ok": True})
+        if u.path == "/api/legal":   # public: who runs this site (for the privacy / terms page)
+            return self.send_json(store.get_site())
         if u.path == "/api/auth/status":
             me = self.user()
             legacy = store.legacy_garage()
@@ -992,7 +994,14 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/admin/users":
             if not store.is_admin(user):
                 raise store.Denied("admins only")
-            return self.send_json(store.list_users())
+            return self.send_json(store.list_users(detail=True))
+        if u.path == "/api/admin/logins":   # sign-in log, newest first (?user=&failed=1&limit=)
+            self.need_admin(user)
+            q = dict(urllib.parse.parse_qsl(u.query))
+            return self.send_json(store.login_log(q.get("user") or None, max(1, min(2000, int(q.get("limit") or 300))), q.get("failed") == "1"))
+        if u.path == "/api/admin/groups":
+            self.need_admin(user)
+            return self.send_json(store.all_groups())
         if u.path == "/api/admin/roles":
             self.need_admin(user)
             return self.send_json({"roles": store.list_roles(), "permissions": store.PERMISSIONS})
@@ -1099,6 +1108,7 @@ class Handler(SimpleHTTPRequestHandler):
             claimed = store.claim_legacy(name)
             SETUP["code"] = None
             print(f"[auth] admin account '{name}' created" + (f"; {claimed} existing car(s) moved into it" if claimed else ""), flush=True)
+            store.log_login(name, True, self.client_ip(), self.headers.get("User-Agent", ""), "setup")
             self.set_cookie(store.new_session(name, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
             return self.send_json({"ok": True, "user": name, "claimed": claimed})
         # login
@@ -1110,9 +1120,11 @@ class Handler(SimpleHTTPRequestHandler):
             for k in keys:
                 store.throttle_fail(k)
             print(f"[auth] failed sign-in for '{name}' from {self.client_ip()}", flush=True)
+            store.log_login(name, False, self.client_ip(), self.headers.get("User-Agent", ""))
             return self.send_json({"error": "wrong user name or password"}, 401)
         for k in keys:
             store.throttle_ok(k)
+        store.log_login(name, True, self.client_ip(), self.headers.get("User-Agent", ""))
         self.set_cookie(store.new_session(name, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
         return self.send_json({"ok": True, "user": name})
 
@@ -1126,6 +1138,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.need_admin(user)
             rid = store.save_role(None, body.get("name"), body.get("perms"))
             return self.send_json({"ok": True, "id": rid})
+        if u.path == "/api/admin/groups":   # { name, members, roles, owner? }
+            self.need_admin(user)
+            return self.send_json(store.admin_save_group(None, body))
         if u.path == "/api/manuals/uploads":
             self.need(user, "manuals.upload")
             return self.send_json(job_view(new_upload(user, body.get("name"), body.get("size"))))
@@ -1198,6 +1213,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.need_admin(user)
             store.save_role(m.group(1), body.get("name"), body.get("perms"))
             return self.send_json({"ok": True})
+        m = re.fullmatch(r"/api/admin/groups/([0-9a-f]{10})", u.path)
+        if m:
+            self.need_admin(user)
+            return self.send_json(store.admin_save_group(m.group(1), body if isinstance(body, dict) else {}))
+        if u.path == "/api/admin/site":   # { operator, contact, location, updated }
+            self.need_admin(user)
+            return self.send_json(store.save_site(body if isinstance(body, dict) else {}))
         if u.path == "/api/toolbox":   # { rev, doc } → { rev, merged }, like a workspace
             rev, merged = store.put_toolbox(user, body.get("doc") or {}, body.get("rev"))
             return self.send_json({"ok": True, "rev": rev, "merged": merged})
