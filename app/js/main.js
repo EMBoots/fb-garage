@@ -2468,7 +2468,8 @@ function historyForm(e, { onSave, onCancel }) {
       // fill only what's still empty (or today's default date on a new entry)
       const g = parseReport(add.map(d => d.text).join('\n\n'), carParts());
       const blank = (k) => !f[k].value.trim() || (k === 'date' && isNew && f.date.value === localDay());
-      for (const k of ['title', 'date', 'mileage', 'who', 'cost', 'notes']) if (g[k] && blank(k)) f[k].value = g[k];
+      for (const k of ['title', 'date', 'time', 'mileage', 'who', 'cost', 'notes']) if (g[k] && blank(k)) f[k].value = g[k];
+      if (g.end && f.end && blank('end') && f.status.value === 'done') f.end.value = g.end;
       if (isNew && g.who && f.by.value === 'me') { f.by.value = g.by; f.kind.value = g.kind; }
       g.parts.forEach(pid => { if (!parts.includes(pid)) parts.push(pid); });
       drawParts();

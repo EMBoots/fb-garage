@@ -76,8 +76,11 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **Total spent** counts done and in-progress jobs; costs on planned jobs show separately as an estimate.
 - **📄 Scan a report**: pick photos or PDFs of an invoice, receipt or inspection sheet (on a phone you can take the photo right there).
   The text is read in your browser (PDFs with real text instantly; photos and scanned pages by OCR, a few seconds a page) and a new
-  entry is filled in: what was done, date, mileage, the shop (and whether it is a dealer), the total, invoice # and the work lines as notes, and the car parts it
-  mentions. Check the fields and save. Several files picked together count as one report (e.g. a 2-page invoice).
+  entry is filled in: what was done, date and drop-off time, finished date, mileage, the shop (and whether it is a dealer), the grand
+  total, and as notes the invoice # and service advisor, the jobs with their labor / part lines and prices, and subtotal · tax · total
+  (· Paid). Warranty terms and other small print are left out. The car parts are picked from the work itself. Check the fields and save.
+  Photos are cleaned up before reading (shadows, folds, stains); for the best result take the photo straight on, in good light, with
+  the page filling the picture. Several files picked together count as one report (e.g. a 2-page invoice).
 - **Reports & photos** in the job form attach more files to any entry (only empty fields get filled in). The originals are kept on the
   server (NAS); entries show a preview, click it to open the full file. iPhone **HEIC** photos work too: they're converted in the
   browser and a JPEG copy is kept next to the original so they open in any browser (*original HEIC* link under the text). The read text is under *Text of …* on the entry; fix OCR mistakes
