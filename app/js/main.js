@@ -898,7 +898,8 @@ async function reloadManuals() {
   updateStatus();
 }
 function openManuals() {
-  openModal('Manuals', `<div id="mn-table"></div><div class="acc-sec">Upload a manual</div><div id="mn-up"></div>`, true);
+  openModal('Manuals', `<div class="mn-split"><div class="mn-main"><div id="mn-table"></div><div class="acc-sec">Upload a manual</div><div id="mn-up"></div></div>
+    <div id="mn-lemon"></div></div>`, true);
   drawManualTable();
   const up = $('#mn-up');
   if (!canUpload()) {
@@ -911,8 +912,7 @@ function openManuals() {
     <div class="row" style="flex-wrap:wrap;gap:6px">
       <label class="btn primary" style="position:relative;overflow:hidden">Choose zips…${pick('mn-file', 'accept=".zip,application/zip" multiple')}</label>
       <label class="btn" style="position:relative;overflow:hidden">Choose a folder…${pick('mn-dir', 'webkitdirectory')}</label>
-      <button class="btn" id="mn-lemon-b" title="Browse LEMON Manuals here; its Download goes straight to the server">Find on LEMON Manuals…</button></div>
-    <div id="mn-lemon"></div>
+      <button class="btn" id="mn-lemon-b" title="Browse LEMON Manuals beside this list; its Download goes straight to the server">Find on LEMON Manuals…</button></div>
     <label class="row small mn-opt" style="margin-top:8px"><input type="checkbox" id="mn-auto" ${store.get('mnAuto', true) ? 'checked' : ''}>
       <span>Install each one right away with the name it suggests (skips manuals that are already installed)</span></label>
     <label class="row small mn-opt"><input type="checkbox" id="mn-link" ${store.get('mnLink', true) ? 'checked' : ''}>
@@ -948,16 +948,21 @@ function drawManualTable() {
     catch (er) { toast(er.message); }
   });
 }
-/** LEMON Manuals' own site in a frame (served by Peeg under /lemon/, scripts removed). Starts at the open car's make and
- *  year. Its "Download manual" goes to the server as an upload job, which this dialog then shows and links like a bulk upload. */
+/** LEMON Manuals' own site in a frame (served by Peeg under /lemon/, scripts removed), in a column to the right of the manuals list
+ *  (the dialog widens: `.modal-card.mn-side`; stacked on phones). Starts at the open car's make and year. Its "Download manual" goes
+ *  to the server as an upload job, which the list on the left then shows and links like a bulk upload. */
 function toggleLemon() {
-  const box = $('#mn-lemon');
-  if (box.firstChild) { box.innerHTML = ''; $('#mn-lemon-b').classList.remove('on'); return; }
+  const box = $('#mn-lemon'), card = $('.modal-card');
+  if (box.firstChild) { box.innerHTML = ''; card.classList.remove('mn-side'); $('#mn-lemon-b').classList.remove('on'); return; }
   const start = car?.make && +car.year ? `/lemon/${encodeURIComponent(car.make.trim())}/${+car.year}/` : '/lemon/';
-  box.innerHTML = `<div class="small" style="margin:8px 0 4px">Browse to the manual, open its <b>Download .zip</b> link, type the word the site asks for
-      and click <b>Download manual</b>: it downloads to the server, installs itself and is linked to your cars it fits.
-      <a href="/lemon/" target="mn-lemon-f">LEMON home</a></div>
+  box.innerHTML = `<div class="mn-lemon-h"><b>LEMON Manuals</b>
+      <a href="/lemon/" target="mn-lemon-f" class="small">Home</a>
+      <button class="btn sm" id="mn-lemon-x" title="Close LEMON Manuals" style="margin-left:auto">Close</button></div>
+    <div class="small mn-lemon-tip">Open the manual, click its <b>Download .zip</b> link, type the word the site asks for and click
+      <b>Download manual</b>: it downloads to the server, installs itself and is linked to your cars it fits. Its progress shows under <b>Upload a manual</b>.</div>
     <iframe name="mn-lemon-f" class="mn-lemon-f" src="${esc(start)}" title="LEMON Manuals"></iframe>`;
+  $('#mn-lemon-x').onclick = () => toggleLemon();
+  card.classList.add('mn-side');
   $('#mn-lemon-b').classList.add('on');
   refreshManualJobs();
 }
@@ -4023,9 +4028,10 @@ function openModal(title, html, narrow = false) {
   $('#modal-title').textContent = title;
   $('#modal-body').innerHTML = html;
   $('.modal-card').classList.toggle('narrow', narrow);
+  $('.modal-card').classList.remove('mn-side');
   $('#modal').classList.remove('hidden');
 }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; }
+function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; $('.modal-card').classList.remove('mn-side'); }
 
 // ================================================================ global search
 function bindGlobalSearch() {

@@ -315,7 +315,9 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   `done`, `linkManualToCars(key)` adds the manual to every car in the garage you can edit where `manualFits(key, manualCrit(car))` (the open
   car through `carChanged`, others with `PUT /api/cars/<id> {manuals}`). Options `mnAuto` / `mnLink` in localStorage.
 - **LEMON pass-through** (`/lemon/<path>`, server.py `lemon_*` + `Handler.lemon` / `lemon_get`; owner request 27). The Manuals dialog's
-  **Find on LEMON Manuals…** (`toggleLemon()`) opens an iframe on `/lemon/<make>/<year>/` of the open car. The server fetches that page of
+  **Find on LEMON Manuals…** (`toggleLemon()`) opens an iframe on `/lemon/<make>/<year>/` of the open car, in a column right of the
+  manuals list and the upload progress (`.modal-card.mn-side` widens the dialog to 1600 px / 88vh, `.mn-split` = `.mn-main` + `#mn-lemon`;
+  stacked under the list on phones). The server fetches that page of
   `LEMON` (one request per page the person opens, `LEMON_UA`, ≤ 4 MB, timeout 90 s) and sends it back made safe (`lemon_page`): `<script>`,
   `on…=` attributes and meta refresh removed, root links (`/x`, `https://lemon-manuals.la/x`) rewritten to `/lemon/x` (`lemon_rewrite`, also
   `url(` in their CSS), `.hidden` folders forced open (their tree needs JS), a yellow note on top. Every `/lemon/` answer has `LEMON_CSP`
