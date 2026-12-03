@@ -1099,6 +1099,9 @@ function openToolbox(opts = {}) {
   openTab({ id: 'toolbox', type: 'toolbox', title: 'Toolbox' });
   if (opts.focus) setTimeout(() => { const r = $(`#view-doc [data-tool="${opts.focus}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } }, 30);
 }
+/** a toolbox table's From cell: the project / car shopping list it was bought on (or "added by hand"), then the store link */
+const fromCell = (x) => `<td class="small">${x.from ? `${x.from.car === car?.id && x.from.project && ws?.project(x.from.project) ? `<a href="#" data-pj="${esc(x.from.project)}">${esc(x.from.projectTitle || 'project')}</a>` : esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : '<span class="faint">added by hand</span>'}
+  ${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>`;
 /** where a tool came from, in a few words */
 const toolFrom = (x) => x.from ? `bought for ${x.from.projectTitle || x.from.carName || 'a car'}` : (x.source || '');
 /** whose a tool is, for a tool from toolbox.all: '' (yours), "co-owned with bob" or "bob's" */
@@ -1161,13 +1164,13 @@ function renderToolbox(el, t) {
       <table class="stable"><thead><tr><th>Part</th><th>Owned by</th><th>Kept at</th><th>Paid</th><th>From</th><th></th></tr></thead><tbody id="tbparts"></tbody></table>` : ''}
     ${groups.map(g => { const gx = toolbox.groupTools(g.id).filter(sq); return `<h3 class="tb-h tb-gh">👥 ${esc(g.name)} <span class="small faint">${g.members.map(youOr).map(esc).join(', ')}</span>
       <span class="spacer"></span><button class="btn sm" data-gshare="${esc(g.id)}">Share tools into it…</button></h3>
-      ${gx.length ? `<table class="stable"><thead><tr><th>Tool</th><th>Whose</th><th>Brand</th><th>Notes</th><th>Paid</th></tr></thead><tbody data-gbody="${esc(g.id)}"></tbody></table>`
+      ${gx.length ? `<table class="stable"><thead><tr><th>Tool</th><th>Whose</th><th>Brand</th><th>Notes</th><th>Paid</th><th>From</th></tr></thead><tbody data-gbody="${esc(g.id)}"></tbody></table>`
         : `<div class="small faint">${q ? 'No tool matches.' : 'Nothing shared into this group yet. Share your tools into it so the others can see what you have.'}</div>`}`; }).join('')}
     ${coXs.length ? `<h3 class="tb-h">Co-owned with others</h3>
       <div class="small" style="margin:-4px 0 6px">Kept in the other person's toolbox; you own it together, so either of you can change its details.</div>
-      <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Co-owner</th><th>Got it</th><th>Paid</th><th>Projects</th><th></th></tr></thead><tbody id="tbco"></tbody></table>` : ''}
+      <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Co-owner</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th><th></th></tr></thead><tbody id="tbco"></tbody></table>` : ''}
     ${theirs.length ? `<h3 class="tb-h">Shared with you</h3>
-      <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Bought by</th><th>Got it</th><th>Paid</th><th>Projects</th></tr></thead><tbody id="tbshared"></tbody></table>` : ''}</div>`;
+      <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Bought by</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th></tr></thead><tbody id="tbshared"></tbody></table>` : ''}</div>`;
   $('#tbshare', el).onclick = () => shareTools(null);
   $('#tbgroups', el).onclick = () => manageGroups();
   $$('[data-gshare]', el).forEach(b => b.onclick = () => shareIntoGroup(b.dataset.gshare));
@@ -1203,8 +1206,7 @@ function renderToolbox(el, t) {
       <td><input data-k="brand" value="${esc(x.brand || '')}" style="width:100px"></td>
       <td><input data-k="acquired" type="date" value="${esc(x.acquired || '')}" style="width:120px"></td>
       <td><input data-k="price" value="${esc(x.price || '')}" style="width:76px"></td>
-      <td class="small">${x.from ? `${x.from.car === car?.id && x.from.project && ws.project(x.from.project) ? `<a href="#" data-pj="${esc(x.from.project)}">${esc(x.from.projectTitle || 'project')}</a>` : esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : '<span class="faint">added by hand</span>'}
-        ${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+      ${fromCell(x)}
       <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}</td>
       <td class="small"><button class="btn sm" data-a="share" title="Choose who can see this tool, or co-owns it with you">${esc(shareLabel(x))}</button>${(x.coowners || []).length ? `<div>${keptSel([me.user, ...x.coowners])}</div>` : ''}</td>
       <td><button class="hbtn" data-a="del" title="Remove from the toolbox">✕</button></td></tr>`);
@@ -1227,7 +1229,8 @@ function renderToolbox(el, t) {
       <td><span class="owner-tag">${esc(x.owner)}</span>${others.length ? `<div class="small faint">+ ${others.map(esc).join(', ')}</div>` : ''}${x.updatedBy ? `<div class="small faint">edited by ${esc(youOr(x.updatedBy))}</div>` : ''}<div>${keptSel([x.owner, ...x.coowners])}</div></td>
       <td><input data-k="acquired" type="date" value="${esc(x.acquired || '')}" style="width:120px"></td>
       <td><input data-k="price" value="${esc(x.price || '')}" style="width:76px"></td>
-      <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+      ${fromCell(x)}
+      <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}</td>
       <td><button class="btn sm" data-a="leave" title="Stop co-owning it (it stays in ${esc(x.owner)}'s toolbox)">Leave</button></td></tr>`);
     $$('[data-k]', tr).forEach(inp => inp.onchange = () => toolbox.coUpdate(x.owner, x.id, { [inp.dataset.k]: inp.value.trim() }));
     const kt = $('[data-kept]', tr);
@@ -1245,7 +1248,7 @@ function renderToolbox(el, t) {
       <td>${people.map(u => `<span class="owner-tag">${esc(youOr(u))}</span>`).join(' ')}${x.owner ? `<div class="small faint">bought by ${esc(x.owner)}</div>` : '<div class="small faint">bought by you</div>'}</td>
       <td>${keptSel(people)}</td>
       <td class="small">${esc(x.price || '')}</td>
-      <td class="small">${x.from ? `${esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : ''}${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
+      ${fromCell(x)}
       <td>${x.owner ? `<button class="btn sm" data-a="leave" title="Stop co-owning it (it stays in ${esc(x.owner)}'s toolbox)">Leave</button>` : '<button class="hbtn" data-a="del" title="Remove from your toolbox (and theirs)">✕</button>'}</td></tr>`);
     const kt = $('[data-kept]', tr);
     kt.value = x.keptAt || '';
@@ -1254,6 +1257,7 @@ function renderToolbox(el, t) {
     if (lv) lv.onclick = () => { if (confirm(`Stop co-owning “${x.name}”? It stays in ${x.owner}'s toolbox.`)) toolbox.coUpdate(x.owner, x.id, null, true); };
     const dl = $('[data-a=del]', tr);
     if (dl) dl.onclick = () => { if (confirm(`Remove “${x.name}” from your toolbox? It goes from the co-owners' toolboxes too.`)) { toolbox.remove(x.id); renderToolbox(el, t); } };
+    $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
     tp.append(tr);
   }
   for (const g of groups) {
@@ -1264,8 +1268,10 @@ function renderToolbox(el, t) {
         <td class="name"><div>${x.img ? `<img src="${esc(x.img)}" referrerpolicy="no-referrer" alt="">` : ''}<span class="tb-n">${esc(x.name || '(unnamed)')}</span></div>${x.pn ? `<div class="small mono" style="padding-left:${x.img ? 42 : 6}px">#${esc(x.pn)}</div>` : ''}</td>
         <td><span class="owner-tag">${esc(x.owner ? x.owner : 'You')}</span>${x.keptAt ? `<div class="small faint">${esc(keptLabel(x.keptAt))}</div>` : ''}</td>
         <td class="small">${esc(x.brand || '')}</td>
-        <td class="small">${esc(x.notes || '')}${x.url ? ` <a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td>
-        <td class="small">${esc(x.price || '')}</td></tr>`);
+        <td class="small">${esc(x.notes || '')}</td>
+        <td class="small">${esc(x.price || '')}</td>
+        ${fromCell(x)}</tr>`);
+      $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
       gb.append(tr);
     }
   }
@@ -1278,7 +1284,8 @@ function renderToolbox(el, t) {
       <td><span class="owner-tag">${esc(x.owner)}</span>${x.from?.carName ? `<div class="small faint">for ${esc(x.from.projectTitle || x.from.carName)}</div>` : ''}</td>
       <td class="small">${esc(fmtDate(x.acquired) || '')}</td>
       <td class="small">${esc(x.price || '')}</td>
-      <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}${x.url ? `<br><a href="${extLink(x.url)}" target="_blank" rel="noopener">${esc(x.source || 'link')} ↗</a>` : ''}</td></tr>`);
+      ${fromCell(x)}
+      <td class="small">${pjs.map(p => `<a href="#" data-pj="${esc(p.id)}">${esc(p.title)}</a>`).join('<br>') || '<span class="faint">–</span>'}</td></tr>`);
     $$('[data-pj]', tr).forEach(a => a.onclick = (e) => { e.preventDefault(); openProject(a.dataset.pj); });
     ts.append(tr);
   }
