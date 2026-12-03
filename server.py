@@ -776,6 +776,7 @@ def setup_code():
 COOKIE = "garage_session"
 PUBLIC = ("/login.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
 CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave))?")
+FILE_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/files(?:/([0-9a-f]{16}))?")   # service report photos / PDFs
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -813,7 +814,7 @@ class Handler(SimpleHTTPRequestHandler):
         self._cookie = "; ".join(parts)
 
     def end_headers(self):
-        if not self.path.startswith("/m/"):
+        if not self.path.startswith("/m/") and not FILE_RE.fullmatch(urllib.parse.urlsplit(self.path).path):
             self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
@@ -840,7 +841,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def body_json(self):
         n = int(self.headers.get("Content-Length", 0))
-        if n > 8 * 1024 * 1024:
+        if n > 32 * 1024 * 1024:   # a workspace with many scanned reports (their text is kept in it) can get big
             raise ValueError("request too large")
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
 
@@ -920,6 +921,22 @@ class Handler(SimpleHTTPRequestHandler):
             finish_upload(job)
         return self.send_json(job_view(job))
 
+    def send_stored_file(self, user, car_id, fid):
+        """A car's stored photo / PDF. Files never change once stored, so the browser may keep them."""
+        try:
+            path, meta = store.file_for(user, car_id, fid)
+        except KeyError:
+            return self.send_json({"error": "no such file"}, 404)
+        size = os.path.getsize(path)
+        self.send_response(200)
+        self.send_header("Content-Type", meta["type"])
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", "inline; filename*=UTF-8''" + urllib.parse.quote(meta.get("name") or fid))
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.end_headers()
+        with open(path, "rb") as f:
+            shutil.copyfileobj(f, self.wfile)
+
     def car_for(self, user, car_id, need="view"):
         car, _ = store.require(user, car_id, need)
         return car
@@ -987,6 +1004,9 @@ class Handler(SimpleHTTPRequestHandler):
                                    for k, v in registry()["reg"].items()})
         if u.path == "/api/garage":
             return self.send_json(store.cars_for(user))
+        m = FILE_RE.fullmatch(u.path)
+        if m and m.group(2):
+            return self.send_stored_file(user, m.group(1), m.group(2))
         m = CAR_RE.fullmatch(u.path)
         if m:
             cid, sub = m.group(1), m.group(2)
@@ -1095,6 +1115,10 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"ok": True, "user": name})
 
     def post_api(self, u, user):
+        m = FILE_RE.fullmatch(u.path)
+        if m and not m.group(2):   # raw bytes of a photo / PDF; ?name= is the original file name
+            name = dict(urllib.parse.parse_qsl(u.query)).get("name", "")
+            return self.send_json(store.save_file(user, m.group(1), name, self.rfile, int(self.headers.get("Content-Length", 0))))
         body = self.body_json()
         if u.path == "/api/admin/roles":
             self.need_admin(user)
@@ -1138,6 +1162,7 @@ class Handler(SimpleHTTPRequestHandler):
             cid = m.group(1)
             store.require(user, cid, "edit")
             item = {k: str(body.get(k, ""))[:2000] for k in ("name", "url", "price", "img", "source", "kind", "part", "notes", "pn")}
+            item["url"], item["img"] = store.safe_link(item["url"]), store.safe_link(item["img"])
             item["id"] = uuid.uuid4().hex[:12]
             inbox = store.read_json(store.inbox_path(cid), [])
             inbox.append(item)
@@ -1172,6 +1197,9 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/toolbox":   # { rev, doc } → { rev, merged }, like a workspace
             rev, merged = store.put_toolbox(user, body.get("doc") or {}, body.get("rev"))
             return self.send_json({"ok": True, "rev": rev, "merged": merged})
+        m = re.fullmatch(r"/api/toolbox/co/([a-z0-9][a-z0-9_.-]{1,31})/([A-Za-z0-9_.:-]{1,80})", u.path)
+        if m:   # a co-owner edits (or leaves) a tool kept in someone else's toolbox
+            return self.send_json(store.co_update_tool(user, m.group(1), m.group(2), body.get("fields") or {}, bool(body.get("leave"))))
         if u.path == "/api/garage":   # car order + last open car
             g = store.garage(user)
             if "active" in body:
@@ -1246,6 +1274,9 @@ class Handler(SimpleHTTPRequestHandler):
             store.delete_user(m.group(1), user)
             print(f"[auth] '{user}' deleted account '{m.group(1)}'", flush=True)
             return self.send_json({"ok": True})
+        m = FILE_RE.fullmatch(u.path)
+        if m and m.group(2):
+            return self.send_json({"ok": store.delete_file(user, m.group(1), m.group(2))})
         m = CAR_RE.fullmatch(u.path)
         if m and m.group(2) == "inbox":
             store.require(user, m.group(1), "edit")

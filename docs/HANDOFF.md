@@ -86,6 +86,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     spent counter. Total spent there counts done + in-progress jobs; planned jobs' costs are shown apart as "planned (estimate)".
 20. **Sharing, part 2**: share a tool (or the whole toolbox) with another account, and label who bought a shared tool; on a **shared car**,
     label who bought each shopping item / paid for each history job, and split every "total spent" into who spent what (+ the total) (§5).
+21. After the other session's work: fixed one account's malformed toolbox breaking everyone's toolbox (HTTP 502) and limited every stored
+    link to http(s). Then: **co-owners for tools** ("certain things are shared when working on a project"), and **scan photos / PDFs of
+    service reports into the service history**, formatted like a normal entry and **searchable**. The owner is fine with storing the images on
+    the NAS and using compute. → `coowners` (§5 Toolbox), `data/cars/<car>/files/` + `scan.js` (§5 Service report files).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -136,6 +140,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
 | **Tool sharing**: share single tools or the whole toolbox with other accounts; their toolbox lists them under "Shared with you" with who bought them; shared tools count as "you have one" in every hint and can go on projects | done |
 | **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
+| **Scanned service reports**: 📄 Scan a report (photos / PDFs → OCR / PDF text in the browser → a filled-in history entry), attachments in the job form, previews + scanned text on entries, search over the text (history search box, left filter, Ctrl+K) | done (tested with a canvas-drawn invoice photo and a generated text PDF; not yet with real phone photos) |
+| **Tool co-owners**: Share… › Co-owner; co-owners edit the tool's details through the owner's file and can leave | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
@@ -167,8 +173,8 @@ If the extracted folders already exist, just run `python tools/build_index.py` (
 Without manuals the app still runs: the 3D model, notes, lists, paint and RockAuto all work; manual panels say
 "No manuals linked".
 
-Internet is needed in the browser for CDN libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6 via
-jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
+Internet is needed in the browser for CDN libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6, and when scanning a
+report pdf.js 4.10.38 + Tesseract.js 5.1.1 with its English data, all via jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
 
 Port: 8765 by default; override with env `GARAGE_PORT` (or `PORT`). The server refuses to start if the port is
 taken (prints a message) – this is intentional, see §11.
@@ -212,7 +218,8 @@ app/js/car.js             parametric low-poly car builder + TEMPLATES (one param
 app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto query, tools) + partName()
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
 app/js/workspace.js       per-car store (notes, checklists, shopping, history, projects), autosave + sync, clipper inbox, URL helpers
-app/js/toolbox.js         per-account toolbox store (tools you own; bought tools imported from shopping lists)
+app/js/toolbox.js         per-account toolbox store (tools you own; bought tools imported from shopping lists; co-owned / shared tools)
+app/js/scan.js            reads photos / PDFs of service reports (pdf.js text, Tesseract OCR) and guesses the history fields
 data/manuals.json         registry of installed manuals (committed)
 data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for the Fleetwood: 1027381)
 data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed for the Fleetwood)
@@ -322,9 +329,15 @@ A note is linked to a part if `parts` contains it **or** its body contains `[[pa
   "tools": [{ "id", "name", "brand", "pn", "price": "$42.99", "url", "img", "source", "notes", "acquired": "YYYY-MM-DD",
               "from": null | { "car", "carName", "shop": shoppingItemId, "project": projectId|null, "projectTitle" }, "created", "updated" }] }
 ```
-Sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools) and a tool's `"shares": [user]`. `put_toolbox`
-cleans both (real accounts only, not yourself). `GET /api/toolbox` adds `"shared": [tool + "owner"]` = other people's tools you can see
-(`store.shared_tools`: scans every account's toolbox.json); it is never stored (`put_toolbox` drops it). `/api/toolbox/rev` also returns
+Sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools), a tool's `"shares": [user]` (can see) and
+`"coowners": [user]` (can edit). `put_toolbox` cleans the whole document (`_clean_toolbox_doc`: unknown fields dropped, text capped, links
+http(s) only via `safe_link`, share lists = real accounts only, not yourself; a non-object doc → 400 "bad toolbox"). `get_toolbox` skips
+malformed entries when reading, so one bad file can't break `shared_tools` for everybody (it used to: HTTP 502 for every account). `GET /api/toolbox` adds `"shared": [tool + "owner"]` = other people's tools you can see
+(`store.shared_tools`: scans every account's toolbox.json); it is never stored (`put_toolbox` drops it). Tools you co-own come with
+`"co": true`. **Co-owners** edit with `PUT /api/toolbox/co/<owner>/<toolId>` `{fields}` (only `store.CO_FIELDS`: name, brand, pn, price, url,
+img, notes, acquired; sets `updated` + `updatedBy`, bumps the owner's rev) or `{leave: true}`; the tool stays in the owner's file, so only the
+owner can delete it or change `shares` / `coowners`. Client: `toolbox.coOwned`, `toolbox.coUpdate(owner, id, fields, leave)`; `all` = own,
+then co-owned, then see-only. `/api/toolbox/rev` also returns
 `shared` (a hash of those tools' ids + updated stamps) so a change by the owner is picked up on window focus. Shared tools are read-only.
 Saved like a workspace (`store.put_toolbox`: `{rev, doc}` → `{rev, merged}`, same `merge()` with collection `tools`). Client: `app/js/toolbox.js`
 (`Toolbox`: `load`, `refresh` on window focus, `add/update/remove`, `owned(name)` = the tool whose name has every meaningful word of `name`,
@@ -336,6 +349,23 @@ changed back. Runs on any car you can open, when it loads and on every workspace
 **Projects and money:** `project.tools` holds refs `{id, name, owner}` to toolbox tools (yours or shared with you; name + owner are kept for
 people the car is shared with, who may not see that toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
 it, so it's counted in `spent` like any part, and also shows in the project's Tools section and in the toolbox ("bought for <project>").
+
+### Service report files: `data/cars/<carId>/files/`
+`<16 hex>.<ext>` + `index.json` (`{ id: { id, name, type, size, created, by } }`). Types are sniffed from the first bytes (JPEG, PNG, WebP,
+GIF, HEIC, PDF; anything else → 400), max 40 MB (`store.FILE_MAX`). History entries reference them in
+`"docs": [{ "id", "thumb" (preview JPEG file id | null), "name", "type", "size", "pages", "text" (read text, ≤ 60k chars, editable),
+"scanned": ISO, "note" }]`. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
+**Reading** is in the browser (`app/js/scan.js`; the server stays stdlib-only and the NAS does no OCR): `readDocument(file, report)` → PDF
+text layer per page via pdf.js 4.10.38 (with `standard_fonts/` + `cmaps/` from the CDN), pages with < 40 characters of text are rendered
+and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int); photos are OCR'd at ≤ 2400 px; max 20 pages; HEIC photos can't be decoded by
+most browsers, so they're stored but not read (a note says so). Returns `{pages, thumb (480 px JPEG), kind, note}`.
+`parseReport(text, carParts())` → `{title (job labels from the JOBS table, not counting "recommended" lines), date (labelled first), mileage
+(out > in > largest), who (known chain or the header line), by (dealer if a car brand is in who, else shop), kind, cost (total line, not
+subtotal / parts / labor / tax), notes (Invoice # + work lines), parts (top 4 by name / term hits)}`.
+main.js: `uploadFile`, `scanFiles(files, status)` (upload original → read → upload preview → doc), `dropFiles(docs)`, `historyHit(e, q)`
+(every word in title / shop / notes / parts / doc text), `markText`, `docSnippet`, `docLinks`. `historyForm` keeps files of the saved entry
+until Save (removed ones deleted then) and deletes files added in this form on Cancel; deleting an entry deletes its files.
+Abandoning a form by closing the tab leaves its new files on disk (harmless; not listed anywhere).
 
 ### `…/<carId>/inbox.json`
 Array of items POSTed by the clipper. The app polls every 5 s (and on window focus), adds them to `shopping`,
@@ -400,6 +430,9 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
 | POST | `/api/cars/<id>/leave` | stop seeing a car shared with you |
 | GET | `/api/cars/<id>/rev` | current workspace revision (polled every 8 s) |
 | PUT | `/api/cars/<id>/workspace` | `{ rev, doc }` → `{ rev, merged }`; `merged` is the merged doc when someone else saved since `rev` |
+| POST | `/api/cars/<id>/files?name=` | edit+: raw body (photo / PDF, ≤ 40 MB) → `{ id, name, type, size, created, by }` |
+| GET / DELETE | `/api/cars/<id>/files/<fileId>` | view+: the file (`Cache-Control: private, immutable`, inline) / edit+: delete it |
+| PUT | `/api/toolbox/co/<owner>/<toolId>` | co-owner: `{ fields }` → the updated tool, or `{ leave: true }` |
 
 ---
 
@@ -453,7 +486,10 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   `setHistoryStatus(e, st)` (logs "Status: A → B", sets `end` when done), `colSpent(n, est)` (board column header totals, also on the projects board), `historyForm(entry, {onSave, onCancel})`,
   `historyCard` (progress updates / mark done / edit / delete), `partHistory(box, partId)` (Part tab section with "last done … mi ago"), `bumpMileage` (raises
   `car.mileage` when a job logs a higher odometer). Checklists have **Log in history** (prefills done steps + part). Workspace methods: `history`, `addHistory`,
-  `updateHistory`, `addHistoryLog`, `deleteHistory`, `historyForPart`, `historySorted`.
+  `updateHistory`, `addHistoryLog`, `deleteHistory`, `historyForPart`, `historySorted`. Scanned reports: `#hscan` (Scan a report), `#hq`
+  (search, `t.q`; `openHistory({q})`), the form's Reports & photos (`#hdocs`, `#hfile`); see §5 Service report files.
+- Links: every stored `href` goes through `extLink(u)` (= `safeUrl`, http(s) only, else `#`); `cleanUrl` returns '' for other schemes, and the
+  server's `safe_link` drops them on toolbox saves and clipper posts.
 - Price compare: `comparePane` (default tab of `openFinder`; calls `/api/compare`, per-store type dropdowns call `/api/<store>/list`), `STORES` map for the
   Amazon / Harbor Freight / Summit panes (`storePane`).
 - Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
@@ -691,6 +727,8 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - CSS class names collide: `.split` is the panel splitter (4 px wide, hidden on phones) – that's why the spending lines are `.spent-split`.
   The shopping page's container is `.shop` (padding 14px 20px 80px), and history entries/dots by a shop also get the
   class `shop` (`.hdot.shop`, `.tl-card.shop`, `.h-card.shop`). Anything new that takes `e.by` as a class must reset padding, or be more specific.
+- The phone CSS had `.hist, .shop { padding… }`, which also padded the shop-coloured dot (`.hdot.shop`) into a big blue oval; it's
+  `.shop:not(.hdot):not(.tl-card):not(.h-card)` now (see the `.shop` note above).
 - PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
   stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
 
@@ -743,6 +781,9 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   **Board** toggle: three columns with counts and cost totals (planned = "est."); drag a card to Done → "Status: … → Done" in its log and an end
   date; click a card → full card with "▴ Less"; "total spent" excludes planned jobs. Drags can be simulated in the console by dispatching
   `dragstart` / `dragover` / `drop` with one `DataTransfer` (types `text/x-history`, `text/x-project`).
+- Scanned reports: draw an invoice on a canvas (shop name, `Date: 03/14/2025`, `Mileage Out: 142,318`, work lines, `TOTAL DUE $396.05`) and set it on `#hscan input` with a DataTransfer → the form fills in; a minimal hand-written PDF (Helvetica text) goes through pdf.js without OCR. Search the VIN from the scan in `#hq` → 1 match, highlighted. Cancel deletes newly added files; deleting the entry 404s its files.
+  Co-owners: a second account on `127.0.0.1:<port>` (cookies are per host, so the `localhost` tab stays signed in) sees the tool under
+  Co-owned with others, edits it, Leave. Reset `car.mileage` afterwards (scanned mileage raises it).
 - Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
 - Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
   tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".

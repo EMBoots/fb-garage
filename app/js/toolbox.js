@@ -71,8 +71,25 @@ export class Toolbox extends EventTarget {
 
   /** your own tools (not the ones hidden because someone else turned out to have bought them) */
   get tools() { return this.data.tools.filter(t => !t.gone); }
-  /** your tools + the ones shared with you */
-  get all() { return [...this.tools, ...this.shared]; }
+  /** your tools, then ones you co-own with someone, then ones only shown to you */
+  get all() { return [...this.tools, ...this.coOwned, ...this.shared.filter(t => !t.co)]; }
+  /** tools kept in someone else's toolbox that you own together with them (`co`); you can edit them */
+  get coOwned() { return this.shared.filter(t => t.co); }
+  /** who co-owns this tool of yours */
+  coOwners(t) { return t.coowners || []; }
+  /** edit a tool you co-own (fields: name, brand, pn, price, url, img, notes, acquired), or stop co-owning it (leave) */
+  async coUpdate(owner, id, fields, leave = false) {
+    try {
+      const r = await fetch(`/api/toolbox/co/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(leave ? { leave: true } : { fields }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error);
+      const i = this.shared.findIndex(t => t.owner === owner && t.id === id);
+      if (i >= 0) { if (leave) this.shared.splice(i, 1); else this.shared[i] = j; }
+      this.dispatchEvent(new CustomEvent('remote'));
+    } catch (e) {
+      this.dispatchEvent(new CustomEvent('error', { detail: e.message }));
+    }
+  }
   /** one of your tools, or one shared with you */
   tool(id) { return this.tools.find(t => t.id === id) || this.shared.find(t => t.id === id); }
   _own(id) { return this.data.tools.find(t => t.id === id); }
