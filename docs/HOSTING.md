@@ -120,6 +120,10 @@ Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Porta
 Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list, project, history entry and toolbox. The `manuals` folder can always be rebuilt from the LEMON zips.
 
 ## Optional extra protection
+- Peeg sends `http://garage.frankbrown.it` to `https://` itself. Cloudflare can do it at the edge too: **SSL/TLS → Edge Certificates →
+  Always Use HTTPS** on.
+- The LAN port (`GARAGE_LAN_PORT`, `http://<NAS-IP>:8765`) is plain http and anyone on your home network can reach it. If you only use the
+  website, delete the `ports:` lines from the stack; the tunnel doesn't need them.
 - **Cloudflare Access** (Zero Trust → Access → Applications, free for up to 50 users) can require an emailed one-time code *before* anyone reaches Peeg's sign-in page.
 - Cloudflare → Security → WAF: a rate-limiting rule on `/api/auth/login`.
 

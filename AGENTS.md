@@ -30,6 +30,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   A hand-built model for one specific car is a `TEMPLATES` entry in `app/js/car.js` (it wins over the catalog for that car).
 - **New parts:** add an entry in `app/js/parts.js` and geometry with the same id in `app/js/car.js`. Coordinates: +x front, +y up, +z passenger side.
 - **Accounts & sharing:** `store.py` (accounts, roles/permissions, sessions, cars with owner/shares, workspace merge). New permissions go in `store.PERMISSIONS`; check them server-side with `Handler.need(user, perm)`. Every API write needs the `X-Garage: 1` header and a signed-in session. Never commit `data/accounts.json` / `sessions.json`.
+- **Security:** every stored value that goes into HTML goes through `esc()` (ids and enum fields too: people a car is shared with can save
+  anything through the API); outside HTML (manual pages, markdown) through `cleanHtml()`. App pages run under a Content-Security-Policy
+  (`server.app_csp`): no inline `on…=` handlers, and a new CDN library goes in `server.CDN`. Server-side fetches go through `http_get`
+  (store hosts only) or `fetch_page` (public addresses only). HANDOFF §6 Security headers, §13 Security.
 - **Manual uploads:** chunked upload → `tools/add_manual.py` (`inspect_zip`, `suggest`, `install_zip`, `remove_manual`) in a background thread; the CLI uses the same functions. Bulk: upload jobs with `auto` install themselves (HANDOFF §5).
 - **Testing with accounts:** run a second server on a *copy* of the data (`GARAGE_DATA`, `GARAGE_PORT=8767`), never on the owner's real data folder; read the setup code from its log.
 - **Deployment:** Docker (`Dockerfile`, `docker-compose.yml` with Cloudflare Tunnel), image built by `.github/workflows/docker.yml` to ghcr.io; owner guide in `docs/HOSTING.md`.

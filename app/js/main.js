@@ -13,6 +13,18 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** a stored link for an href: only http(s) links, escaped; anything else becomes a dead link */
 const extLink = (u) => esc(safeUrl(u) || '#');
+/** HTML from somewhere else (a manual page, rendered markdown) made safe to put in the page: DOMPurify, or when its CDN didn't
+ *  load, a strict fallback that drops scripts, frames, forms and every on…= attribute / script link. */
+function cleanHtml(html) {
+  if (window.DOMPurify) return window.DOMPurify.sanitize(html);
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  t.content.querySelectorAll('script,iframe,frame,frameset,object,embed,form,base,meta,link,style,svg,math,template').forEach(n => n.remove());
+  for (const el of t.content.querySelectorAll('*')) for (const a of [...el.attributes]) {
+    if (/^on/i.test(a.name) || (/^(href|src|action|formaction|xlink:href|srcdoc)$/i.test(a.name) && !/^\s*(https?:|\/|#|\.|[\w-]+(\/|\.|$))/i.test(a.value))) el.removeAttribute(a.name);
+  }
+  return t.innerHTML;
+}
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 const store = {
   get(k, d) { try { const v = localStorage.getItem('garage:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -102,6 +114,12 @@ const mClass = (m) => 'm' + Math.max(0, (car?.manuals || []).indexOf(m)) % 3;
 const mBadge = (m) => `<span class="badge ${mClass(m)}">${esc(MANUAL_SHORT[m] || m)}</span>`;
 
 // ================================================================ boot
+// the clipper button is for dragging to the bookmarks bar; clicked here it just says so (no inline onclick: the page's CSP forbids them)
+document.addEventListener('click', (e) => {
+  if (!e.target.closest?.('a.bookmarklet')) return;
+  e.preventDefault();
+  alert('Drag this button to your bookmarks bar, then click it on a product page.');
+});
 async function boot() {
   $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
   [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load(), toolbox.load()]);
@@ -1351,7 +1369,7 @@ function leftShopping(el) {
     if (!items.length) continue;
     list.append(h(`<div class="grp-h status-${st}">${{ need: 'To buy', ordered: 'Ordered', have: 'Have it' }[st]}</div>`));
     for (const s of items) {
-      const row = h(`<div class="li li-col"><span>${esc(s.name || '(unnamed)')}</span><span class="sub">${s.kind}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
+      const row = h(`<div class="li li-col"><span>${esc(s.name || '(unnamed)')}</span><span class="sub">${esc(s.kind)}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
       row.onclick = () => openShopping();
       list.append(row);
     }
@@ -2205,7 +2223,7 @@ function renderLinks() {
   pjs.forEach(p => { const r = h(`<div class="mi">🎯 ${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
   notes.forEach(n => { const r = h(`<div class="mi">📝 ${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
   cks.forEach(c => { const r = h(`<div class="mi">☑ ${esc(c.title)}<small>${c.items.filter(i => i.done).length}/${c.items.length} done</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
-  shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${s.status}">${s.status}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
+  shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${esc(s.status)}">${esc(s.status)}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
   box.append(list);
 }
 
@@ -2489,7 +2507,7 @@ async function renderPage(el, t) {
       <button class="btn" id="pa-print">Print</button>
       <a class="btn" href="/m/${t.m}/pages/${t.p}.html" target="_blank" rel="noopener">Original ↗</a>
     </div>
-    <div class="manual-body" id="mbody">${pg.html}</div></div>`;
+    <div class="manual-body" id="mbody">${cleanHtml(pg.html)}</div></div>`;
   bindCrumbs(el, t.m, pg.crumbs, pg.crumbPages || []);
   const body = $('#mbody', el);
   body.addEventListener('click', e => {
@@ -2566,12 +2584,12 @@ function renderMarkdown(src) {
     const part = PARTS.find(p => pname(p.id).toLowerCase() === name.toLowerCase().trim());
     if (part) return `<a class="wl" data-part="${part.id}" href="#">${esc(label || pname(part.id))}</a>`;
     const note = ws.notes.find(n => n.title.toLowerCase() === name.toLowerCase().trim());
-    if (note) return `<a class="wl" data-note="${note.id}" href="#">${esc(label || note.title)}</a>`;
+    if (note) return `<a class="wl" data-note="${esc(note.id)}" href="#">${esc(label || note.title)}</a>`;
     return `<a class="wl" data-newnote="${esc(name)}" href="#" style="opacity:.6">${esc(label || name)}</a>`;
   });
   s = s.replace(/(^|\s)#([A-Za-z][\w-]*)/g, (_, pre, tag) => `${pre}<a class="tag" data-tag="${tag}" href="#">#${tag}</a>`);
   const html = window.marked ? window.marked.parse(s, { gfm: true, breaks: true }) : esc(s).replace(/\n/g, '<br>');
-  return window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+  return cleanHtml(html);
 }
 function bindWikiLinks(root) {
   root.addEventListener('click', e => {
@@ -2630,7 +2648,7 @@ function renderNote(el, t) {
 function backlinksHtml(n) {
   const refs = ws.notes.filter(o => o.id !== n.id && (o.body || '').toLowerCase().includes('[[' + n.title.toLowerCase()));
   if (!refs.length) return '';
-  return `<hr><div class="small">Linked from: ${refs.map(r => `<a class="wl" data-note="${r.id}" href="#">${esc(r.title)}</a>`).join(', ')}</div>`;
+  return `<hr><div class="small">Linked from: ${refs.map(r => `<a class="wl" data-note="${esc(r.id)}" href="#">${esc(r.title)}</a>`).join(', ')}</div>`;
 }
 function drawNoteChips(n, box) {
   box.innerHTML = '';
@@ -2781,7 +2799,7 @@ function leftHistory(el, q = '') {
     for (const e of items) {
       const y = (e.date || '').slice(0, 4) || 'Undated';
       if (y !== year) { list.append(h(`<div class="grp-h">${esc(y)}</div>`)); year = y; }
-      const row = h(`<div class="li li-col"><span><span class="hdot ${e.by}"></span>${esc(e.title || '(untitled job)')}${e.status !== 'done' ? ` <span class="badge">${esc(STATUS[e.status])}</span>` : ''}</span>
+      const row = h(`<div class="li li-col"><span><span class="hdot ${esc(e.by)}"></span>${esc(e.title || '(untitled job)')}${e.status !== 'done' ? ` <span class="badge">${esc(STATUS[e.status])}</span>` : ''}</span>
         <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.cost ? ' · ' + esc(e.cost) : ''}</span></div>`);
       row.onclick = () => openHistory({ focus: e.id });
       list.append(row);
@@ -2799,7 +2817,7 @@ function partHistory(box, pid) {
     if (last) box.append(h(`<div class="small" style="margin-bottom:4px">Last done <b style="color:var(--text)">${esc(fmtDate(last.date))}</b>${last.mileage ? ' at ' + esc(fmtMiles(last.mileage)) : ''}${car.mileage && last.mileage ? ` (${(parseInt(String(car.mileage).replace(/\D/g, ''), 10) - parseInt(String(last.mileage).replace(/\D/g, ''), 10)).toLocaleString()} mi ago)` : ''}</div>`));
     const list = h(`<div class="mlist"></div>`);
     items.slice(0, 8).forEach(e => {
-      const r = h(`<div class="mi"><span class="hdot ${e.by}"></span>${esc(e.title)}<small>${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by])}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status]) : ''}</small></div>`);
+      const r = h(`<div class="mi"><span class="hdot ${esc(e.by)}"></span>${esc(e.title)}<small>${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by])}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status]) : ''}</small></div>`);
       r.onclick = () => openHistory({ focus: e.id });
       list.append(r);
     });
@@ -3061,7 +3079,7 @@ function renderHistory(el, t) {
     if (y !== year) { tl.append(h(`<div class="tl-year">${esc(y)}</div>`)); year = y; }
     tl.append(historyCard(e, el, t));
   }
-  if (t.focus) setTimeout(() => { const c = $(`[data-h="${t.focus}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
+  if (t.focus) setTimeout(() => { const c = $(`[data-h="${CSS.escape(t.focus)}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
 }
 
 /** a column's spending, for board column headers */
@@ -3104,7 +3122,7 @@ function historyBoard(el, t, items) {
       renderHistory(el, t);
     };
   }
-  if (t.focus) setTimeout(() => { const c = $(`[data-h="${t.focus}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
+  if (t.focus) setTimeout(() => { const c = $(`[data-h="${CSS.escape(t.focus)}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
 }
 function setHistoryStatus(e, st) {
   const from = e.status;
@@ -3118,12 +3136,12 @@ function bumpMileage(m) {
 }
 
 function historyCard(e, el, t) {
-  const card = h(`<div class="tl-card ${e.by}" data-h="${e.id}">
+  const card = h(`<div class="tl-card ${esc(e.by)}" data-h="${esc(e.id)}">
     <div class="tl-dot"></div>
     <div class="tl-head"><b>${esc(e.title || '(untitled job)')}</b>
-      <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${e.status}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
+      <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${esc(e.status)}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
       <span class="spacer"></span><span class="tl-cost">${esc(e.cost || '')}${e.cost && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
-    <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${e.by}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
+    <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
     ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
     ${(e.docs || []).length ? docLinks([...e.docs.filter(d => d.kind !== 'photo'), ...e.docs.filter(d => d.kind === 'photo')]) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}
@@ -3455,7 +3473,7 @@ function clipperCode() {
   return 'javascript:' + encodeURIComponent(js);
 }
 function clipperBlock() {
-  return `<div><a class="bookmarklet" href="${clipperCode()}" onclick="event.preventDefault();alert('Drag this button to your bookmarks bar, then click it on a product page.')">＋ Send to Peeg</a></div>
+  return `<div><a class="bookmarklet" href="${clipperCode()}">＋ Send to Peeg</a></div>
     <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
       <li>Drag the orange button to your browser's bookmarks bar (Ctrl+Shift+B shows the bar).</li>
       <li>On any Amazon, Harbor Freight, AutoZone… product page, click the bookmark.</li>
@@ -3769,10 +3787,10 @@ function renderShopping(el, t) {
   };
   const tb = $('#sbody', el);
   for (const s of items) {
-    const tr = h(`<tr class="${s.status}">
+    const tr = h(`<tr class="${esc(s.status)}">
       <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">⚑ ${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${s.part}" title="Show on the car">◎</button>` : ''}</td>
+      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">◎</button>` : ''}</td>
       <td>${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
       <td><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
       <td><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
