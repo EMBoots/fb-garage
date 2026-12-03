@@ -354,7 +354,8 @@ it, so it's counted in `spent` like any part, and also shows in the project's To
 `<16 hex>.<ext>` + `index.json` (`{ id: { id, name, type, size, created, by } }`). Types are sniffed from the first bytes (JPEG, PNG, WebP,
 GIF, HEIC, PDF; anything else → 400), max 40 MB (`store.FILE_MAX`). History entries reference them in
 `"docs": [{ "id", "thumb" (preview JPEG file id | null), "view" (JPEG copy of a HEIC photo | null; opened instead of the original), "name", "type", "size", "pages", "text" (read text, ≤ 60k chars, editable),
-"scanned": ISO, "note" }]`. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
+"scanned": ISO, "note", "kind"?: "photo" }]`. `kind: "photo"` = a job / part photo from the form's 📷 Add photos (no `text` / `pages`
+/ `scanned`, has `added`; made with `preparePhoto()` in scan.js: preview + HEIC copy, no OCR); no kind = a scanned report. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
 **Reading** is in the browser (`app/js/scan.js`; the server stays stdlib-only and the NAS does no OCR): `readDocument(file, report)` → PDF
 text layer per page via pdf.js 4.10.38 (with `standard_fonts/` + `cmaps/` from the CDN), pages with < 40 characters of text are rendered
 and OCR'd with Tesseract.js 5.1.1 (`eng` 4.0.0_best_int) at 300 dpi; photos are scaled (up or down) to 3200 px on the long side;
@@ -381,7 +382,8 @@ opens the copy and its text panel links the original. Returns `{pages, thumb (48
 - parts: names and manual terms found in the job / item / work lines only (not the small print or recommendations); a word several of the
   car's parts share counts 1 / (how many share it); a part on the other side ("rear …" when only "front" is mentioned) is skipped;
   only matches at least half as strong as the best, top 4.
-main.js: `uploadFile`, `scanFiles(files, status)` (upload original → read → upload preview → doc), `dropFiles(docs)`, `historyHit(e, q)`
+main.js: `uploadFile`, `scanFiles(files, status)` (upload original → read → upload preview → doc), `addPhotos(files, status)` (same
+without reading), `storeExtras` (uploads the preview / HEIC copy), `dropFiles(docs)`, `historyHit(e, q)`
 (every word in title / shop / notes / parts / doc text), `markText`, `docSnippet`, `docLinks`. `historyForm` keeps files of the saved entry
 until Save (removed ones deleted then) and deletes files added in this form on Cancel; deleting an entry deletes its files.
 Abandoning a form by closing the tab leaves its new files on disk (harmless; not listed anywhere).

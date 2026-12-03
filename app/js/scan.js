@@ -101,6 +101,26 @@ async function heicBitmap(file, report) {
  *     kind: 'pdf'|'image', note?: string }
  */
 export async function readDocument(file, report = () => {}) {
+  return readDoc(file, report);
+}
+
+/**
+ * A job / part photo: nothing is read, it just gets a preview (and a JPEG copy if it's HEIC, so it opens in any browser).
+ * → { thumb: Blob|null, copy: Blob|null, note }
+ */
+export async function preparePhoto(file, report = () => {}) {
+  const heic = await isHeic(file);
+  let bmp;
+  try { bmp = heic ? await heicBitmap(file, report) : await createImageBitmap(file); } catch {
+    return { thumb: null, copy: null, note: `Couldn't open ${file.name || 'that picture'} here${heic ? ' (HEIC)' : ''}; it's still attached.` };
+  }
+  try {
+    const copy = heic ? await toBlob(drawScaled(bmp, bmp.width, bmp.height, COPY_MAX), 'image/jpeg', 0.9) : null;
+    return { thumb: await toBlob(drawScaled(bmp, bmp.width, bmp.height, THUMB)), copy, note: '' };
+  } finally { bmp.close?.(); }
+}
+
+async function readDoc(file, report) {
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   let worker = null, label = '';
   const ocr = async (canvas) => {

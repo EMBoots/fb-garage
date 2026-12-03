@@ -4,7 +4,7 @@ import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl, 
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
 import { TEMPLATES, templateInfo, templateOptions } from './car.js';
 import { Toolbox } from './toolbox.js';
-import { readDocument, parseReport } from './scan.js';
+import { readDocument, preparePhoto, parseReport } from './scan.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -2354,7 +2354,8 @@ function partHistory(box, pid) {
 
 // ---------------------------------------------------------------- service report files: photos / PDFs stored on the server
 // (data/cars/<car>/files), their text read in the browser (scan.js) and kept on the history entry as `docs` so it's searchable:
-// docs = [{ id, thumb (preview file id), view (JPEG copy of a HEIC photo, opened instead of it), name, type, size, pages, text, scanned, note }]
+// docs = [{ id, thumb (preview file id), view (JPEG copy of a HEIC photo, opened instead of it), name, type, size, kind, pages, text, scanned, note }]
+// kind 'photo' = a job / part photo (attached as is, nothing read); otherwise (no kind) a scanned report
 const fileUrl = (id) => `/api/cars/${encodeURIComponent(car.id)}/files/${encodeURIComponent(id)}`;
 async function uploadFile(blob, name) {
   const r = await fetch(`/api/cars/${encodeURIComponent(car.id)}/files?name=${encodeURIComponent(name || 'scan')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
@@ -2364,20 +2365,39 @@ async function uploadFile(blob, name) {
 }
 /** delete stored files of these docs (originals and previews) */
 const dropFiles = (docs) => (docs || []).forEach(d => [d.id, d.thumb, d.view].filter(Boolean).forEach(id => fetch(fileUrl(id), { method: 'DELETE' }).catch(() => {})));
-/** store photos / PDFs and read their text; status(text) shows progress. → docs */
+/** store the preview and the JPEG copy (HEIC) made for file f → { thumb, view } file ids */
+async function storeExtras(f, made, pre, status) {
+  let thumb = null, view = null;
+  if (made.thumb) { try { thumb = (await uploadFile(made.thumb, `preview of ${f.name}.jpg`)).id; } catch { /* no preview */ } }
+  if (made.copy) { status(`${pre}: saving a JPEG copy…`); try { view = (await uploadFile(made.copy, f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg')).id; } catch { /* the original still opens in Safari */ } }
+  return { thumb, view };
+}
+const filePrefix = (files, i, f) => (files.length > 1 ? `${i + 1} of ${files.length} · ${f.name}` : f.name);
+/** store photos / PDFs of reports and read their text; status(text) shows progress. → docs */
 async function scanFiles(files, status) {
   const docs = [];
   for (const [i, f] of [...files].entries()) {
-    const pre = files.length > 1 ? `${i + 1} of ${files.length} · ${f.name}` : f.name;
+    const pre = filePrefix(files, i, f);
     status(`${pre}: uploading…`);
     const meta = await uploadFile(f, f.name);   // the original first: it's kept even if reading it fails
     let read = { pages: [''], thumb: null, note: '' };
     try { read = await readDocument(f, (m) => status(`${pre} · ${m}`)); } catch (e) { read.note = `Couldn't read its text (${e.message || e}).`; }
-    let thumb = null, view = null;
-    if (read.thumb) { try { thumb = (await uploadFile(read.thumb, `preview of ${f.name}.jpg`)).id; } catch { /* no preview */ } }
-    if (read.copy) { status(`${pre}: saving a JPEG copy…`); try { view = (await uploadFile(read.copy, f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg')).id; } catch { /* the original still opens in Safari */ } }
-    docs.push({ id: meta.id, thumb, view, name: meta.name, type: meta.type, size: meta.size, pages: read.pages.length,
+    docs.push({ id: meta.id, ...(await storeExtras(f, read, pre, status)), name: meta.name, type: meta.type, size: meta.size, pages: read.pages.length,
       text: read.pages.join('\n\n— next page —\n\n').slice(0, 60000), scanned: new Date().toISOString(), note: read.note || '' });
+  }
+  return docs;
+}
+/** store job / part photos as they are (nothing is read, no fields change). → docs */
+async function addPhotos(files, status) {
+  const docs = [];
+  for (const [i, f] of [...files].entries()) {
+    const pre = filePrefix(files, i, f);
+    status(`${pre}: uploading…`);
+    const meta = await uploadFile(f, f.name);
+    let made = { thumb: null, copy: null, note: '' };
+    try { made = await preparePhoto(f, (m) => status(`${pre} · ${m}`)); } catch { /* attached without a preview */ }
+    docs.push({ id: meta.id, ...(await storeExtras(f, made, pre, status)), name: meta.name, type: meta.type, size: meta.size, kind: 'photo',
+      added: new Date().toISOString(), note: made.note || '' });
   }
   return docs;
 }
@@ -2385,7 +2405,7 @@ async function scanFiles(files, status) {
 function historyHit(e, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [e.title, e.who, e.notes, e.cost, e.mileage, BY[e.by], KIND[e.kind], ...(e.parts || []).map(pname), ...(e.docs || []).map(d => d.name + ' ' + d.text)].join(' ').toLowerCase();
+  const hay = [e.title, e.who, e.notes, e.cost, e.mileage, BY[e.by], KIND[e.kind], ...(e.parts || []).map(pname), ...(e.docs || []).map(d => d.name + ' ' + (d.text || ''))].join(' ').toLowerCase();
   return words.every(w => hay.includes(w));
 }
 /** escaped text with the search words highlighted */
@@ -2403,7 +2423,7 @@ function docSnippet(e, q) {
   }
   return '';
 }
-const docLinks = (docs) => `<div class="h-docs">${docs.map(d => `<a class="h-doc" href="${fileUrl(d.view || d.id)}" target="_blank" rel="noopener" title="Open ${esc(d.name)}${d.view ? ' (as JPEG; the original HEIC is kept too)' : ''}">${d.thumb ? `<img src="${fileUrl(d.thumb)}" alt="" loading="lazy">` : `<span class="h-doc-ic">${d.type === 'application/pdf' ? 'PDF' : 'IMG'}</span>`}<span class="h-doc-n">${esc(d.name)}</span></a>`).join('')}</div>`;
+const docLinks = (docs) => `<div class="h-docs">${docs.map(d => `<a class="h-doc${d.kind === 'photo' ? ' photo' : ''}" href="${fileUrl(d.view || d.id)}" target="_blank" rel="noopener" title="Open ${esc(d.name)}${d.view ? ' (as JPEG; the original HEIC is kept too)' : ''}">${d.thumb ? `<img src="${fileUrl(d.thumb)}" alt="" loading="lazy">` : `<span class="h-doc-ic">${d.type === 'application/pdf' ? 'PDF' : 'IMG'}</span>`}<span class="h-doc-n">${esc(d.name)}</span></a>`).join('')}</div>`;
 
 function historyForm(e, { onSave, onCancel }) {
   const isNew = !e.id;
@@ -2425,7 +2445,7 @@ function historyForm(e, { onSave, onCancel }) {
     <label class="hfull">Parts<span class="chips" id="hparts"></span></label>
     <label class="hfull">Notes<textarea class="field" name="notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
-      <div class="row"><label class="btn sm">📄 Add photo / PDF<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><span class="small" id="hfile-s">Invoices, receipts, inspection sheets: their text is read and kept with the job so you can search it.</span></div></div>
+      <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">📄 Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">📷 Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
     <div class="row" style="justify-content:flex-end"><span class="small spacer">${isNew ? '' : `Logged ${esc(fmtStamp(e.created))} · edited ${esc(fmtStamp(e.updated))}`}</span>
       <button type="button" class="btn" data-a="now" title="Set date and time to right now">Now</button>
       <button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${isNew ? 'Add to history' : 'Save'}</button></div>
@@ -2453,7 +2473,7 @@ function historyForm(e, { onSave, onCancel }) {
       x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); const [d] = docs.splice(i, 1); (kept.has(d.id) ? removed : []).push(d); if (!kept.has(d.id)) dropFiles([d]); drawDocs(); };
       a.append(x);
     });
-    for (const d of docs) box.append(h(`<details class="h-scan"><summary>Text read from ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''} <span class="faint">(fix mistakes here)</span></summary><textarea class="field mono" data-doc="${esc(d.id)}" rows="8">${esc(d.text || '')}</textarea></details>`));
+    for (const d of docs.filter(d => d.kind !== 'photo')) box.append(h(`<details class="h-scan"><summary>Text read from ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''} <span class="faint">(fix mistakes here)</span></summary><textarea class="field mono" data-doc="${esc(d.id)}" rows="8">${esc(d.text || '')}</textarea></details>`));
   };
   drawDocs();
   const fileIn = $('#hfile', f), fileS = $('#hfile-s', f);
@@ -2474,6 +2494,19 @@ function historyForm(e, { onSave, onCancel }) {
       g.parts.forEach(pid => { if (!parts.includes(pid)) parts.push(pid); });
       drawParts();
       fileS.textContent = [`Added ${add.length} file${add.length > 1 ? 's' : ''}; empty fields were filled in from the text.`, ...add.map(d => d.note).filter(Boolean)].join(' ');
+    } catch (err) { fileS.textContent = `Couldn't add it: ${err.message}`; }
+    drawDocs();
+  };
+  const photoIn = $('#hphoto', f);
+  photoIn.onchange = async () => {
+    const files = [...photoIn.files];
+    photoIn.value = '';
+    if (!files.length) return;
+    fileS.innerHTML = '<span class="spinner"></span> Starting…';
+    try {
+      const add = await addPhotos(files, (m) => { fileS.textContent = m; });
+      docs.push(...add);
+      fileS.textContent = [`Added ${add.length} photo${add.length > 1 ? 's' : ''}.`, ...add.map(d => d.note).filter(Boolean)].join(' ');
     } catch (err) { fileS.textContent = `Couldn't add it: ${err.message}`; }
     drawDocs();
   };
@@ -2635,7 +2668,7 @@ function historyCard(e, el, t) {
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${e.by}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
     ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
-    ${(e.docs || []).length ? docLinks(e.docs) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}
+    ${(e.docs || []).length ? docLinks([...e.docs.filter(d => d.kind !== 'photo'), ...e.docs.filter(d => d.kind === 'photo')]) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}
     ${(e.log || []).length ? `<div class="tl-log">${e.log.map(l => `<div><span class="faint">${esc(fmtStamp(l.at))}</span> ${esc(l.text)}</div>`).join('')}</div>` : ''}
     <div class="tl-actions">
       ${e.status !== 'done' ? `<input class="field" placeholder="Add a progress update…" data-a="log"><button class="btn sm" data-a="logb">Add update</button><button class="btn sm" data-a="finish">Mark done</button>` : ''}
