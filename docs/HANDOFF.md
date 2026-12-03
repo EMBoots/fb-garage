@@ -544,7 +544,8 @@ front end's `window.fetch` wrapper in main.js adds it). Directory listings are d
   server's `safe_link` drops them on toolbox saves and clipper posts.
 - Price compare: `comparePane` (default tab of `openFinder`; calls `/api/compare`, per-store type dropdowns call `/api/<store>/list`), `STORES` map for the
   Amazon / Harbor Freight / Summit panes (`storePane`).
-- Shopping: `openShopping`, `renderShopping`, finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
+- Shopping: `openShopping`, `renderShopping` (project filter: tab state `t.pjs` = project ids + `'none'`, chips `[data-pjf]` toggle, `base` =
+  the filtered items that the stats, totals and copy list use; a new item gets `project` when exactly one project is picked), finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
   Pasted links: `lookupLink()` → `/api/link`, `linkFields()` (listing → shopping fields), `fillShopFromLink()` (a row's new link fills its
   blanks), `suggestParts({type, text})` (store part type → this car's parts, best first; the type decides, notes only rank; the scoring is

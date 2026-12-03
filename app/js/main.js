@@ -3340,17 +3340,27 @@ async function shareShopItem(s, done) {
 }
 function renderShopping(el, t) {
   const filter = t.filter || 'all';
-  const items = ws.shopping.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
-  const need = ws.shopping.filter(s => s.status === 'need');
+  // project filter: t.pjs = project ids (and 'none' = not on a project) to show; empty = every item. The totals and the
+  // "to buy" copy follow it, so picking one project shows what that project still needs and what it has cost.
+  const pjOf = (s) => (s.project && ws.project(s.project) ? s.project : 'none');
+  const pjCount = {};
+  for (const x of ws.shopping) pjCount[pjOf(x)] = (pjCount[pjOf(x)] || 0) + 1;
+  t.pjs = (t.pjs || []).filter(id => pjCount[id]);   // forget projects that no longer have items
+  const pjOn = new Set(t.pjs);
+  const base = pjOn.size ? ws.shopping.filter(x => pjOn.has(pjOf(x))) : ws.shopping;
+  const items = base.filter(s => filter === 'all' || s.status === filter || s.kind === filter);
+  const need = base.filter(s => s.status === 'need');
   const sum = (a) => a.reduce((x, s) => x + money(s.price) * (s.qty || 1), 0);
-  const bought = ws.shopping.filter(s => s.status !== 'need');
+  const bought = base.filter(s => s.status !== 'need');
   const shared = carPeople().length > 0;
+  const pjChips = ws.projects.filter(p => pjCount[p.id]).sort((a, b) => a.title.localeCompare(b.title));
+  const pjNames = [...pjOn].map(id => (id === 'none' ? 'not on a project' : ws.project(id)?.title || '')).filter(Boolean);
   el.innerHTML = `<div class="shop">
-    <h1>Shopping list · ${esc(car.name)}</h1>
+    <h1>Shopping list · ${esc(car.name)}${pjNames.length ? `<span class="shop-pjh"> · ${pjNames.map(esc).join(', ')}</span>` : ''}</h1>
     <div class="shop-summary">
       <div class="stat"><b>${need.length}</b><span>to buy</span></div>
       <div class="stat"><b>${fmtMoney(sum(need))}</b><span>est. to buy</span></div>
-      <div class="stat"><b>${ws.shopping.filter(s => s.status === 'ordered').length}</b><span>ordered</span></div>
+      <div class="stat"><b>${base.filter(s => s.status === 'ordered').length}</b><span>ordered</span></div>
       <div class="stat total"><b>${fmtMoney(sum(bought))}</b><span>spent / ordered</span>${spentSplit(bought.map(s => [s.buyer, money(s.price) * (s.qty || 1)]))}</div>
     </div>
     <div class="shop-tools">
@@ -3373,6 +3383,11 @@ function renderShopping(el, t) {
     </form>
     <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
       <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
+    ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
+      <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
+      ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(PSTATUS[p.status] || '')} · click to show / hide its items">⚑ ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
+      ${pjCount.none ? `<button class="btn sm ${pjOn.has('none') ? 'primary' : ''}" data-pjf="none">No project <span class="faint">${pjCount.none}</span></button>` : ''}
+      ${pjOn.size === 1 && !pjOn.has('none') ? `<span class="small faint">Items you add now go on ${esc(ws.project(t.pjs[0]).title)}.</span>` : ''}</div>` : ''}
     <table class="stable"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table>
     ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
   const fq = () => $('#fq', el).value.trim();
@@ -3434,6 +3449,12 @@ function renderShopping(el, t) {
   $('#sh-phone', el).onclick = (e) => { e.preventDefault(); showPhoneHelp(); };
   $('#fq', el).onkeydown = (e) => { if (e.key === 'Enter') $('#f-ra', el).click(); };
   $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; renderShopping(el, t); });
+  // each project chip toggles (pick one or several); All clears them
+  $$('[data-pjf]', el).forEach(b => b.onclick = () => {
+    const id = b.dataset.pjf;
+    t.pjs = !id ? [] : pjOn.has(id) ? t.pjs.filter(x => x !== id) : [...t.pjs, id];
+    renderShopping(el, t);
+  });
   $('#copylist', el).onclick = () => {
     const txt = need.map(s => `- ${s.name}${s.pn ? ' [' + s.pn + ']' : ''}${s.qty > 1 ? ' x' + s.qty : ''}${s.price ? ' – ' + s.price : ''}${s.url ? ' ' + s.url : ''}`).join('\n');
     navigator.clipboard.writeText(txt).then(() => toast('Copied'));
@@ -3443,14 +3464,15 @@ function renderShopping(el, t) {
     const f = e.target;
     const url = f.url.value.trim();
     const x = extra && extra.from === url ? { pn: extra.pn || '', img: extra.img || '', notes: extra.notes || '', source: extra.source || '' } : {};
-    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: url ? cleanUrl(url) : '', price: f.price.value.trim(), qty: +f.qty.value || 1, part: picker.value || null, ...x });
+    const pj = pjOn.size === 1 && !pjOn.has('none') ? [...pjOn][0] : null;
+    ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: url ? cleanUrl(url) : '', price: f.price.value.trim(), qty: +f.qty.value || 1, part: picker.value || null, ...(pj ? { project: pj } : {}), ...x });
     t.draftPart = '';
     renderShopping(el, t);
   };
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${s.status}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">⚑ ${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${s.part}" title="Show on the car">◎</button>` : ''}</td>
       <td>${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
@@ -3487,6 +3509,8 @@ function renderShopping(el, t) {
       renderShopping(el, t);
     };
     $('[data-a=own]', tr).onclick = () => shareShopItem(s, () => renderShopping(el, t));
+    const op = $('[data-openpj]', tr);
+    if (op) op.onclick = (e) => { e.preventDefault(); openProject(op.dataset.openpj); };
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); };
     tb.append(tr);
   }

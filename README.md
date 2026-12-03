@@ -94,6 +94,8 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **Paste a product link** into the Find box or the add form's link field and the rest fills in. A RockAuto part page gives the name, brand,
   part number, price, picture, specs and part type, and suggests which part of the car it's for. A RockAuto or PartsGeek catalog page lets
   you pick one of its listings. Other stores fill in what their page shares. A link pasted on an existing row fills in its blanks.
+- **Projects** row under the filters: click one or more projects (or **No project**) to see only their items. The totals and
+  **Copy "to buy" list** follow it, and items you add while a single project is picked go on that project. Each item on a project shows it (⚑, click to open).
 - **For part**: click the field and type to search (e.g. "pads", "strut", "water"); suggestions from the link come first. Change it on any row.
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).

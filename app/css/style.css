@@ -429,6 +429,8 @@ select.field { padding: 0 3px; }
 .src.Amazon { color: var(--c-amz); border-color: var(--c-amz-b); }
 .status-need { color: var(--orange); } .status-ordered { color: var(--c-ra); } .status-have { color: var(--green); }
 .filters { display: flex; gap: 4px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+.shop-pjf { margin-top: -2px; }
+.shop-pjh { font-weight: 400; color: var(--text2); }
 
 /* ---------- modal */
 .modal { position: fixed; inset: 0; background: var(--scrim); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 30px; }
