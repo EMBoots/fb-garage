@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Garage",
-  "short_name": "Garage",
+  "name": "Peeg",
+  "short_name": "Peeg",
   "description": "Repair workspace for your cars: manuals, 3D model, notes, projects and a shopping list.",
   "start_url": "/",
   "scope": "/",

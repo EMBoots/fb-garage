@@ -112,7 +112,7 @@ Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Porta
 Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list, project, history entry and toolbox. The `manuals` folder can always be rebuilt from the LEMON zips.
 
 ## Optional extra protection
-- **Cloudflare Access** (Zero Trust → Access → Applications, free for up to 50 users) can require an emailed one-time code *before* anyone reaches the Garage's sign-in page.
+- **Cloudflare Access** (Zero Trust → Access → Applications, free for up to 50 users) can require an emailed one-time code *before* anyone reaches Peeg's sign-in page.
 - Cloudflare → Security → WAF: a rate-limiting rule on `/api/auth/login`.
 
 ## Troubleshooting

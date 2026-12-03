@@ -169,7 +169,7 @@ export function partName(part, car) {
 
 /** Which of `parts` a store listing is for, best first (part ids). `type` is the store's part type
  *  ("Shock / Strut & Coil Spring Assembly"), `text` anything else (category, description, notes).
- *  Used by the shopping list's pasted links and the Send to Garage page. */
+ *  Used by the shopping list's pasted links and the Send to Peeg page. */
 const PP_STOP = new Set(['and', 'the', 'of', 'for', 'with', 'assembly', 'kit', 'set', 'system', 'front', 'rear', 'left', 'right', 'upper', 'lower', 'inner', 'outer', 'driver', 'passenger', 'side', 'new']);
 const ppNorm = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean)
   .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));

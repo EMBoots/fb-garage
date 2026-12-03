@@ -78,7 +78,7 @@ const RUBBER = '#18191c';
 export const EDGE = {
   normal: new THREE.LineBasicMaterial({ color: '#000', transparent: true, opacity: 0.3 }),
   hover: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.75 }),
-  sel: new THREE.LineBasicMaterial({ color: '#ffa033' }),
+  sel: new THREE.LineBasicMaterial({ color: '#ffcd05' }),
 };
 
 export const DEFAULTS = {

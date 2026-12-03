@@ -219,7 +219,7 @@ async function switchCar(id, { initial = false } = {}) {
   }
   $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
   $('#carswatch').style.background = car.paint.body;
-  document.title = car.name + ' · Garage';
+  document.title = car.name + ' · Peeg';
   setLeft(state.left);
   setProp('part');
   renderTabs();
@@ -504,7 +504,7 @@ function bindPhone() {
     const on = document.body.classList.toggle('msearch');
     if (on) $('#gsearch').focus(); else $('#gresults').classList.add('hidden');
   };
-  // installable app (Add to Home screen), which also puts “Garage” in the phone's Share menu
+  // installable app (Add to Home screen), which also puts “Peeg” in the phone's Share menu
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 function togglePanel(side) {
@@ -601,22 +601,22 @@ function showClipperHelp() {
 function showPhoneHelp() {
   const link = location.origin + '/clip.html?url=';
   openModal('Send links from your phone', `
-    <p class="small" style="margin-top:0">Share a product page from your phone's browser straight to a car's shopping list. The Garage reads the link
+    <p class="small" style="margin-top:0">Share a product page from your phone's browser straight to a car's shopping list. Peeg reads the link
       (name, price, picture, part type) the same way as a link pasted into the shopping list, and you pick the car and part.</p>
     <h4 class="ph-h">Android (Chrome)</h4>
     <ol class="small ph-ol">
       <li>Open this site in Chrome and sign in.</li>
       <li>Menu <b>⋮</b> › <b>Add to Home screen</b> › <b>Install</b> (or <b>Install app</b>).</li>
-      <li>On any product page: <b>Share</b> › <b>Garage</b>. (If it's not in the list, tap <b>More</b> or open the installed app once first.)</li></ol>
+      <li>On any product page: <b>Share</b> › <b>Peeg</b>. (If it's not in the list, tap <b>More</b> or open the installed app once first.)</li></ol>
     <h4 class="ph-h">iPhone / iPad (Shortcuts app)</h4>
     <p class="small">iOS doesn't let websites join the Share menu, so a two-step shortcut does it:</p>
     <ol class="small ph-ol">
-      <li>Shortcuts › <b>+</b> › name it “Send to Garage”. In its settings (ⓘ) turn on <b>Show in Share Sheet</b> and set it to receive <b>URLs</b> and <b>Safari web pages</b>.</li>
+      <li>Shortcuts › <b>+</b> › name it “Send to Peeg”. In its settings (ⓘ) turn on <b>Show in Share Sheet</b> and set it to receive <b>URLs</b> and <b>Safari web pages</b>.</li>
       <li>Add <b>URL Encode</b> (input: Shortcut Input).</li>
       <li>Add <b>URL</b> with this text, then insert the <i>URL Encoded Text</i> variable at the end:
         <div class="row" style="margin:6px 0;flex-wrap:nowrap"><input class="field mono" id="ph-link" readonly value="${esc(link)}" style="flex:1;min-width:0;font-size:12px"><button class="btn" id="ph-copy">Copy</button></div></li>
       <li>Add <b>Open URLs</b>.</li>
-      <li>On any product page: <b>Share</b> › <b>Send to Garage</b>. Optional: Safari › Share › <b>Add to Home Screen</b> gives the Garage its own icon.</li></ol>
+      <li>On any product page: <b>Share</b> › <b>Send to Peeg</b>. Optional: Safari › Share › <b>Add to Home Screen</b> gives Peeg its own icon.</li></ol>
     <p class="small">On a computer, use the <a href="#" id="ph-clip">browser clipper</a> bookmark instead; it also works on sites that block lookups (Amazon, Harbor Freight, Summit).</p>`, true);
   $('#ph-copy').onclick = async () => { const i = $('#ph-link'); i.select(); try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); } $('#ph-copy').textContent = 'Copied'; };
   $('#ph-clip').onclick = (e) => { e.preventDefault(); showClipperHelp(); };
@@ -749,7 +749,7 @@ function drawManualTable() {
   const keys = Object.keys(MANUAL_LABEL);
   box.innerHTML = keys.length ? `<table class="stable"><thead><tr><th>Manual</th><th>Status</th><th>This car</th><th></th></tr></thead><tbody>${keys.map(k => `<tr data-k="${esc(k)}">
       <td>${esc(MANUAL_LABEL[k])} ${mBadge(k)}</td>
-      <td class="small">${inst[k] ? 'installed' : '<span style="color:var(--orange)">not installed: upload its zip</span>'}</td>
+      <td class="small">${inst[k] ? 'installed' : '<span style="color:var(--orange-t)">not installed: upload its zip</span>'}</td>
       <td class="small">${(car?.manuals || []).includes(k) ? 'linked' : '–'}</td>
       <td style="text-align:right">${me.admin ? '<button class="btn sm danger" data-a="rm">Remove</button>' : ''}</td></tr>`).join('')}</tbody></table>
     <p class="small" style="margin-top:6px">Link a manual to a car under <b>Car settings › Manuals</b>.</p>` : '<div class="empty">No manuals yet.</div>';
@@ -818,7 +818,7 @@ async function refreshManualJobs() {
       ${j.state === 'error' ? `<div class="small" style="color:var(--red)">${esc(j.msg)}</div>` : ''}
       ${j.state === 'done' ? `<div class="small" style="color:var(--green)">✓ Installed as “${esc(j.label || j.key)}”${(car?.manuals || []).includes(j.key) ? ` and linked to ${esc(car.name)}` : ''}.</div>` : ''}
       ${j.state === 'ready' ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>: ${esc(j.info.sections.join(', '))}.
-          ${j.suggest.existing ? (manual.data?.manuals?.[j.suggest.key] ? ' <span style="color:var(--orange)">This replaces the installed copy.</span>' : ' This is the manual already listed as “' + esc(j.suggest.label) + '”, so cars that use it pick it up.') : ''}</div>
+          ${j.suggest.existing ? (manual.data?.manuals?.[j.suggest.key] ? ' <span style="color:var(--orange-t)">This replaces the installed copy.</span>' : ' This is the manual already listed as “' + esc(j.suggest.label) + '”, so cars that use it pick it up.') : ''}</div>
         <div class="form-grid"><label>Name</label><input class="field" data-f="label" value="${esc(j.suggest.label)}">
           <label>Badge</label><input class="field" data-f="short" value="${esc(j.suggest.short)}" maxlength="12" style="width:120px">
           ${car && canEdit() ? `<label></label><label class="row small"><input type="checkbox" data-f="attach" ${manualJobs.attach[j.id] !== false ? 'checked' : ''}> Link it to ${esc(car.name)}</label>` : ''}
@@ -3157,7 +3157,7 @@ function clipperCode() {
   return 'javascript:' + encodeURIComponent(js);
 }
 function clipperBlock() {
-  return `<div><a class="bookmarklet" href="${clipperCode()}" onclick="event.preventDefault();alert('Drag this button to your bookmarks bar, then click it on a product page.')">＋ Send to Garage</a></div>
+  return `<div><a class="bookmarklet" href="${clipperCode()}" onclick="event.preventDefault();alert('Drag this button to your bookmarks bar, then click it on a product page.')">＋ Send to Peeg</a></div>
     <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
       <li>Drag the orange button to your browser's bookmarks bar (Ctrl+Shift+B shows the bar).</li>
       <li>On any Amazon, Harbor Freight, AutoZone… product page, click the bookmark.</li>
@@ -3369,7 +3369,7 @@ function renderShopping(el, t) {
         <div class="btnrow" style="margin-top:5px"><button class="btn primary" id="f-ra">Compare prices</button><button class="btn" id="f-az">Amazon ↗</button><button class="btn" id="f-hf">Harbor Freight ↗</button><button class="btn" id="f-sm">Summit ↗</button></div>
         <div class="small" style="margin-top:5px">Compare puts RockAuto and PartsGeek listings for this car side by side. Paste a RockAuto or PartsGeek link (or most store links) to fill in the item below. Amazon, Harbor Freight and Summit open in a new tab; clip items back with the bookmark on the right.</div></div>
       <div class="desk-only"><h4>Clip from any store</h4>${clipperBlock()}</div>
-      <div class="phone-only"><h4>Add from your phone's browser</h4><div class="small">Share a product page to the Garage from the Share menu. <a href="#" id="sh-phone">How to set it up</a></div></div>
+      <div class="phone-only"><h4>Add from your phone's browser</h4><div class="small">Share a product page to Peeg from the Share menu. <a href="#" id="sh-phone">How to set it up</a></div></div>
     </div>
     <form class="shop-add" id="shopadd" autocomplete="off">
       <input name="name" placeholder="Item (e.g. front brake pads)" required>
@@ -3425,7 +3425,7 @@ function renderShopping(el, t) {
     const one = !r.choices ? linkFields(r) : n === 1 ? linkFields(r, r.choices[0]) : null;
     look.innerHTML = `${one?.img ? `<img src="${esc(one.img)}" referrerpolicy="no-referrer" alt="">` : ''}
       <div class="shop-look-b">
-        ${one ? `<div><span class="src ${esc((one.source || '').split(' ')[0])}">${esc(one.source || 'link')}</span> <b>${esc(one.name)}</b>${one.price ? ` · <b style="color:var(--orange)">${esc(one.price)}</b>` : ''}${one.pn ? ` · <span class="mono">#${esc(one.pn)}</span>` : ''}</div>
+        ${one ? `<div><span class="src ${esc((one.source || '').split(' ')[0])}">${esc(one.source || 'link')}</span> <b>${esc(one.name)}</b>${one.price ? ` · <b style="color:var(--orange-t)">${esc(one.price)}</b>` : ''}${one.pn ? ` · <span class="mono">#${esc(one.pn)}</span>` : ''}</div>
           ${one.notes ? `<div class="small">${esc(one.notes)}</div>` : ''}`
         : `<div><span class="src ${esc(r.source)}">${esc(r.source)}</span> <b>${esc(r.name || 'Catalog page')}</b> · ${n ? `${n} listings on this page. Pick yours:` : 'no listings found on this page'}</div>
           ${n ? `<select class="field" id="sa-choice" style="max-width:100%"><option value="">Pick a listing…</option>${r.choices.map((it, i) => `<option value="${i}">${esc([it.mfr, it.pn].filter(Boolean).join(' '))}${it.price ? ' – ' + esc(it.price) : ''}${it.desc ? ' – ' + esc(it.desc.slice(0, 70)) : ''}${it.notes ? ' (' + esc(it.notes.slice(0, 50)) + ')' : ''}</option>`).join('')}</select>` : ''}`}
@@ -3572,7 +3572,7 @@ function comparePane(body, { q, part, replace }) {
       const prices = st.items.map(i => money(i.price)).filter(Boolean);
       const el = h(`<div class="cmp-store"><label class="row" style="gap:4px"><input type="checkbox" ${cmpState.show[name] ? 'checked' : ''}> <span class="src ${name}">${name}</span></label>
         ${st.error ? `<span class="small">${esc(st.error)}</span>` : st.types.length ? `<select class="field" style="width:auto;max-width:220px">${st.types.map((t, i) => `<option value="${i}" ${st.chosen && t.url === st.chosen.url ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
-        <span class="small">${st.items.length} listings${prices.length ? ` · from <b style="color:var(--orange)">${fmtMoney(Math.min(...prices))}</b>` : ''}</span>
+        <span class="small">${st.items.length} listings${prices.length ? ` · from <b style="color:var(--orange-t)">${fmtMoney(Math.min(...prices))}</b>` : ''}</span>
         ${st.chosen ? `<a class="hbtn" href="${extLink(st.chosen.url)}" target="_blank" rel="noopener" title="Open on ${name}">↗</a>` : ''}` : '<span class="small">no matching part type</span>'}</div>`);
       $('input', el).onchange = (e) => { cmpState.show[name] = e.target.checked; draw(); };
       const sel = $('select', el);
