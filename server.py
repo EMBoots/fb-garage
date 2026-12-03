@@ -13,8 +13,11 @@ Settings (environment variables, all optional):
 
     python server.py            -> http://localhost:8765
 """
+import base64
 import glob
+import hashlib
 import html
+import http.client
 import http.cookies
 import ipaddress
 import json
@@ -242,9 +245,30 @@ def labor(m, p):
 
 
 # -------------------------------------------------------------- RockAuto ----
+FETCH_HOSTS = ("www.rockauto.com", "www.partsgeek.com", "vpic.nhtsa.dot.gov")   # the only sites http_get reads
+
+
+def _store_url(url):
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https" or u.hostname not in FETCH_HOSTS or u.port not in (None, 443) or u.username or u.password:
+        raise ValueError("only RockAuto, PartsGeek and NHTSA are read here")
+    return url
+
+
+class _StoreRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _store_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_store_opener = urllib.request.build_opener(_StoreRedirect)
+
+
 def http_get(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    """A page of RockAuto, PartsGeek or NHTSA (nothing else: a car's catalog links are typed by its users, so they must not be
+    able to point the server at the NAS or the home network)."""
+    req = urllib.request.Request(_store_url(url), headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
+    with _store_opener.open(req, timeout=timeout) as r:
         return r.read().decode("utf-8", errors="ignore")
 
 
@@ -426,7 +450,7 @@ def pg_slug(v):
 
 def pg_base(car):
     """Vehicle catalog prefix, e.g. https://www.partsgeek.com/catalog/1994/cadillac/fleetwood"""
-    if car.get("partsgeek"):
+    if str(car.get("partsgeek") or "").startswith(PG + "/catalog/"):
         return car["partsgeek"].rstrip("/")
     if not (car.get("year") and car.get("make") and car.get("model")):
         raise ValueError("this car needs a year, make and model for PartsGeek")
@@ -545,7 +569,37 @@ class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_link_opener = urllib.request.build_opener(_CheckedRedirect)
+def _public_peer(conn):
+    """check_link looked the name up once; the connection looks it up again, and a hostile DNS server can answer with a home
+    address the second time. So check the address the socket really connected to, before any request is sent."""
+    if not ipaddress.ip_address(conn.sock.getpeername()[0].split("%")[0]).is_global:
+        conn.close()
+        raise urllib.error.URLError("links to private addresses aren't read")
+
+
+class _PublicHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _public_peer(self)
+
+
+class _PublicHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _public_peer(self)
+
+
+class _PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTP, req)
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPS, req, context=self._context)
+
+
+_link_opener = urllib.request.build_opener(_CheckedRedirect, _PublicHTTPHandler, _PublicHTTPSHandler)
 
 
 def fetch_page(url):
@@ -988,17 +1042,55 @@ CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|r
 FILE_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/files(?:/([0-9a-f]{16}))?")   # service report photos / PDFs
 
 
+# Content-Security-Policy of the app's pages: scripts only from Peeg itself, the exact CDN packages it uses and the inline
+# <script> blocks of app/*.html (by hash), so text someone slips into a page can never run as script. Keep the CDN list in
+# step with the <script> / import URLs (index.html, scan.js, gallery.html); a page that can't load a library shows it in the
+# browser console as a CSP error.
+CDN = ["https://cdn.jsdelivr.net/npm/" + x + "/" for x in
+       ("three@0.160.0", "marked@12.0.2", "dompurify@3.1.6", "pdfjs-dist@4.10.38", "tesseract.js@5.1.1", "tesseract.js@v5.1.1",
+        "tesseract.js-core@v5.1.1", "tesseract.js-core@5.1.1", "heic-to@1.6.7")]
+_csp_cache = {"key": None, "csp": ""}
+
+
+def app_csp():
+    pages = sorted(glob.glob(os.path.join(APP, "*.html")))
+    key = tuple((p, os.path.getmtime(p)) for p in pages)
+    if key != _csp_cache["key"]:
+        hashes = set()
+        for p in pages:
+            with open(p, encoding="utf-8") as f:
+                for body in re.findall(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>", f.read(), re.S | re.I):
+                    hashes.add("'sha256-" + base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode() + "'")
+        cdn = " ".join(CDN)
+        _csp_cache.update(key=key, csp="; ".join((
+            "default-src 'self'",
+            f"script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(hashes))} {cdn}",
+            f"worker-src 'self' blob: {cdn}",
+            "connect-src 'self' https://cdn.jsdelivr.net blob: data:",
+            "img-src 'self' data: blob: https: http:",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+            "frame-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'")))
+    return _csp_cache["csp"]
+
+
+# Raw files of an extracted manual (/m/...): someone else's HTML / SVG, so it may show but never run anything on Peeg's origin.
+MANUAL_CSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'"
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "Garage"
     sys_version = ""
+    timeout = 120   # seconds a connection may sit without sending anything (a stalled or half-sent request is dropped)
 
     def log_message(self, fmt, *args):
         pass
 
     # ---- helpers
     def client_ip(self):
-        return (self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-                or self.client_address[0])
+        # Cloudflare sets CF-Connecting-IP itself (a visitor can't choose it through the tunnel). X-Forwarded-For isn't used:
+        # its first entry is whatever the visitor sent, which let anyone dodge the per-address sign-in limit.
+        return self.headers.get("CF-Connecting-IP") or self.client_address[0]
 
     def is_https(self):
         return os.environ.get("GARAGE_SECURE_COOKIE") == "1" or self.headers.get("X-Forwarded-Proto", "").lower() == "https"
@@ -1023,11 +1115,19 @@ class Handler(SimpleHTTPRequestHandler):
         self._cookie = "; ".join(parts)
 
     def end_headers(self):
-        if not self.path.startswith("/m/") and not FILE_RE.fullmatch(urllib.parse.urlsplit(self.path).path):
+        path = urllib.parse.urlsplit(self.path).path
+        stored = FILE_RE.fullmatch(path)
+        if not path.startswith("/m/") and not stored:
             self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
+        if path.startswith("/m/"):
+            self.send_header("Content-Security-Policy", MANUAL_CSP)
+        elif not (path == "/lemon" or path.startswith("/lemon/") or stored):   # /lemon/ sends its own (send_bytes)
+            self.send_header("Content-Security-Policy", app_csp())
+        if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         if getattr(self, "_cookie", None):
             self.send_header("Set-Cookie", self._cookie)
             self._cookie = None
@@ -1050,6 +1150,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def body_json(self):
         n = int(self.headers.get("Content-Length", 0))
+        if n < 0:
+            raise ValueError("bad Content-Length")
         if n > 32 * 1024 * 1024:   # a workspace with many scanned reports (their text is kept in it) can get big
             raise ValueError("request too large")
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
@@ -1101,6 +1203,21 @@ class Handler(SimpleHTTPRequestHandler):
     def need_admin(self, user):
         if not store.is_admin(user):
             raise store.Denied("admins only")
+
+    def plain_http(self):
+        """Behind the Cloudflare tunnel a visitor who typed http:// is sent to https:// (passwords and the session cookie must never
+        travel unencrypted). Without a proxy (localhost, http://<NAS-IP>:8765) there's no X-Forwarded-Proto and nothing changes."""
+        if self.headers.get("X-Forwarded-Proto", "").lower() != "http" or os.environ.get("GARAGE_ALLOW_HTTP") == "1":
+            return False
+        host = self.headers.get("Host", "")
+        if self.command in ("GET", "HEAD") and re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+            self.send_response(301)
+            self.send_header("Location", f"https://{host}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_json({"error": "use https"}, 403)
+        return True
 
     def receive_chunk(self, job, offset):
         """Appends the request body to the upload file at `offset` (must be where the last chunk ended)."""
@@ -1246,10 +1363,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- GET
     def do_HEAD(self):
+        if self.plain_http():
+            return
         if self.guard():
             super().do_HEAD()
 
     def do_GET(self):
+        if self.plain_http():
+            return
         u = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/api/health":
@@ -1302,7 +1423,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"roles": store.list_roles(), "permissions": store.PERMISSIONS})
         if u.path == "/api/manuals/uploads":
             self.need(user, "manuals.upload")
-            return self.send_json([job_view(j) for j in sorted(UPLOADS.values(), key=lambda j: j["started"])])
+            admin = store.is_admin(user)
+            return self.send_json([job_view(j) for j in sorted(UPLOADS.values(), key=lambda j: j["started"]) if admin or j["user"] == user])
         if u.path == "/api/manuals":
             # name = the LEMON site's own folder name ("2022 Subaru WRX Premium …"); the app matches manuals to cars with it
             return self.send_json({k: {"label": v["label"], "short": v.get("short", k),
@@ -1386,6 +1508,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---- POST / PUT / DELETE
     def do_POST(self):
+        if self.plain_http():
+            return
         u = urllib.parse.urlsplit(self.path)
         if u.path.startswith("/lemon/bundle/"):   # LEMON's download form, answered by the person in the frame
             n = int(self.headers.get("Content-Length", 0))
@@ -1427,7 +1551,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "user": name, "claimed": claimed})
         # login
         keys = [f"ip:{self.client_ip()}", f"user:{name}"]
-        wait = max(store.throttle_wait(k) for k in keys)
+        # the per-name limit stops a slow guess from many addresses; it doesn't apply where this account signed in before,
+        # so somebody guessing a friend's password can't lock that friend out of their own place
+        known = store.known_ip(name, self.client_ip())
+        wait = max(store.throttle_wait(k) for k in (keys[:1] if known else keys))
         if wait:
             return self.send_json({"error": f"too many attempts; try again in {wait} s"}, 429)
         if not store.verify(name, password):
@@ -1509,7 +1636,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def do_PUT(self):
-        if not self.csrf_ok():
+        if self.plain_http() or not self.csrf_ok():
             return
         user = self.guard()
         if not user or user == "public":
@@ -1577,7 +1704,7 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def do_DELETE(self):
-        if not self.csrf_ok():
+        if self.plain_http() or not self.csrf_ok():
             return
         user = self.guard()
         if not user or user == "public":

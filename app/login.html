@@ -43,7 +43,7 @@
   <script>
     const f = document.getElementById('f');
     const next = new URLSearchParams(location.search).get('next') || '/';
-    const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+    const safeNext = /^\/(?![\/\\])/.test(next) ? next : '/';   // only a path on this site ("/\evil.com" is another site to a browser)
     const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
     const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

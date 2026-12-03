@@ -119,6 +119,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     by a plain **yes, it has a manual / no, add it with the manual adder** (§7 Manuals per car).
 28. **Split the manual role**: "Manual management" (add and remove manuals) and "Manual adder" (add only, can't remove them from Peeg)
     → permission `manuals.remove` next to `manuals.upload`; replacing an installed manual counts as removing (§5 Accounts).
+29. **Security / pen test before sharing it more widely** (Dec 2026). Attacked a scratch copy (93 checks: signed-out access, CSRF, path
+    traversal, other people's cars / files, privilege escalation, sessions, SSRF, sign-in limits, stored XSS, headers) and read the live
+    site's headers. Fixed: stored XSS from a shared car's editor (unescaped `by` / `status` / `kind` / ids in main.js), script in an uploaded
+    or LEMON manual (in-app page and raw `/m/` files), the car's RockAuto / PartsGeek link reaching the home network, an open redirect on
+    `login.html?next=/\…`, X-Forwarded-For dodging the sign-in limit, strangers locking an account out, plain http through the tunnel,
+    hanging requests. Added a Content-Security-Policy and HSTS (§6 Security headers).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -539,6 +545,27 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 front end's `window.fetch` wrapper in main.js adds it). The one exception is `POST /lemon/bundle/…` (a plain form in the LEMON frame), which
 is checked with `same_origin()` instead. Directory listings are disabled; manual files under `/m/` are protected.
 
+**Security headers and limits** (`Handler.end_headers`, owner request 29):
+- App pages get `Content-Security-Policy` = `app_csp()`: scripts only from Peeg, the exact CDN package folders in `server.CDN` and the inline
+  `<script>` blocks of `app/*.html` (hashed at run time, recomputed when a page changes). Inline `on…=` handlers, `javascript:` links and
+  injected `<script>`s can't run, so a missed `esc()` can't become XSS. **A new CDN library (or version) must be added to `CDN`**, or the
+  browser refuses it (a CSP error in the console). Don't add inline handlers in app pages; bind them in JS.
+- `/m/…` (raw manual files: someone else's HTML / SVG) get `MANUAL_CSP` (`sandbox`, no scripts). `/lemon/` sends `LEMON_CSP`. Stored car
+  files (sniffed images / PDFs only) get no CSP, just `nosniff`.
+- Manual pages shown in the app and rendered markdown go through `cleanHtml()` (DOMPurify; a strict fallback strips scripts / handlers when
+  the CDN didn't load). Every workspace value in HTML goes through `esc()`, ids and enum fields (`by`, `status`, `kind`) too: a person a car
+  is shared with can save anything through the API.
+- `http_get` (RockAuto / PartsGeek / NHTSA lookups) only fetches `https` on `FETCH_HOSTS`, redirects included; a car's `partsgeek` override
+  must start with `https://www.partsgeek.com/catalog/`. Pasted links (`fetch_page`) use `_link_opener`, which checks the address it actually
+  connected to (`_public_peer`), so DNS rebinding can't reach the NAS either.
+- Behind the tunnel (`X-Forwarded-Proto: http`) GET / HEAD are redirected to https and anything else gets 403; with `https`,
+  `Strict-Transport-Security: max-age=31536000`. No proxy header (localhost, `http://<NAS-IP>:8765`) → unchanged. `GARAGE_ALLOW_HTTP=1` turns
+  the redirect off.
+- Sign-in limits: per address (`CF-Connecting-IP`, else the socket address; X-Forwarded-For is ignored) and per name. The per-name limit is
+  skipped for an address the account signed in from before (`store.known_ip`, from the sign-in log), so guessing a friend's password can't
+  lock them out. Connections idle for 120 s are dropped (`Handler.timeout`); a negative Content-Length is a 400.
+- `GET /api/manuals/uploads` lists your own jobs (all of them for admins).
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/auth/status` | public: `{ setup, user, admin, legacyCars }` |
@@ -936,6 +963,11 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   `tempfile.mkstemp` now.
 - LEMON over https from Git Bash's Python 3.10 failed with "certificate has expired" (old CA bundle); the laptop's Python 3.13 and the
   Docker image weren't tried against the real site yet. If the NAS shows that error in a LEMON download, it's the image's CA certificates.
+- **CSP**: a page that suddenly can't load a library, or a button with an inline `onclick` that does nothing, is the Content-Security-Policy
+  (§6 Security headers): add the CDN folder to `server.CDN` / bind the handler in JS. DOMPurify itself makes Chrome log "Executing inline
+  event handler violates…" while it cleans a note that contains one; nothing ran (the output is clean).
+- Python's https on the owner's work laptop fails with CERTIFICATE_VERIFY_FAILED (the work firewall re-signs certificates), with plain
+  `urllib` too: RockAuto / pasted links / LEMON can't be tried from there. Test the link guards with http:// or an unverified context.
 - PowerShell: commit messages with quotes get mangled as arguments; write the message to a file and `git commit -F file`. `git push` prints to
   stderr, so PowerShell reports exit code 255 / NativeCommandError even when the push worked: read the output.
 
@@ -1017,5 +1049,13 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   frame opens at the car's make / year, no script ran, links / CSS / images under `/lemon/`, a download shows progress, installs and links to
   the right car only, a wrong word shows their error, three POSTs at once → one 200 + two 429, a POST with another Origin / no Origin /
   `Sec-Fetch-Site: cross-site` → 403.
+- Security (after changes to auth, sharing, uploads or anything that puts stored text in the page): on a scratch server with an admin from
+  `GARAGE_ADMIN_USER`, script the attacks with urllib (accounts with no role, Manual adder, a car shared for edit): signed-out access, POST
+  without `X-Garage`, `/..%2f` / `%5c` traversal under `/`, `/js/`, `/m/`, another account's car / workspace / files / inbox / shares,
+  admin and manual APIs as a plain account, a session after sign-out, `/api/link` and a car's `rockauto` / `partsgeek` link at
+  127.0.0.1 / 10.x / 169.254.169.254 (a local listener must see nothing), sign-in floods with `X-Forwarded-For` / `CF-Connecting-IP`,
+  `X-Forwarded-Proto: http` → 301. Then save `"><img src=x onerror="document.documentElement.dataset.x=1">` into ids, `by`, `status`,
+  `kind`, names and a note body of the shared car, and a manual zip with `onerror` / `<script>` / an SVG script; open every view as the owner
+  and check `document.documentElement.dataset` stays empty and the console shows no "Executing inline event handler" except DOMPurify's.
 - Clean up any test cars/items afterwards. The owner's real data: `data/users/local` (legacy, until they sign in) on the laptop,
   and on the NAS once deployed.

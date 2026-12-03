@@ -223,6 +223,12 @@ def login_log(user=None, limit=300, failed_only=False):
     return out
 
 
+def known_ip(user, ip):
+    """This account signed in from this address before (within the log's 90 days)."""
+    user = norm_user(user)
+    return bool(ip) and any(isinstance(x, dict) and x.get("ok") and x.get("user") == user and x.get("ip") == ip for x in _login_log())
+
+
 def last_logins():
     """{ user: { at, ip, agent } } of each account's last good sign-in that's still in the log."""
     last = {}
@@ -463,15 +469,19 @@ _fails = {}
 
 
 def throttle_wait(key):
-    n, until = _fails.get(key, (0, 0))
+    n, until, _ = _fails.get(key, (0, 0, 0))
     return max(0, int(until - time.time()))
 
 
 def throttle_fail(key):
-    n, _ = _fails.get(key, (0, 0))
+    n, _, _ = _fails.get(key, (0, 0, 0))
     n += 1
     wait = 0 if n < 5 else min(900, 30 * 2 ** (n - 5))
-    _fails[key] = (n, time.time() + wait)
+    t = time.time()
+    _fails[key] = (n, t + wait, t)
+    if len(_fails) > 20000:   # made-up names / addresses: forget entries nobody tried for an hour
+        for k in [k for k, v in _fails.items() if v[2] < t - 3600 and v[1] < t]:
+            _fails.pop(k, None)
 
 
 def throttle_ok(key):
