@@ -563,6 +563,9 @@ table.cmp td { vertical-align: top; }
 .acc-sec { font-weight: 500; color: var(--text); margin: 16px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .up-job { background: var(--panel); border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; }
 .up-job .progress { margin: 6px 0 3px; }
+.nc-man { font-weight: 500; margin: 3px 0 2px; }
+.nc-man.yes { color: var(--green); }
+.nc-man.no { color: var(--orange-t); }
 /* Manuals dialog: with LEMON open the card widens and LEMON fills a column right of the list (stacked on phones) */
 .mn-split { display: flex; gap: 14px; }
 .mn-main { flex: 1; min-width: 0; }

@@ -55,8 +55,9 @@ In the **Garage** menu, choose **Add car…**:
    The note under it says which one you got; **Body** overrides the guess. Dimensions are approximate and EVs aren't in the catalog.
    **Help › 3D model gallery** shows every model of a brand at once.
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
-3. Tick the manuals the car uses. The list only shows manuals for this car: same make and model, from the same generation
-   (or within two years for a car without its own 3D model). **Show all manuals** lists the rest.
+3. **Manual** says whether a manual for this car is already installed (same make and model, from the same generation, or within two
+   years for a car without its own 3D model). If yes, it's linked to the car when you add it. If not, leave **find it on LEMON Manuals**
+   ticked and the manual finder opens right after the car is added. Car settings › Manuals has the full list to change it later.
 
 A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zips…** (one or many), **Choose a folder…**, or
 drop the zips on the dialog. With **Install each one right away** (on by default) every manual is installed under its own name and linked to
@@ -65,8 +66,9 @@ The server unpacks and indexes each one.
 No zip yet? **Find on LEMON Manuals…** in the same dialog shows the LEMON Manuals site inside Peeg, starting at your car's make and year.
 Open the manual, click its **Download .zip** link, type the word the site asks for and click **Download manual**: the zip downloads straight
 to the Peeg server (not your computer), installs itself and is linked to your cars it fits. One download at a time.
-Uploading needs the **Upload manuals** permission
-(admins have it; give it to others with a role under your name › **Manage accounts** › Roles).
+Adding manuals needs the **Add manuals** permission (role **Manual adder**); removing one, or replacing an installed one, needs
+**Remove or replace installed manuals** (role **Manual management**, which can add too)
+(admins have both; give them to others with a role under your name › **Manage accounts** › Roles).
 From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
@@ -182,7 +184,8 @@ data/cars/<car>/files/                    photos / PDFs attached to service hist
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account, or give to a whole group
-(Manage accounts › Groups: everyone in it gets them); the only permission so far is **Upload manuals**.
+(Manage accounts › Groups: everyone in it gets them). Permissions so far: **Add manuals** and **Remove or replace installed manuals**;
+the ready-made roles are **Manual adder** (add only) and **Manual management** (add and remove).
 Manage accounts also shows each account's last sign-in (time, IP, browser) and last activity, and a **Sign-in log** of every attempt.
 **Privacy & terms** (`/legal.html`, linked from the sign-in page and Help) is public. Before you invite people outside your friends,
 fill in who runs the site and a contact address under Manage accounts › **Site**. The text is a reasonable starting point for a small

@@ -99,9 +99,10 @@ The setup code keeps a stranger who finds the URL before you from claiming the a
 **Scanned reports** (Service history › 📄 Scan a report) are stored on the NAS in `data/cars/<car>/files/`, inside the same `garage/data`
 folder, so a backup of that folder includes them. Up to 40 MB a file. The text is read in the browser, so the NAS does no extra work.
 
-- **Roles**: under **Manage accounts › Roles**, a role is a set of permissions (so far: **Upload manuals**). A "Manual uploader" role exists
-  from the start. Tick a role next to an account to give it that permission, untick to take it away; it applies the next time they load the page.
-  Admins always have every permission. Only admins can remove manuals.
+- **Roles**: under **Manage accounts › Roles**, a role is a set of permissions (so far: **Add manuals** and **Remove or replace installed
+  manuals**). Two roles exist from the start: **Manual adder** (add manuals only) and **Manual management** (add and remove them). Tick a
+  role next to an account to give it those permissions, untick to take them away; it applies the next time they load the page.
+  Admins always have every permission.
 - **Groups**: **Manage accounts › Groups** lists every group (people make their own in the Toolbox to share tools). Tick roles on a
   group and everyone in it gets them; then only admins can change who's in it.
 - **Sign-in log**: **Manage accounts** shows each account's last sign-in and last activity; the **Sign-in log** tab lists every attempt

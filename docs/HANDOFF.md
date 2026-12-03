@@ -115,7 +115,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     automated downloads); the owner answered that a person still types the word for every download, it just lands on the NAS, and wanted
     it without a bookmarklet → `/lemon/` pass-through (§5 LEMON pass-through). Rules kept: the person types the check word themselves
     (Peeg never fills it in), the server only fetches pages the person opens (no crawling), one download at a time per account, only
-    accounts with `manuals.upload`.
+    accounts with `manuals.upload`. Then: LEMON **beside** the manuals list rather than under it, and Add car's manual checkboxes replaced
+    by a plain **yes, it has a manual / no, add it with the manual adder** (§7 Manuals per car).
+28. **Split the manual role**: "Manual management" (add and remove manuals) and "Manual adder" (add only, can't remove them from Peeg)
+    → permission `manuals.remove` next to `manuals.upload`; replacing an installed manual counts as removing (§5 Accounts).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -161,10 +164,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Multi-user sync**: workspace revisions, server-side merge (union by id, newest wins, tombstones), tabs poll every 8 s | done |
 | **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
 | `tools/add_manual.py` to add any LEMON zip | done; same code behind the web upload |
-| **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; admins can remove manuals | done (tested with synthetic LEMON-style zips) |
+| **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; accounts with `manuals.remove` (admins, Manual management) can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **LEMON Manuals inside Peeg** (Garage › Manuals… › Find on LEMON Manuals…): their site in a frame through `/lemon/`, scripts removed; its Download manual goes to the server, installs itself and links to the cars it fits | done (tested against a local stand-in with LEMON's page shapes; not yet against the real site) |
 | **Bulk manual install**: many zips / a folder / drag and drop in Garage › Manuals…, uploaded one at a time, installed straight away with the suggested name (already installed or duplicate → skipped), then linked to every car of yours each manual fits; `tools/add_manual.py <zips or folders>` does the same from a terminal | done (tested with 6 synthetic zips: 4 installed, a duplicate skipped, a non-manual failed; re-upload skipped; CLI batch) |
-| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permission `manuals.upload`; admins have all | done |
+| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permissions `manuals.upload` (Add manuals) and `manuals.remove` (Remove or replace installed manuals); ready-made roles Manual adder and Manual management; admins have all | done |
 | **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account in Manage accounts | done |
 | **Privacy & terms** page (`/legal.html`, public; operator / contact from Manage accounts › Site), linked from sign-in and Help | done |
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
@@ -301,7 +304,13 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 ### Accounts & sessions (`store.py`)
 - `data/accounts.json`: `{ "users": { "<name>": { "password": {algo:"scrypt", n, r, p, salt, hash}, "admin": bool, "display", "created", "roles": [roleId] } },
   "roles": { "<roleId>": { "name", "perms": ["manuals.upload"] } } }`. Permissions are listed in `store.PERMISSIONS`; admins have all of them.
-  `roles` is created on first use with a default `uploader` role ("Manual uploader"); deleting it sticks.
+  Ready-made roles (`store.DEFAULT_ROLES`): `uploader` = **Manual adder** (`manuals.upload`) and `manuals` = **Manual management**
+  (`manuals.upload` + `manuals.remove`). `_seed_roles` adds each one once and records it in `"rolesSeeded": [ids]`, so deleting one sticks;
+  an accounts.json from before (no `rolesSeeded`) had only the uploader: its old default name "Manual uploader" becomes "Manual adder" and
+  Manual management is added (skipped if a role already has that name). `manuals.remove` is needed to remove a manual **and** to install a
+  zip under the id of a manual that's installed (`add_manual.is_installed`; that throws the old copy away). Without it, an upload of an
+  installed manual can't be installed (a bulk / LEMON one is `skipped` anyway). Note: `store.DATA` is set by server.py from `GARAGE_DATA`;
+  a script that imports store on its own writes to the repo's `data/` unless it sets `store.DATA` first.
   User names: `^[a-z0-9][a-z0-9_.-]{1,31}$` (lower-cased). Passwords ≥ 8 chars.
 - `data/sessions.json`: `{ sha256(token): { user, created, expires, seen, info } }`; the cookie `garage_session` holds the raw token
   (HttpOnly, SameSite=Lax, Secure behind https, 30-day sliding expiry). Both files are git-ignored.
@@ -550,9 +559,9 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | GET | `/api/legal` | public: the site details for the privacy page |
 | GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size, auto? }` → job (`auto`: install with the suggested name as soon as it's checked, or `skipped`) |
 | PUT | `/api/manuals/uploads/<id>?offset=N` | raw bytes of the next chunk (≤ 64 MB; client sends 8 MB); 409 + `received` if out of order; after the last byte the zip is checked → state `ready` with `info` + `suggest` |
-| POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`) |
+| POST | `/api/manuals/uploads/<id>/install` | `{ label, short, key? }` → background unpack + index; poll the list (`queued` → `installing` → `done`/`error`); over an installed manual's id also needs `manuals.remove` |
 | DELETE | `/api/manuals/uploads/<id>` | cancel / dismiss |
-| DELETE | `/api/manuals/<key>` | admin: unregister, drop from index, delete files |
+| DELETE | `/api/manuals/<key>` | `manuals.remove`: unregister, drop from index, delete files |
 | GET | `/lemon/<path>` | `manuals.upload`: that page of LEMON Manuals made safe (§5 LEMON pass-through); a zip behind a link becomes a download job |
 | POST | `/lemon/bundle/<path>` | `manuals.upload`, same-origin, ≤ 8 KB form (no `X-Garage`): LEMON's download form → `fetching` job + "Downloading to Peeg" page; 429 while one is running |
 | GET | `/api/garage` | `{ active, cars: [car + role] }` (own + shared) |
@@ -574,8 +583,11 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 
 ### main.js structure (search these function names)
 - Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
-- Manuals per car: `manualChecks(box, {checked, label, foot, onChange})` draws the manual checkboxes in Add car (`#nc-manuals`) and Car tab ›
-  Manuals; `.set(manualCrit(car))` shows only the manuals that fit, plus ticked ones (greyed if they don't fit), and a "Show all N manuals" link.
+- Manuals per car: **Add car** (`#nc-manuals`) shows no checkboxes, just whether a manual is installed for the typed year / make / model
+  (`fitMans` = every manual with `manualFits(k, manualCrit(draft))`): "✓ Yes: <labels>" (all of them are linked when the car is added) or "No
+  manual for this car yet" with **After adding the car, find it on LEMON Manuals** (ticked; only with `manuals.upload`) → after Add car,
+  `openManuals()` + `toggleLemon()` at the new car's make / year. `manualChecks(box, {checked, label, foot, onChange})` draws the manual
+  checkboxes in Car tab › Manuals; `.set(manualCrit(car))` shows only the manuals that fit, plus ticked ones (greyed if they don't fit), and a "Show all N manuals" link.
   `manualFits(key, {year, make, model, years})` (manual.js): every make word (or alias VW/Volkswagen, Chevy/Chevrolet, Mercedes) and model word
   must appear in the manual's label or LEMON folder name (`MANUAL_NAME`); its first year must be within `years` (the template's `info.years`, used
   when the template is the same make **and the car's year is in them**: the catalog falls back to the nearest generation, e.g. a 1991

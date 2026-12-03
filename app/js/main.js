@@ -370,7 +370,7 @@ function openAddCar() {
       <label>Paint</label><input class="field" id="nc-paint" type="color" value="#b9bcc0" style="padding:0 2px">
       <label>RockAuto</label><div class="row"><button class="btn" id="nc-ra">Find on RockAuto</button><span class="small" id="nc-ra-s">Matches the parts catalog to this car.</span></div>
       <label></label><div id="nc-ra-opts" class="checklist-box"></div>
-      <label>Manuals</label><div class="checklist-box" id="nc-manuals"></div>
+      <label>Manual</label><div id="nc-manuals"></div>
       <label>Body</label><select class="field" id="nc-body">${BODY_OPTS('')}</select>
       <label>3D model</label><select class="field" id="nc-tpl">${modelOptions('auto')}</select>
       <label></label><span class="small" id="nc-3d"></span>
@@ -399,9 +399,27 @@ function openAddCar() {
     }
     syncManuals();
   };
-  // manuals: only the ones for this car (make + model, and the year in its generation), re-checked as the details change
-  const mans = manualChecks($('#nc-manuals'), { foot: `<span class="small">Don't see it? Upload its LEMON zip under <b>Garage › Manuals…</b> first.</span>` });
-  const syncManuals = () => mans.set(manualCrit(draft()));
+  // manual: is one installed for this car (make + model, year in its generation)? Yes → those are linked when the car is added.
+  // No → offer to open the LEMON finder right after (Car settings › Manuals still has the full list to fine-tune).
+  let fitMans = [], findOn = true;
+  const syncManuals = () => {
+    const d = draft(), box = $('#nc-manuals');
+    if (!+d.year || !d.make.trim() || !d.model.trim()) {
+      fitMans = [];
+      box.innerHTML = `<span class="small">Fill in the year, make and model to check whether its manual is already here.</span>`;
+      return;
+    }
+    fitMans = Object.keys(MANUAL_LABEL).filter(k => manualFits(k, manualCrit(d)));
+    box.innerHTML = fitMans.length
+      ? `<div class="nc-man yes">✓ Yes: ${fitMans.map(k => esc(MANUAL_LABEL[k])).join(', ')}</div>
+         <span class="small">${fitMans.length > 1 ? 'They\'re' : 'It\'s'} linked to the car when you add it.</span>`
+      : `<div class="nc-man no">No manual for this car yet.</div>` + (canUpload()
+        ? `<label class="row small mn-opt"><input type="checkbox" id="nc-find" ${findOn ? 'checked' : ''}>
+             <span>After adding the car, find it on LEMON Manuals (Garage › Manuals…)</span></label>`
+        : `<span class="small">Ask an admin to add it under <b>Garage › Manuals…</b>; it's linked to the car once it's there.</span>`);
+    const f = $('#nc-find');
+    if (f) f.onchange = () => { findOn = f.checked; };
+  };
   // which 3D model Automatic picks, and the model names the catalog knows for this make
   let lastKey = '';
   const sync3d = () => {
@@ -467,10 +485,12 @@ function openAddCar() {
   $('#nc-go').onclick = async () => {
     const y = +yearVal(), mk = $('#nc-make').value.trim(), md = $('#nc-model').value.trim();
     if (!y || !mk || !md) return toast($('#nc-pick').value && !y ? 'Pick the model year' : 'Year, make and model are required');
+    syncManuals();   // the fields' input handler is debounced
+    const find = !fitMans.length && findOn && canUpload();
     const body = {
       year: y, make: mk, model: md, trim: $('#nc-trim').value.trim(), engine: $('#nc-engine').value.trim(), trans: $('#nc-trans').value.trim(),
       nickname: $('#nc-nick').value.trim(), name: `${y} ${mk} ${md}${$('#nc-trim').value.trim() ? ' ' + $('#nc-trim').value.trim() : ''}`,
-      manuals: mans.value, rockauto: raUrl, template: $('#nc-tpl').value, body: $('#nc-body').value, vin: $('#nc-vin').value.trim().toUpperCase(),
+      manuals: fitMans, rockauto: raUrl, template: $('#nc-tpl').value, body: $('#nc-body').value, vin: $('#nc-vin').value.trim().toUpperCase(),
       ...(shape ? { shape } : {}),
       paint: { body: $('#nc-paint').value, roof: $('#nc-paint').value, interior: '#5a5048', finish: 'metallic', overrides: {} },
     };
@@ -482,6 +502,7 @@ function openAddCar() {
       await switchCar(c.id);
       setProp('car');
       toast(`${c.name} added`);
+      if (find) { openManuals(); toggleLemon(); }   // LEMON opens at the new car's make and year
     } catch (e) { toast('Could not add car: ' + e.message); }
   };
 }
@@ -781,7 +802,7 @@ async function manageAccounts(startTab = 'accounts') {
         <td class="small">${groups.filter(g => (g.roles || []).includes(r.id)).map(g => esc(g.name)).join(', ') || '–'}</td>
         <td style="text-align:right"><button class="btn sm danger" data-a="delrole">Delete</button></td></tr>`).join('') || `<tr><td colspan="${perms.length + 4}" class="faint">No roles yet.</td></tr>`}</tbody></table>
       <form id="role-add" class="row" style="margin-top:8px" autocomplete="off">
-        <b>Add role</b><input class="field" name="name" placeholder="role name, e.g. Manual uploader" required style="width:220px">
+        <b>Add role</b><input class="field" name="name" placeholder="role name, e.g. Manual adder" required style="width:220px">
         ${perms.map(([k, l]) => `<label class="row small"><input type="checkbox" name="perm" value="${esc(k)}"> ${esc(l)}</label>`).join('')}
         <button class="btn primary">Add</button><span class="small" id="role-msg"></span></form>
       <p class="small faint" style="margin-top:8px">Permissions so far: ${perms.map(([k, l]) => `<b>${esc(l)}</b> (<code>${esc(k)}</code>)`).join(', ')}. Everything else is open to every signed-in account or limited to admins.</p>`;
@@ -885,6 +906,7 @@ async function manageAccounts(startTab = 'accounts') {
 
 // ================================================================ manuals: list + upload
 const canUpload = () => !!me && (me.admin || (me.perms || []).includes('manuals.upload'));
+const canRemoveManuals = () => !!me && (me.admin || (me.perms || []).includes('manuals.remove'));   // also needed to replace an installed one
 const UPLOAD_CHUNK = 8 * 1024 * 1024;
 const manualJobs = { attach: {}, link: {}, linked: {}, seen: new Set(), timer: null, queue: [], running: false };
 const fmtSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
@@ -903,7 +925,7 @@ function openManuals() {
   drawManualTable();
   const up = $('#mn-up');
   if (!canUpload()) {
-    up.innerHTML = `<p class="small">Uploading manuals needs the <b>Upload manuals</b> permission. Ask an admin to give your account a role that has it.</p>`;
+    up.innerHTML = `<p class="small">Adding manuals needs the <b>Add manuals</b> permission (the Manual adder or Manual management role). Ask an admin to give your account a role that has it.</p>`;
     return;
   }
   const pick = (id, extra) => `<input type="file" id="${id}" ${extra} style="position:absolute;inset:0;opacity:0;cursor:pointer">`;
@@ -939,7 +961,7 @@ function drawManualTable() {
       <td>${esc(MANUAL_LABEL[k])} ${mBadge(k)}</td>
       <td class="small">${inst[k] ? 'installed' : '<span style="color:var(--orange-t)">not installed: upload its zip</span>'}</td>
       <td class="small">${(car?.manuals || []).includes(k) ? 'linked' : '–'}</td>
-      <td style="text-align:right">${me.admin ? '<button class="btn sm danger" data-a="rm">Remove</button>' : ''}</td></tr>`).join('')}</tbody></table>
+      <td style="text-align:right">${canRemoveManuals() ? '<button class="btn sm danger" data-a="rm">Remove</button>' : ''}</td></tr>`).join('')}</tbody></table>
     <p class="small" style="margin-top:6px">Link a manual to a car under <b>Car settings › Manuals</b>.</p>` : '<div class="empty">No manuals yet.</div>';
   $$('[data-a=rm]', box).forEach(b => b.onclick = async () => {
     const k = b.closest('tr').dataset.k;
@@ -1073,7 +1095,11 @@ async function refreshManualJobs() {
         ? (manualJobs.linked[j.id].length ? ` and linked to ${esc(manualJobs.linked[j.id].join(', '))}` : '; none of your cars fits it')
         : (car?.manuals || []).includes(j.key) ? ` and linked to ${esc(car.name)}` : ''}.</div>` : ''}
       ${j.state === 'skipped' ? `<div class="small faint">Skipped: ${esc(j.msg)}.</div>` : ''}
-      ${j.state === 'ready' ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>: ${esc(j.info.sections.join(', '))}.
+      ${j.state === 'ready' && j.suggest.existing && manual.data?.manuals?.[j.suggest.key] && !canRemoveManuals()
+        ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>. It's already installed as “${esc(j.suggest.label)}”;
+            replacing an installed manual needs the <b>Remove or replace installed manuals</b> permission (the Manual management role).</div>`
+        : ''}
+      ${j.state === 'ready' && !(j.suggest.existing && manual.data?.manuals?.[j.suggest.key] && !canRemoveManuals()) ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>: ${esc(j.info.sections.join(', '))}.
           ${j.suggest.existing ? (manual.data?.manuals?.[j.suggest.key] ? ' <span style="color:var(--orange-t)">This replaces the installed copy.</span>' : ' This is the manual already listed as “' + esc(j.suggest.label) + '”, so cars that use it pick it up.') : ''}</div>
         <div class="form-grid"><label>Name</label><input class="field" data-f="label" value="${esc(j.suggest.label)}">
           <label>Badge</label><input class="field" data-f="short" value="${esc(j.suggest.short)}" maxlength="12" style="width:120px">

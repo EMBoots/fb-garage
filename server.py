@@ -1467,6 +1467,8 @@ class Handler(SimpleHTTPRequestHandler):
             key = str(body.get("key") or job["suggest"]["key"]).strip().lower()
             if not add_manual.KEY_RE.fullmatch(key):
                 raise ValueError("id must be 2-24 characters of a-z 0-9 _ -")
+            if add_manual.is_installed(key):   # installing over it throws the old copy away: that's removing
+                self.need(user, "manuals.remove")
             label = " ".join(str(body.get("label") or job["suggest"]["label"]).split())[:80]
             short = " ".join(str(body.get("short") or job["suggest"]["short"]).split())[:12]
             job.update(state="queued", msg="Waiting for another install to finish…", key=key, label=label)
@@ -1605,7 +1607,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/manuals/([a-z0-9][a-z0-9_-]{1,23})", u.path)
         if m:
-            self.need_admin(user)
+            self.need(user, "manuals.remove")
             if not _install_lock.acquire(blocking=False):
                 raise ValueError("a manual is being installed; try again when it's done")
             try:
