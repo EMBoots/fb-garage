@@ -1,0 +1,31 @@
+// Pontiac (US market), 1990-2010. Row format: see app/js/catalog.js. Sizes in mm from the maker's data (approximate).
+import { gmLook } from './gm.js';
+export default {
+  make: 'Pontiac',
+  look: (y, style, lk) => gmLook(y, style, lk, { grille: 'black', paint: '#9e1c22', discFrom: 2005 }),
+  models: [
+    ['6000', 'A-body', 1990, 1991, 'sedan wagon', 2664, 4800, 1720, 1360, 'fwd', '2.5L I4|3.1L V6'],
+    ['Grand Prix', 'W-body', 1990, 1996, 'sedan coupe', 2730, 4900, 1830, 1350, 'fwd', '3.1L V6|3.4L V6'],
+    ['Grand Prix', 'W-body', 1997, 2003, 'sedan coupe', 2807, 5001, 1847, 1384, 'fwdi', '3.1L V6|3.8L V6|3.8L V6 supercharged'],
+    ['Grand Prix', 'W-body', 2004, 2008, 'sedan', 2807, 5034, 1876, 1422, 'fwdi', '3.8L V6|3.8L V6 supercharged|5.3L V8'],
+    ['Grand Am', 'N-body', 1990, 1998, 'sedan coupe', 2629, 4760, 1740, 1350, 'fwd', '2.4L I4|3.1L V6|2.3L I4'],
+    ['Grand Am', 'N-body', 1999, 2005, 'sedan coupe', 2718, 4729, 1786, 1405, 'fwd', '2.4L I4|3.4L V6|2.2L I4'],
+    ['Bonneville', 'H-body', 1990, 1999, 'sedan', 2814, 5070, 1880, 1400, 'fwdi', '3.8L V6|3.8L V6 supercharged', { a: '^(ssei|sse)\\b' }],
+    ['Bonneville', 'G-body', 2000, 2005, 'sedan', 2852, 5080, 1890, 1420, 'fwdi', '3.8L V6|3.8L V6 supercharged|4.6L V8'],
+    ['Firebird', '3rd gen', 1990, 1992, 'hatch3:Coupe conv', 2565, 4880, 1850, 1270, 'rwdf', '5.0L V8|5.7L V8|3.1L V6', { a: '^(trans ?am|formula)' }],
+    ['Firebird', '4th gen', 1993, 2002, 'hatch3:Coupe conv', 2568, 4910, 1890, 1300, 'rwdf', '5.7L V8|3.4L V6|3.8L V6', { a: '^(trans ?am|formula)' }],
+    ['Sunbird', 'J-body', 1990, 1994, 'sedan coupe conv', 2570, 4580, 1680, 1320, 'fwd', '2.0L I4|2.0L I4 turbo|3.1L V6'],
+    ['Sunfire', 'J-body', 1995, 2005, 'sedan coupe conv', 2644, 4630, 1735, 1350, 'fwd', '2.2L I4|2.4L I4'],
+    ['G5', 'Delta', 2007, 2010, 'coupe sedan', 2624, 4580, 1725, 1410, 'fwd', '2.2L I4|2.4L I4'],
+    ['G6', 'Epsilon', 2005, 2010, 'sedan coupe conv', 2852, 4801, 1789, 1450, 'fwdi', '2.4L I4|3.5L V6|3.9L V6'],
+    ['G8', 'Zeta', 2008, 2009, 'sedan', 2915, 4989, 1899, 1464, 'rwds', '3.6L V6|6.0L V8|6.2L V8'],
+    ['GTO', 'V-body', 2004, 2006, 'coupe', 2788, 4821, 1842, 1395, 'rwds', '5.7L V8|6.0L V8'],
+    ['Solstice', 'Kappa', 2006, 2009, 'conv coupe', 2415, 3992, 1810, 1273, 'rwds', '2.4L I4|2.0L I4 turbo'],
+    ['Vibe', 'E130/E140', 2003, 2010, 'wagon', 2600, 4366, 1775, 1580, 'fwd/awdt', '1.8L I4|2.4L I4'],
+    ['Aztek', 'U-body', 2001, 2005, 'suv', 2750, 4625, 1873, 1694, 'fwdi/awdt', '3.4L V6', { cladding: true }],
+    ['Torrent', 'Theta', 2006, 2009, 'suv', 2858, 4795, 1814, 1704, 'fwdi/awdt', '3.4L V6|3.6L V6'],
+    ['Trans Sport', 'U-body', 1990, 1996, 'van', 2790, 4940, 1880, 1660, 'fwd', '3.1L V6|3.8L V6'],
+    ['Montana', 'U-body', 1999, 2004, 'van', 2845, 4750, 1830, 1730, 'fwdi/awdt', '3.4L V6', { a: '^trans ?sport' }],
+    ['Montana', 'U-body', 2005, 2009, 'van', 3078, 5194, 1830, 1830, 'fwdi', '3.5L V6|3.9L V6', { a: '^montana sv6' }],
+  ],
+};

@@ -44,7 +44,16 @@ In the **Garage** menu, choose **Add car…**:
    Where buyers had a choice, **Engine** and **Transmission** become dropdowns of what was offered that year (e.g. a GTI's 2.0, 1.8T or VR6),
    with **Other…** to type anything else. The engine you pick shapes the 3D model (a VR6 GTI gets a V6 and no turbo). You can change both
    later under the Car tab.
-   Otherwise choose **Other car**, type year, make and model, and pick the closest 3D body as a stand-in.
+   Otherwise choose **Other car** and type year, make, model (and trim), or paste the **VIN** and press **Look up** (NHTSA's free decoder fills
+   in year, make, model, trim, engine, transmission and body). The **3D model** stays on **Automatic**, which picks, in this order:
+   - a hand-built model of that exact car (the list above);
+   - the **model catalog**: one entry per generation for Audi, BMW, Buick, Cadillac, Chevrolet, GMC, Mercedes-Benz, Pontiac, Subaru and
+     Volkswagen, 1990 to today, in every body it came in (an A4 Avant, a TT Roadster and an S5 coupe all look different). Body words in the
+     model or trim ("Avant", "Cabriolet", "Crew Cab", "Sportback", "allroad", "EXT") choose the body; "quattro", "xDrive", "4x4"… the drive;
+     the engine picks V / inline / boxer and turbo;
+   - a **generic body** (sedan, coupe, wagon, pickup…) in the brand's look, with the engine and drive from the VIN, for anything else.
+   The note under it says which one you got; **Body** overrides the guess. Dimensions are approximate and EVs aren't in the catalog.
+   **Help › 3D model gallery** shows every model of a brand at once.
 2. Click **Find on RockAuto** and pick the engine. That links the live parts catalog.
 3. Tick the manuals the car uses. The list only shows manuals for this car: same make and model, from the same generation
    (or within two years for a car without its own 3D model). **Show all manuals** lists the rest.
@@ -56,7 +65,8 @@ From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
 ```
-Each 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` (make, model, generation, years) puts it in the Car list.
+Each hand-built 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` (make, model, generation, years) puts it in the Car list.
+Catalog models are one line per generation in `app/js/models/<brand>.js` (format at the top of `app/js/catalog.js`).
 
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.

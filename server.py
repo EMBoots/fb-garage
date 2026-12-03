@@ -297,6 +297,68 @@ def ra_find_vehicle(year, make, model):
     return {"url": url, "options": out}
 
 
+# ---------------------------------------------------------------- VIN lookup (NHTSA vPIC, a free US government service)
+VPIC = "https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{}?format=json"
+UPPER_MAKES = {"BMW", "GMC", "MINI", "RAM", "AMC", "MG"}
+
+
+def _title(v):
+    v = (v or "").strip()
+    if not v or not v.isupper():
+        return v
+    return " ".join(w if w in UPPER_MAKES or any(c.isdigit() for c in w) else w.capitalize() for w in re.split(r"(\s+|-)", v) if w)
+
+
+def vin_decode(vin):
+    """VIN -> { year, make, model, trim, engine, trans, bodyClass, driveType, shape: { body, drive, engine, config } } for Add car."""
+    d = (json.loads(http_get(VPIC.format(vin), timeout=15)).get("Results") or [{}])[0]
+    g = lambda k: str(d.get(k) or "").strip()
+    if not g("Make") or not g("ModelYear"):
+        raise ValueError(g("ErrorText").split(";")[0] or "NHTSA doesn't know this VIN")
+    body, doors = g("BodyClass").lower(), int(float(g("Doors") or 0) or 0)
+    cab = g("BodyCabType").lower()
+    if "pickup" in body:
+        style = "pickup4" if doors >= 4 or "crew" in cab or "extra" in cab or "quad" in cab or "double" in cab else "pickup2"
+    elif "convertible" in body or "cabriolet" in body or "roadster" in body:
+        style = "conv"
+    elif "coupe" in body:
+        style = "coupe"
+    elif "wagon" in body:
+        style = "wagon"
+    elif "hatchback" in body or "liftback" in body:
+        style = "hatch3" if 0 < doors <= 3 else "hatch5"
+    elif "van" in body:
+        style = "van"
+    elif "sport utility" in body or "crossover" in body or "multi-purpose" in body or "(mpv)" in body:
+        style = "suv"
+    elif "sedan" in body or "saloon" in body:
+        style = "sedan"
+    else:
+        style = ""
+    dt = g("DriveType").lower()
+    drive = ("4x4" if style in ("pickup2", "pickup4", "suv") else "awd") if ("4wd" in dt or "4x4" in dt or "4-wheel" in dt) else \
+        "awd" if "awd" in dt or "all-wheel" in dt else "fwd" if "fwd" in dt or "front" in dt else "rwd" if ("rwd" in dt or "rear" in dt or "4x2" in dt) else ""
+    cfg = g("EngineConfiguration").lower()
+    config = "v" if cfg.startswith("v") or cfg.startswith("w") else "boxer" if "opposed" in cfg or "boxer" in cfg else "inline" if "line" in cfg else ""
+    cyl = g("EngineCylinders")
+    disp = g("DisplacementL")
+    letter = {"v": "V", "boxer": "H", "inline": "I"}.get(config, "")
+    engine = " ".join(x for x in [
+        f"{float(disp):.1f}L" if re.fullmatch(r"[\d.]+", disp) else "",
+        f"{letter}{cyl}" if letter and cyl.isdigit() else (f"{cyl} cyl" if cyl.isdigit() else ""),
+        "turbo" if g("Turbo").lower() == "yes" else "supercharged" if "super" in g("OtherEngineInfo").lower() else "",
+        "diesel" if "diesel" in g("FuelTypePrimary").lower() else "",
+        "hybrid" if g("ElectrificationLevel") and "hev" in g("ElectrificationLevel").lower() else "",
+    ] if x)
+    speeds, tstyle = g("TransmissionSpeeds"), g("TransmissionStyle")
+    trans = " ".join(x for x in [f"{speeds}-speed" if speeds.isdigit() else "", tstyle.split("(")[0].strip().lower()] if x)
+    return {
+        "vin": vin, "year": int(g("ModelYear")), "make": _title(g("Make")), "model": g("Model"), "trim": g("Trim") or g("Series"),
+        "engine": engine, "trans": trans, "bodyClass": g("BodyClass"), "driveType": g("DriveType"),
+        "shape": {k: v for k, v in {"body": style, "drive": drive, "engine": engine, "config": config}.items() if v},
+    }
+
+
 def ra_parse_listing(page):
     out = []
     blocks = re.split(r'<tbody id="listingcontainer\[(\d+)\]"', page)
@@ -1061,6 +1123,16 @@ class Handler(SimpleHTTPRequestHandler):
                 if not url.startswith(pg_base(car) + "/"):
                     return self.send_json({"error": "only this car's PartsGeek catalog is allowed"}, 400)
                 return self.send_json({"url": url, "items": ra_cached(url, lambda x: pg_parse_listing(http_get(x), x))})
+        if u.path == "/api/vehicle/vin":   # NHTSA VIN decoder -> car details + body / drivetrain for the 3D model
+            vin = q.get("vin", "").strip().upper()
+            if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin):
+                return self.send_json({"error": "a VIN has 17 letters and numbers (no I, O or Q)"}, 400)
+            try:
+                return self.send_json(ra_cached("vin:" + vin, lambda _: vin_decode(vin), ttl=30 * 86400))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 404)
+            except Exception as e:
+                return self.send_json({"error": f"NHTSA lookup failed ({e.__class__.__name__})"}, 502)
         if u.path.startswith("/api/rockauto/"):
             if u.path == "/api/rockauto/partnum":
                 pn = re.sub(r"[^A-Za-z0-9\-]", "", q.get("q", ""))
