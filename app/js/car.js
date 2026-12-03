@@ -38,7 +38,8 @@
 //                    otherwise in front of the radiator)
 //   intercooler      where a turbo's intercooler goes: 'top' | 'front' | 'side' (passenger corner of the front bumper);
 //                    default: 'top' with a hood scoop on a longitudinal engine, else 'front'
-//   engineMount      'longitudinal' | 'transverse' (rwd and 4x4 always build longitudinal)
+//   engineMount      'longitudinal' | 'transverse' (rwd and 4x4 always build longitudinal) | 'mid' (behind the seats, ahead of
+//                    the rear axle, transaxle behind it: R8, C8 Corvette; drive 'rwd' or 'awd' = a propshaft forward to a front diff)
 //   ignition         'optispark' (LT1 front distributor) | 'distributor' | 'coilpack' (wasted-spark coil pack + plug wires) | 'coils' (coil-on-plug)
 //   frontBrakes, rearBrakes   'disc' | 'drum'
 //   frontSusp        'sla' (upper + lower control arms, coil, shock) | 'strut'
@@ -410,7 +411,7 @@ export function specFor(car = {}) {
   const { label: _label, years: _years, ...engineParams } = eng || {};
   const S = { ...DEFAULTS, ...params, ...yearParams, ...engineParams, ...(auto?.over || {}) };
   if (S.style === 'coupe' || S.style === 'convertible') S.doors = 2;
-  if (S.drive === 'rwd' || S.drive === '4x4') S.engineMount = 'longitudinal';
+  if ((S.drive === 'rwd' || S.drive === '4x4') && S.engineMount !== 'mid') S.engineMount = 'longitudinal';
   return S;
 }
 
@@ -563,6 +564,7 @@ export function buildCar(car = {}) {
   const xF = (S.wheelbase + S.overhangR - S.overhangF) / 2 - 0.13, xR = xF - S.wheelbase;
   const nose = xF + S.overhangF, tail = xR - S.overhangR, cowlX = nose - S.hoodLen;
   const WR = S.wheelR, TRACK = S.track / 2, RH = S.rideHeight;
+  const mid = S.engineMount === 'mid';                             // engine behind the seats (no rear seat, no spare)
   const TB = 0.06, ZO = S.width / 2, ZB = ZO - TB;                // body side inner z & thickness
   const kz = ZB / 0.93, kt = TRACK / 0.80, kw = WR / 0.36;       // scale vs. the Fleetwood
   const dy = RH - 0.30, dw = WR - 0.36, dc = S.hoodY - 0.935;    // height shifts vs. the Fleetwood
@@ -786,9 +788,11 @@ export function buildCar(car = {}) {
   });
 
   // ================= INTERIOR =================
-  const floorRear = pickup ? blBotX + 0.02 : X(-2.27), floorFront = cowlX + 0.06;
+  const bulkX = cowlX - 1.39;                                      // mid-engine: bulkhead behind the seat backs
+  const floorRear = pickup ? blBotX + 0.02 : mid ? bulkX : X(-2.27), floorFront = cowlX + 0.06;
   add('floor', box(floorFront - floorRear, 0.03, 2 * ZB - 0.02).translate((floorFront + floorRear) / 2, RH + 0.01, 0), { color: '#5b4636', rough: 0.95, edges: false });
   add('floor', box(0.03, 0.5, 2 * ZB - 0.12).translate(cowlX + 0.03, RH + 0.3, 0), { color: '#3c3f45' }); // firewall
+  if (mid) add('floor', box(0.03, 0.55, 2 * ZB - 0.12).translate(bulkX, RH + 0.3, 0), { color: '#3c3f45' }); // rear bulkhead
   add('dashboard', box(0.36, 0.26, 2 * ZB - 0.14).translate(cowlX - 0.23, S.hoodY - 0.135, 0), { color: '#4a3b30' });
   add('dashboard', box(0.04, 0.13, 0.46).translate(cowlX - 0.42, S.hoodY - 0.055, Z(-0.42)), { color: '#111', emissive: '#4cc9f0', emissiveIntensity: 0.15 });
   add('hvac-controls', box(0.04, 0.14, 0.26).translate(cowlX - 0.41, S.hoodY - 0.155, 0.02), { color: '#222', emissive: '#06d6a0', emissiveIntensity: 0.15 });
@@ -801,7 +805,7 @@ export function buildCar(car = {}) {
   add('front-seat', box(0.56, 0.12, 2 * ZB - 0.24).translate(fs, RH + 0.2, 0), interior);
   add('front-seat', box(0.12, 0.52, 2 * ZB - 0.24).rotateZ(0.16).translate(fs - 0.29, RH + 0.52, 0), interior);
   add('front-seat', box(0.3, 0.06, 0.3).translate(fs, RH + 0.1, Z(-0.45)), { color: '#333', edges: false }); // power seat motor
-  if (!(pickup && twoDoor)) {
+  if (!(pickup && twoDoor) && !mid) {
     const rs = pickup ? blBotX + 0.4 : lift ? qX + 0.23 : roofRearX + 0.03;
     add('rear-seat', box(0.56, 0.12, 2 * ZB - 0.2).translate(rs, RH + 0.2, 0), interior);
     add('rear-seat', box(0.12, 0.5, 2 * ZB - 0.2).rotateZ(0.2).translate(rs - 0.29, RH + 0.52, 0), interior);
@@ -813,16 +817,19 @@ export function buildCar(car = {}) {
   // Engine parts are modelled in an engine frame: origin = block centre, +x = crank pulley end, +z = right bank / intake side.
   // Longitudinal: frame = world axes. Transverse: pulley end points to the passenger side, transaxle to the driver side.
   const trans = S.engineMount === 'transverse';
-  const fwdish = S.drive === 'fwd' || S.drive === 'awd';
+  const fwdish = (S.drive === 'fwd' || S.drive === 'awd') && !mid;
   const vee = S.engine === 'v', boxer = S.engine === 'boxer';
   const perBank = vee || boxer ? S.cylinders / 2 : S.cylinders;
-  const L = vee ? 0.19 * perBank : boxer ? 0.17 * perBank + 0.02 : 0.14 * S.cylinders, fx = L / 2, kL = L / 0.76;
+  const L = vee ? (perBank > 4 ? 0.16 : 0.19) * perBank : boxer ? 0.17 * perBank + 0.02 : 0.14 * S.cylinders, fx = L / 2, kL = L / 0.76;
   // a boxer is short, so its car usually has a short nose: pull the radiator / fans forward to make room
   const cs = boxer ? 0.07 : 0;
   // longitudinal engines stay clear of the fans: belt at least 0.38 behind the nose (0.31 for a boxer)
-  const xE = trans ? xF + 0.1 : Math.min(fwdish ? xF + fx + 0.08 : X(1.58), nose - 0.52 + cs - fx);
-  // sits on the frame, but always under the hood; a boxer sits low with its crank near the axle line
-  const yE = boxer ? Math.min(RH + 0.24, hoodAt(xE) - 0.3) : Math.min(RH + (vee ? 0.2 : 0.17), hoodAt(xE) - 0.41);
+  // mid-engine: flywheel end just ahead of the rear axle, but the belt stays clear of the bulkhead behind the seats
+  const xE = mid ? Math.min(xR + 0.28 + fx, bulkX - 0.19 - fx)
+    : trans ? xF + 0.1 : Math.min(fwdish ? xF + fx + 0.08 : X(1.58), nose - 0.52 + cs - fx);
+  // sits on the frame, but always under the hood (mid: under the engine cover); a boxer sits low with its crank near the axle line
+  const yE = mid ? Math.min(RH + (vee ? 0.2 : 0.17), S.deckY - 0.5)
+    : boxer ? Math.min(RH + 0.24, hoodAt(xE) - 0.3) : Math.min(RH + (vee ? 0.2 : 0.17), hoodAt(xE) - 0.41);
   const EM = new THREE.Matrix4().makeTranslation(xE, yE, trans ? 0.1 : 0);
   if (trans) EM.multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
   const E = g => g.applyMatrix4(EM);
@@ -918,9 +925,17 @@ export function buildCar(car = {}) {
   }
   add('water-pump', E(cylX(0.09, 0.1, 12).translate(fx + 0.07, 0.08, 0)), alum);
   add('thermostat', E(cylY(0.04, 0.06, 8).translate(fx + 0.07, 0.19, 0)), alum);
-  add('radiator-hoses', tube([ep(fx + 0.07, 0.2, 0.02), ep(fx + 0.19, 0.3, 0.25), [radX - 0.03, radY + 0.22, Z(0.5)]], 0.028), { color: '#111', edges: false });
-  add('radiator-hoses', tube([ep(fx + 0.07, 0, 0.06), ep(fx + 0.24, -0.12, -0.3), [radX - 0.03, radY - 0.2, Z(-0.55)]], 0.028), { color: '#111', edges: false });
-  add('radiator-hoses', tube([ep(fx - 0.01, 0.1, 0.2), [X(1.5), 0.72 + dy, Z(0.55)], [cowlX + 0.05, 0.66 + dy, Z(0.5)]], 0.018), { color: '#111', edges: false });
+  if (mid) {
+    // coolant pipes from the engine forward under the floor to the radiator in the nose (and up to the heater core at the firewall)
+    const uf = RH - 0.04, ef = xE + fx + 0.24;
+    add('radiator-hoses', tube([ep(fx + 0.07, 0.2, 0.02), ep(fx + 0.2, -0.1, 0.2), [ef, uf, Z(0.3)], [radX - 0.3, uf, Z(0.3)], [radX - 0.03, radY + 0.15, Z(0.5)]], 0.028), { color: '#111', edges: false });
+    add('radiator-hoses', tube([ep(fx + 0.07, 0, 0.06), ep(fx + 0.2, -0.15, -0.2), [ef, uf, Z(-0.3)], [radX - 0.3, uf, Z(-0.3)], [radX - 0.03, radY - 0.15, Z(-0.55)]], 0.028), { color: '#111', edges: false });
+    add('radiator-hoses', tube([ep(fx - 0.01, 0.1, 0.2), [ef, uf, Z(0.18)], [cowlX - 0.1, uf, Z(0.18)], [cowlX + 0.05, 0.66 + dy, Z(0.5)]], 0.018), { color: '#111', edges: false });
+  } else {
+    add('radiator-hoses', tube([ep(fx + 0.07, 0.2, 0.02), ep(fx + 0.19, 0.3, 0.25), [radX - 0.03, radY + 0.22, Z(0.5)]], 0.028), { color: '#111', edges: false });
+    add('radiator-hoses', tube([ep(fx + 0.07, 0, 0.06), ep(fx + 0.24, -0.12, -0.3), [radX - 0.03, radY - 0.2, Z(-0.55)]], 0.028), { color: '#111', edges: false });
+    add('radiator-hoses', tube([ep(fx - 0.01, 0.1, 0.2), [X(1.5), 0.72 + dy, Z(0.55)], [cowlX + 0.05, 0.66 + dy, Z(0.5)]], 0.018), { color: '#111', edges: false });
+  }
   add('coolant-reservoir', box(0.2, 0.16, 0.12).translate(X(1.75), 0.74 + dy, Z(0.8)), { color: '#f1f1e6', transparent: true, opacity: 0.85 });
   add('ac-compressor', E(cylX(0.09, 0.2, 12).translate(fx + (boxer ? 0.07 : 0.01), -0.05, boxer ? -0.38 : 0.38)), { color: '#adb5bd', metal: 0.5 });
   add('ac-accumulator', cylY(0.05, 0.2, 10).translate(cowlX + 0.11, 0.72 + dy, Z(0.55)), { color: '#5e6472' });
@@ -951,8 +966,14 @@ export function buildCar(car = {}) {
     turbOut = tp(-0.08, -0.03);
     inlet = tp(0.15);
     const compOut = tp(0.1, 0.07);
-    const icMode = S.intercooler === 'side' ? 'side' : scoop && !trans && S.intercooler !== 'front' ? 'top' : 'front';
-    if (icMode === 'side') {
+    const icMode = mid ? 'mid' : S.intercooler === 'side' ? 'side' : scoop && !trans && S.intercooler !== 'front' ? 'top' : 'front';
+    if (icMode === 'mid') {
+      // standing in the side intake beside the engine
+      const ic = [xE, yE + 0.12, Z(0.72)];
+      add('intercooler', box(0.32, 0.26, 0.06).translate(...ic), { color: '#3d4a57', metal: 0.4 });
+      add('intercooler', tube([compOut, [ic[0] - 0.2, ic[1] - 0.05, ic[2] - 0.05]], 0.03), { color: '#2b2b2b', edges: false });
+      add('intercooler', tube([[ic[0] + 0.2, ic[1] + 0.05, ic[2] - 0.05], tb], 0.03), { color: '#2b2b2b', edges: false });
+    } else if (icMode === 'side') {
       // side-mount intercooler standing in the passenger-side corner of the front bumper (VW 1.8T style)
       const icx = nose - 0.07, icy = RH + 0.18, icz = Z(0.6), cool = Z(0.78);
       add('intercooler', box(0.06, 0.22, 0.28).translate(icx, icy, icz), { color: '#3d4a57', metal: 0.4 });
@@ -976,25 +997,30 @@ export function buildCar(car = {}) {
   }
   // intake parts drop with a low hood (no change for the Fleetwood)
   const ia = Math.min(0, hoodAt(nose - 0.44) - 0.065 - (0.82 + dy));
-  if (trans) acPos = [xE - 0.05, yE + 0.26, Z(-0.47)];
+  if (mid) acPos = [xE - fx * 0.3, yE + 0.2, Z(-0.66)];
+  else if (trans) acPos = [xE - 0.05, yE + 0.26, Z(-0.47)];
   else acPos = [nose - 0.42, 0.76 + dy + ia, Z(0.6)];
   add('air-cleaner', box(0.32, 0.16, 0.3).translate(...acPos), { color: '#222' });
-  const maf = trans ? [(inlet[0] + acPos[0]) / 2, (inlet[1] + acPos[1]) / 2 + 0.03, (inlet[2] + acPos[2]) / 2] : [nose - 0.44, 0.82 + dy + ia, Z(0.32)];
+  const maf = trans || mid ? [(inlet[0] + acPos[0]) / 2, (inlet[1] + acPos[1]) / 2 + 0.03, (inlet[2] + acPos[2]) / 2] : [nose - 0.44, 0.82 + dy + ia, Z(0.32)];
   // a turbo's inlet duct drops down past the front of the passenger bank
-  const duct = trans ? [inlet, maf, [acPos[0], acPos[1], acPos[2] + 0.14]]
+  const duct = mid ? [inlet, maf, [acPos[0] + 0.12, acPos[1] + 0.04, acPos[2] + 0.12]]
+    : trans ? [inlet, maf, [acPos[0], acPos[1], acPos[2] + 0.14]]
     : S.turbo && boxer ? [inlet, ep(fx + 0.05, -0.2, 0.3), ep(fx + 0.05, 0.05, 0.44), [acPos[0] - 0.04, acPos[1] - 0.08, acPos[2] - 0.1]]
     : [inlet, [nose - 0.44, 0.84 + dy + ia, Z(0.18)], [nose - 0.44, 0.8 + dy + ia, Z(0.44)]];
   add('air-cleaner', tube(duct, 0.06, 8), { color: '#2b2b2b', edges: false });
-  add('maf', (trans ? cylX(0.065, 0.08, 10) : cylZ(0.065, 0.08, 10)).translate(...maf), { color: '#6c757d' });
+  add('maf', (trans || mid ? cylX(0.065, 0.08, 10) : cylZ(0.065, 0.08, 10)).translate(...maf), { color: '#6c757d' });
   const tankAhead = S.fuelTank === 'ahead';
-  const tankX = tankAhead ? xR + 0.55 : xR - 0.61, tankY = tankAhead ? RH - 0.02 : 0.44 + dy;
-  add('fuel-tank', box(0.6, tankAhead ? 0.2 : 0.24, tankAhead ? Z(0.9) : 0.7).translate(tankX, tankY, 0), { color: '#495057' });
-  add('fuel-pump', cylY(0.06, 0.06, 10).translate(tankX + 0.12, tankY + (tankAhead ? 0.13 : 0.15), 0.12), { color: '#f77f00' });
-  const fl0 = [tankX + 0.28, tankY - 0.02, Z(-0.3)], flt = [fl0[0] + 0.6, 0.3 + dy, Z(-0.5)];
+  // mid-engine: a flat tank under the seats (where a front-engine car has its transmission tunnel and rear seat)
+  const tankX = mid ? cowlX - 0.95 : tankAhead ? xR + 0.55 : xR - 0.61, tankY = mid ? RH - 0.06 : tankAhead ? RH - 0.02 : 0.44 + dy;
+  add('fuel-tank', box(0.6, mid ? 0.12 : tankAhead ? 0.2 : 0.24, mid || tankAhead ? Z(0.9) : 0.7).translate(tankX, tankY, 0), { color: '#495057' });
+  add('fuel-pump', cylY(0.06, 0.06, 10).translate(tankX + 0.12, tankY + (mid ? 0.08 : tankAhead ? 0.13 : 0.15), 0.12), { color: '#f77f00' });
+  const fl0 = mid ? [tankX - 0.28, tankY, Z(-0.3)] : [tankX + 0.28, tankY - 0.02, Z(-0.3)];
+  const flt = mid ? [fl0[0] - 0.4, RH - 0.05, Z(-0.45)] : [fl0[0] + 0.6, 0.3 + dy, Z(-0.5)];
   add('fuel-filter', cylX(0.03, 0.16, 8).translate(flt[0] + 0.1, flt[1], flt[2]), { color: '#f77f00' });
   const fuelPts = [fl0, flt];
-  if (X(0) > flt[0] + 0.3) fuelPts.push([X(0), 0.3 + dy, Z(-0.55)]);
-  fuelPts.push([X(1.15), 0.33 + dy, Z(-0.5)], ep(-0.13, boxer ? 0.13 : 0.22, vee ? -0.22 : boxer ? -0.22 : 0.2), ep(0.02, boxer ? 0.13 : 0.3, vee ? -0.16 : boxer ? -0.22 : 0.17));
+  if (!mid && X(0) > flt[0] + 0.3) fuelPts.push([X(0), 0.3 + dy, Z(-0.55)]);
+  if (!mid) fuelPts.push([X(1.15), 0.33 + dy, Z(-0.5)]);
+  fuelPts.push(ep(-0.13, boxer ? 0.13 : 0.22, vee ? -0.22 : boxer ? -0.22 : 0.2), ep(0.02, boxer ? 0.13 : 0.3, vee ? -0.16 : boxer ? -0.22 : 0.17));
   add('fuel-filter', tube(fuelPts, 0.008), { color: '#ffb703', edges: false });
   add('evap', cylY(0.06, 0.2, 10).translate(nose - 0.39, 0.5 + dy, Z(-0.78)), { color: '#333' });
 
@@ -1002,7 +1028,8 @@ export function buildCar(car = {}) {
   const batX = X(1.95);
   add('battery', box(0.26, 0.2, 0.17).translate(batX, 0.68 + dy, Z(-0.72)), { color: '#22223b' });
   add('battery', box(0.05, 0.03, 0.04).translate(batX - 0.07, 0.8 + dy, Z(-0.72)), { color: '#e63946', edges: false });
-  add('battery', tube([[batX - 0.07, 0.8 + dy, Z(-0.72)], [X(1.7), 0.6 + dy, Z(-0.55)], ep(-fx + 0.15, -0.12, 0.22)], 0.012), { color: '#e63946', edges: false });
+  add('battery', tube([[batX - 0.07, 0.8 + dy, Z(-0.72)], [X(1.7), 0.6 + dy, Z(-0.55)],
+    ...(mid ? [[cowlX - 0.05, RH - 0.04, Z(-0.55)], [xE + fx + 0.2, RH - 0.04, Z(-0.3)]] : []), ep(-fx + 0.15, -0.12, 0.22)], 0.012), { color: '#e63946', edges: false });
   // boxer: alternator tucked in on top, starter on the driver side (the passenger side has the turbo and intake duct)
   add('alternator', E(cylX(0.09, 0.16, 12).translate(fx + 0.04, 0.23, boxer ? 0.24 : 0.34)), { color: '#adb5bd', metal: 0.5 });
   add('starter', E(cylX(0.06, 0.22, 10).translate(-fx + 0.1, -0.14, boxer ? -0.27 : 0.27)), { color: '#343a40' });
@@ -1024,7 +1051,21 @@ export function buildCar(car = {}) {
     for (const [zc, rr] of [[z0 + s * 0.07, 0.05], [z1 - s * 0.07, 0.055]]) add(id, cylZ(rr, 0.1, 10).translate(x, y + (WR - y) * ((zc - z0) / (z1 - z0)), zc), { color: '#222' });
   };
   let tOut;   // where the propshaft leaves the gearbox (rwd / 4x4 / awd)
-  if (fwdish) {
+  if (mid) {
+    // transaxle behind the engine: bellhousing, gearbox reaching past the axle line, differential on it, half shafts to the rear wheels
+    add('transaxle', E(new THREE.CylinderGeometry(0.15, 0.22, 0.3, 10).rotateZ(Math.PI / 2).translate(-fx - 0.15, -0.04, 0)), dtGrey);
+    const g0 = ep(-fx - 0.3, 0, 0)[0], g1 = Math.min(g0 - 0.25, xR - 0.32);
+    add('transaxle', box(g0 - g1, 0.26, 0.32).translate((g0 + g1) / 2, WR + 0.04, 0), dtGrey);
+    add('transaxle', new THREE.SphereGeometry(0.13, 10, 8).translate(xR, WR + 0.02, 0), dtGrey);
+    both(s => halfShaft('half-shafts', xR, WR + 0.02, 0, s));
+    if (S.drive === 'awd') {
+      // quattro-style: a propshaft from the gearbox forward under the engine and the cabin to a front differential
+      const fd = [xF - 0.02, WR + 0.02, 0];
+      add('driveshaft', rod([g0 - 0.05, RH - 0.03, -0.14], [fd[0] - 0.14, fd[1] - 0.02, fd[2]], 0.035, 10), { color: '#adb5bd', metal: 0.5, edges: false });
+      add('front-axle', new THREE.SphereGeometry(0.13, 10, 8).translate(...fd), axleGrey);
+      both(s => halfShaft('half-shafts', fd[0], fd[1], fd[2], s));
+    }
+  } else if (fwdish) {
     // transaxle on the engine's rear face, differential on the front axle line
     add('transaxle', E(new THREE.CylinderGeometry(0.15, 0.24, 0.36, 10).rotateZ(Math.PI / 2).translate(-fx - 0.18, -0.04, 0)), dtGrey);
     const dz = trans ? ep(-fx - 0.2, 0, 0)[2] : 0;
@@ -1150,9 +1191,11 @@ export function buildCar(car = {}) {
       add('rear-discs', box(0.1, 0.13, 0.07).rotateZ(-0.6).translate(xR + 0.15 * kw, WR + 0.11 * kw, s * ZT(0.715)), { color: '#ef476f' });
     } else add('rear-drums', cylZ(WR - 0.11, 0.08, 16).translate(xR, WR, s * ZT(0.7)), { color: '#5a5a5a', metal: 0.5 });
   });
-  add('master-cylinder', box(0.2, 0.07, 0.08).translate(cowlX + 0.16, 0.83 + dy, Z(-0.48)), { color: '#adb5bd', metal: 0.5 });
-  add('master-cylinder', box(0.12, 0.05, 0.1).translate(cowlX + 0.16, 0.89 + dy, Z(-0.48)), { color: '#f8f9fa', transparent: true, opacity: 0.9 });
-  add('master-cylinder', cylX(0.16, 0.12, 16).translate(cowlX + 0.07, 0.76 + dy, Z(-0.48)), { color: '#343a40', metal: 0.4 });
+  // drop it under a low hood when it would show through (S-10 / Sonoma); every other car keeps it where it was
+  const mcOver = 0.915 + dy - hoodAt(cowlX + 0.26), mcY = mcOver > 0.03 ? -mcOver - 0.02 : 0;
+  add('master-cylinder', box(0.2, 0.07, 0.08).translate(cowlX + 0.16, 0.83 + dy + mcY, Z(-0.48)), { color: '#adb5bd', metal: 0.5 });
+  add('master-cylinder', box(0.12, 0.05, 0.1).translate(cowlX + 0.16, 0.89 + dy + mcY, Z(-0.48)), { color: '#f8f9fa', transparent: true, opacity: 0.9 });
+  add('master-cylinder', cylX(0.16, 0.12, 16).translate(cowlX + 0.07, 0.76 + dy + mcY, Z(-0.48)), { color: '#343a40', metal: 0.4 });
   add('abs-modulator', box(0.14, 0.12, 0.14).translate(cowlX + 0.25, 0.62 + dy, Z(-0.66)), { color: '#ef476f' });
   add('parking-brake', box(0.04, 0.1, 0.06).rotateZ(0.5).translate(cowlX - 0.19, 0.5 + dy, Z(-0.66)), { color: '#333' });
   both(s => add('parking-brake', tube([[X(0.2), 0.31 + dy, Z(-0.25)], [X(-0.8), 0.3 + dy, s * Z(0.35)], [xR + 0.05, 0.33 + dw, s * ZT(0.64)]], 0.006), { color: '#ced4da', edges: false }));
@@ -1190,7 +1233,21 @@ export function buildCar(car = {}) {
   const exh = { color: '#a5714a', metal: 0.4, rough: 0.7 };
   const pipeY = 0.24 + dy;
   const sides = S.exhaust === 'dual' ? [1, -1] : [-1];
-  for (const s of sides) {
+  if (mid) {
+    // headers off the back of the engine, past the transaxle to one transverse muffler behind the axle, tail pipes out the back
+    const mx = Math.max(xR - 0.55, tail + 0.3);
+    for (const s of sides) {
+      const head = turbOut ? [turbOut, [turbOut[0] - 0.2, pipeY + 0.1, turbOut[2]]]
+        : vee ? [ep(-0.28 * kL, -0.04, s * 0.4), ep(-0.43 * kL, -0.23, s * 0.36)]
+        : boxer ? [ep(0, -0.2, s * 0.26), ep(-fx, -0.24, s * 0.26)] : [ep(-0.28 * kL, 0.04, -0.24), ep(-0.43 * kL, -0.23, -0.3)];
+      add('mufflers', tube([...head, [xR + 0.1, pipeY + 0.06, s * Z(0.36)], [mx + 0.1, WR - 0.02, s * Z(0.36)]], 0.03), { ...exh, edges: false });
+      add('mufflers', tube([[mx - 0.08, WR + 0.02, s * Z(0.42)], [tail - 0.06, WR + 0.0, s * Z(0.42)]], 0.03), { ...exh, edges: false });
+    }
+    add('mufflers', box(0.22, 0.18, Z(1.1)).translate(mx, WR + 0.02, 0), { color: '#7f5539', metal: 0.4 });
+    add('catalytic', box(0.4, 0.11, 0.2).translate(xE - fx + 0.15, pipeY + 0.06, Z(-0.36)), { color: '#c0844a', metal: 0.5 });
+    add('o2-sensor', cylY(0.016, 0.07, 6).translate(xE - fx + 0.4, pipeY + 0.12, Z(-0.36)), { color: '#ffd166', edges: false });
+  }
+  for (const s of mid ? [] : sides) {
     // downpipe(s) from the manifold(s) to the cat
     let head;
     if (turbOut && trans) head = [turbOut, [turbOut[0] + 0.02, pipeY + 0.02, turbOut[2]], [xE - 0.2, pipeY, 0.12]];   // down, then back under the engine
@@ -1212,8 +1269,10 @@ export function buildCar(car = {}) {
       add('mufflers', tube([[xR - 0.73, pipeY + 0.04, s * Z(0.4)], [tail - 0.08, 0.27 + dy, s * Z(0.46)]], 0.028), { ...exh, edges: false });
     }
   }
-  add('catalytic', box(0.5, 0.11, 0.24).translate(X(0.25), pipeY, 0.12), { color: '#c0844a', metal: 0.5 });
-  add('o2-sensor', cylY(0.016, 0.07, 6).translate(X(0.75), 0.28 + dy, 0.15), { color: '#ffd166', edges: false });
+  if (!mid) {
+    add('catalytic', box(0.5, 0.11, 0.24).translate(X(0.25), pipeY, 0.12), { color: '#c0844a', metal: 0.5 });
+    add('o2-sensor', cylY(0.016, 0.07, 6).translate(X(0.75), 0.28 + dy, 0.15), { color: '#ffd166', edges: false });
+  }
 
   // ================= FRAME =================
   const fr = { color: '#3d4452' };
@@ -1266,8 +1325,8 @@ export function buildCar(car = {}) {
     add('tires', cylZ(0.05 * kw, 0.02, 10).translate(x, WR, face + s * 0.005), { color: S.wheels === 'wire' ? '#b8860b' : '#8d939b', metal: 0.8, edges: false });
   }
   const spX = tail + 0.45;
-  add('spare', cylY(WR - 0.02, 0.2, 20).translate(spX, pickup ? RH + 0.04 : 0.62 + dy, pickup ? 0 : Z(0.3)), { color: RUBBER, rough: 0.95 });
-  add('spare', box(0.3, 0.08, 0.1).translate(pickup ? cowlX - 0.6 : spX, pickup ? RH + 0.06 : 0.6 + dy, Z(-0.5)), { color: '#444' });
+  if (!mid) add('spare', cylY(WR - 0.02, 0.2, 20).translate(spX, pickup ? RH + 0.04 : 0.62 + dy, pickup ? 0 : Z(0.3)), { color: RUBBER, rough: 0.95 });
+  if (!mid) add('spare', box(0.3, 0.08, 0.1).translate(pickup ? cowlX - 0.6 : spX, pickup ? RH + 0.06 : 0.6 + dy, Z(-0.5)), { color: '#444' });
 
   return { root, meshesByPart, layerGroups, spec: S };
 }

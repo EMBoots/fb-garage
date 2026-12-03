@@ -58,12 +58,15 @@ In the **Garage** menu, choose **Add car…**:
 3. Tick the manuals the car uses. The list only shows manuals for this car: same make and model, from the same generation
    (or within two years for a car without its own 3D model). **Show all manuals** lists the rest.
 
-A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zip…**, check the name, **Install**.
-The server unpacks and indexes it, and can link it to the open car. Uploading needs the **Upload manuals** permission
+A new manual comes from a LEMON zip. Upload it in the app: **Garage › Manuals…** › **Choose zips…** (one or many), **Choose a folder…**, or
+drop the zips on the dialog. With **Install each one right away** (on by default) every manual is installed under its own name and linked to
+each of your cars it fits; manuals that are already installed are skipped. Untick it to check each name and click **Install** yourself.
+The server unpacks and indexes each one. Uploading needs the **Upload manuals** permission
 (admins have it; give it to others with a role under your name › **Manage accounts** › Roles).
 From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
+python tools/add_manual.py "C:\path\to\folder of LEMON zips"      # many at once, named automatically
 ```
 Each hand-built 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` (make, model, generation, years) puts it in the Car list.
 Catalog models are one line per generation in `app/js/models/<brand>.js` (format at the top of `app/js/catalog.js`).

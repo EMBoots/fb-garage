@@ -26,7 +26,7 @@ export function manualFits(k, { year, make, model, years } = {}) {
 
 export class Manual {
   async load() {
-    const [tree, reg] = await Promise.all([fetch('/data/tree.json').then(r => r.json()), fetch('/api/manuals').then(r => r.json())]);
+    const [tree, reg] = await Promise.all([fetch('/data/tree.json', { cache: 'no-store' }).then(r => r.json()), fetch('/api/manuals').then(r => r.json())]);
     this.data = tree;
     for (const k of Object.keys(MANUAL_LABEL)) { delete MANUAL_LABEL[k]; delete MANUAL_SHORT[k]; delete MANUAL_NAME[k]; }
     for (const [k, v] of Object.entries(reg)) { MANUAL_LABEL[k] = v.label; MANUAL_SHORT[k] = v.short; MANUAL_NAME[k] = v.name || ''; }

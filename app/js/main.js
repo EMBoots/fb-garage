@@ -884,7 +884,7 @@ async function manageAccounts(startTab = 'accounts') {
 // ================================================================ manuals: list + upload
 const canUpload = () => !!me && (me.admin || (me.perms || []).includes('manuals.upload'));
 const UPLOAD_CHUNK = 8 * 1024 * 1024;
-const manualJobs = { attach: {}, seen: new Set(), timer: null };
+const manualJobs = { attach: {}, link: {}, linked: {}, seen: new Set(), timer: null, queue: [], running: false };
 const fmtSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
 
 async function reloadManuals() {
@@ -903,10 +903,26 @@ function openManuals() {
     up.innerHTML = `<p class="small">Uploading manuals needs the <b>Upload manuals</b> permission. Ask an admin to give your account a role that has it.</p>`;
     return;
   }
-  up.innerHTML = `<p class="small" style="margin:0 0 6px">Pick the manual's <b>.zip</b> exactly as you downloaded it from LEMON Manuals. It's uploaded, checked, then unpacked and indexed for search on the server (a minute or two for a big manual).</p>
-    <label class="btn primary" style="position:relative;overflow:hidden">Choose zip…<input type="file" id="mn-file" accept=".zip,application/zip" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+  const pick = (id, extra) => `<input type="file" id="${id}" ${extra} style="position:absolute;inset:0;opacity:0;cursor:pointer">`;
+  up.innerHTML = `<p class="small" style="margin:0 0 6px">Pick the manuals' <b>.zip</b> files exactly as you downloaded them from LEMON Manuals (one, several,
+      or a whole folder of them), or drop them here. Each is uploaded, checked, then unpacked and indexed for search on the server (a minute or two for a big manual).</p>
+    <div class="row" style="flex-wrap:wrap;gap:6px">
+      <label class="btn primary" style="position:relative;overflow:hidden">Choose zips…${pick('mn-file', 'accept=".zip,application/zip" multiple')}</label>
+      <label class="btn" style="position:relative;overflow:hidden">Choose a folder…${pick('mn-dir', 'webkitdirectory')}</label></div>
+    <label class="row small mn-opt" style="margin-top:8px"><input type="checkbox" id="mn-auto" ${store.get('mnAuto', true) ? 'checked' : ''}>
+      <span>Install each one right away with the name it suggests (skips manuals that are already installed)</span></label>
+    <label class="row small mn-opt"><input type="checkbox" id="mn-link" ${store.get('mnLink', true) ? 'checked' : ''}>
+      <span>Then link it to every car of mine it fits (same make and model, model year within the car's generation or two years)</span></label>
     <div id="mn-jobs" style="margin-top:8px"></div>`;
-  $('#mn-file').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) uploadManual(f); };
+  const go = (list) => uploadManuals([...list].filter(f => /\.zip$/i.test(f.name)));
+  $('#mn-file').onchange = (e) => { go(e.target.files); e.target.value = ''; };
+  $('#mn-dir').onchange = (e) => { go(e.target.files); e.target.value = ''; };
+  $('#mn-auto').onchange = (e) => store.set('mnAuto', e.target.checked);
+  $('#mn-link').onchange = (e) => store.set('mnLink', e.target.checked);
+  const modal = up.closest('.modal') || up;
+  modal.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); up.classList.add('drop-on'); } });
+  modal.addEventListener('dragleave', (e) => { if (!modal.contains(e.relatedTarget)) up.classList.remove('drop-on'); });
+  modal.addEventListener('drop', (e) => { e.preventDefault(); up.classList.remove('drop-on'); go(e.dataTransfer.files); });
   refreshManualJobs();
 }
 function drawManualTable() {
@@ -927,12 +943,29 @@ function drawManualTable() {
     catch (er) { toast(er.message); }
   });
 }
-async function uploadManual(file) {
+/** Uploads LEMON zips one after another (a batch can be dozens of manuals; one at a time keeps the server and the link calm).
+ *  With "install right away" the server installs each as soon as it's checked, so closing the tab after the last upload is fine. */
+async function uploadManuals(files) {
+  if (!files.length) return toast("Pick the manuals' .zip files");
+  const auto = $('#mn-auto') ? $('#mn-auto').checked : files.length > 1;
+  const link = auto && ($('#mn-link') ? $('#mn-link').checked : true);
+  manualJobs.queue = manualJobs.queue.concat(files.map(f => ({ f, auto, link })));
+  if (manualJobs.running) return refreshManualJobs();
+  manualJobs.running = true;
+  while (manualJobs.queue.length) {
+    const { f, auto, link } = manualJobs.queue.shift();
+    await uploadManual(f, auto, link);
+  }
+  manualJobs.running = false;
+  refreshManualJobs();
+}
+async function uploadManual(file, auto = false, link = false) {
   if (!/\.zip$/i.test(file.name)) return toast("Pick the manual's .zip file");
   let job;
-  try { job = await api('/api/manuals/uploads', { method: 'POST', body: { name: file.name, size: file.size } }); }
+  try { job = await api('/api/manuals/uploads', { method: 'POST', body: { name: file.name, size: file.size, auto } }); }
   catch (er) { return toast(er.message); }
-  if (car && canEdit()) manualJobs.attach[job.id] = true;
+  if (auto) manualJobs.link[job.id] = link;
+  else if (car && canEdit()) manualJobs.attach[job.id] = true;
   await refreshManualJobs();
   try {
     let off = 0;
@@ -951,8 +984,20 @@ async function uploadManual(file) {
       await api(`/api/manuals/uploads/${job.id}`, { method: 'DELETE' }).catch(() => {});
     }
   }
-  if (!$('#mn-jobs')) toast('Manual uploaded. Open Garage › Manuals… to install it.');
+  if (!$('#mn-jobs') && !auto) toast('Manual uploaded. Open Garage › Manuals… to install it.');
   refreshManualJobs();
+}
+/** links a freshly installed manual to every car of mine (that I can edit) it fits; returns the names of those cars */
+async function linkManualToCars(key) {
+  const names = [];
+  for (const c of garage.cars) {
+    if (c.role === 'view' || (c.manuals || []).includes(key) || !manualFits(key, manualCrit(c))) continue;
+    c.manuals = [...(c.manuals || []), key];
+    names.push(c.nickname || c.name);
+    if (c === car) { manual.use(car.manuals); carChanged(); continue; }
+    await api('/api/cars/' + c.id, { method: 'PUT', body: { manuals: c.manuals } }).catch(er => toast(`Couldn't link it to ${c.name}: ${er.message}`));
+  }
+  return names;
 }
 async function refreshManualJobs() {
   clearTimeout(manualJobs.timer);
@@ -962,7 +1007,12 @@ async function refreshManualJobs() {
   for (const j of jobs.filter(j => j.state === 'done' && !manualJobs.seen.has(j.id))) {
     manualJobs.seen.add(j.id);
     await reloadManuals();
-    if (manualJobs.attach[j.id] && car && canEdit() && !(car.manuals || []).includes(j.key)) {
+    if (manualJobs.link[j.id]) {
+      manualJobs.linked[j.id] = await linkManualToCars(j.key);
+      renderLeft();
+      renderProps();
+      updateStatus();
+    } else if (manualJobs.attach[j.id] && car && canEdit() && !(car.manuals || []).includes(j.key)) {
       car.manuals = [...(car.manuals || []), j.key];
       manual.use(car.manuals);
       carChanged();
@@ -973,17 +1023,26 @@ async function refreshManualJobs() {
     toast(`Installed ${j.label || j.key}`);
     drawManualTable();
   }
-  if (jobs.some(j => ['checking', 'queued', 'installing'].includes(j.state))) manualJobs.timer = setTimeout(refreshManualJobs, 1500);
+  if (jobs.some(j => ['checking', 'queued', 'installing'].includes(j.state)) || manualJobs.running) manualJobs.timer = setTimeout(refreshManualJobs, 1500);
   if (!box) return;
+  const left = manualJobs.queue.length;
+  const count = (st) => jobs.filter(j => j.state === st).length;
+  const sum = jobs.length + left > 1 ? `<div class="small row" style="margin-bottom:6px;gap:10px;flex-wrap:wrap"><b style="font-weight:500">${jobs.length + left} manuals:</b>
+      ${[['uploading', 'uploading'], ['done', 'installed'], ['installing', 'installing'], ['queued', 'waiting to install'], ['ready', 'to name and install'], ['skipped', 'skipped'], ['error', 'failed']]
+        .filter(([st]) => count(st)).map(([st, l]) => `<span>${count(st)} ${l}</span>`).join('')}${left ? `<span>${left} still to upload</span>` : ''}
+      ${jobs.some(j => ['done', 'error', 'skipped'].includes(j.state)) ? '<button class="btn sm" data-a="clear" style="margin-left:auto">Dismiss finished</button>' : ''}</div>` : '';
   const busy = (j, text) => `<div class="small row"><span class="spinner"></span> ${esc(text)}</div>`;
-  box.innerHTML = jobs.map(j => `<div class="up-job" data-j="${esc(j.id)}">
+  box.innerHTML = sum + jobs.map(j => `<div class="up-job" data-j="${esc(j.id)}">
       <div class="row"><b style="font-weight:500">${esc(j.file)}</b><span class="faint">${fmtSize(j.size)}</span>
-        ${['uploading', 'ready', 'done', 'error'].includes(j.state) ? `<button class="btn sm" data-a="x" style="margin-left:auto">${j.state === 'uploading' || j.state === 'ready' ? 'Cancel' : 'Dismiss'}</button>` : ''}</div>
+        ${['uploading', 'ready', 'done', 'error', 'skipped'].includes(j.state) ? `<button class="btn sm" data-a="x" style="margin-left:auto">${j.state === 'uploading' || j.state === 'ready' ? 'Cancel' : 'Dismiss'}</button>` : ''}</div>
       ${j.state === 'uploading' ? `<div class="progress"><div style="width:${(100 * j.received / j.size).toFixed(1)}%"></div></div><div class="small up-n">${fmtSize(j.received)} of ${fmtSize(j.size)}</div>` : ''}
       ${j.state === 'checking' ? busy(j, 'Checking the zip…') : ''}
       ${['queued', 'installing'].includes(j.state) ? busy(j, j.msg || 'Installing…') : ''}
       ${j.state === 'error' ? `<div class="small" style="color:var(--red)">${esc(j.msg)}</div>` : ''}
-      ${j.state === 'done' ? `<div class="small" style="color:var(--green)">✓ Installed as “${esc(j.label || j.key)}”${(car?.manuals || []).includes(j.key) ? ` and linked to ${esc(car.name)}` : ''}.</div>` : ''}
+      ${j.state === 'done' ? `<div class="small" style="color:var(--green)">✓ Installed as “${esc(j.label || j.key)}”${manualJobs.linked[j.id]
+        ? (manualJobs.linked[j.id].length ? ` and linked to ${esc(manualJobs.linked[j.id].join(', '))}` : '; none of your cars fits it')
+        : (car?.manuals || []).includes(j.key) ? ` and linked to ${esc(car.name)}` : ''}.</div>` : ''}
+      ${j.state === 'skipped' ? `<div class="small faint">Skipped: ${esc(j.msg)}.</div>` : ''}
       ${j.state === 'ready' ? `<div class="small" style="margin:4px 0 6px">Found <b>${esc(j.info.name)}</b>: ${esc(j.info.sections.join(', '))}.
           ${j.suggest.existing ? (manual.data?.manuals?.[j.suggest.key] ? ' <span style="color:var(--orange-t)">This replaces the installed copy.</span>' : ' This is the manual already listed as “' + esc(j.suggest.label) + '”, so cars that use it pick it up.') : ''}</div>
         <div class="form-grid"><label>Name</label><input class="field" data-f="label" value="${esc(j.suggest.label)}">
@@ -991,6 +1050,11 @@ async function refreshManualJobs() {
           ${car && canEdit() ? `<label></label><label class="row small"><input type="checkbox" data-f="attach" ${manualJobs.attach[j.id] !== false ? 'checked' : ''}> Link it to ${esc(car.name)}</label>` : ''}
           <label></label><div class="row"><button class="btn primary" data-a="install">Install</button></div></div>` : ''}
     </div>`).join('');
+  const clear = $('[data-a=clear]', box);
+  if (clear) clear.onclick = async () => {
+    for (const j of jobs.filter(j => ['done', 'error', 'skipped'].includes(j.state))) await api(`/api/manuals/uploads/${j.id}`, { method: 'DELETE' }).catch(() => {});
+    refreshManualJobs();
+  };
   $$('[data-j]', box).forEach(el => {
     const id = el.dataset.j;
     const x = $('[data-a=x]', el);

@@ -65,7 +65,7 @@ export const LAYOUTS = {
   awds: { ...rwd, frontSusp: 'sla', drive: 'awd' },                      // Mercedes 4MATIC, Cadillac AWD
   rwdl: { ...rwd, frontSusp: 'sla', rearSusp: 'solid', steering: 'box', frame: 'ladder', fuelTank: 'behind' },   // GM B/D-body
   rwdf: { ...rwd, frontSusp: 'sla', rearSusp: 'solid' },                 // GM F-body / unibody live axle
-  rear: { ...rwd, frontSusp: 'sla', rearSusp: 'independent' },           // mid / rear engine sports car stand-in
+  rear: { ...rwd, engineMount: 'mid', frontSusp: 'sla', rearSusp: 'independent', fuelTank: 'ahead' },   // mid-engine (R8, C8)
   truck,                                                                 // body-on-frame pickup, leaf springs, 4x4 (2WD offered too)
   truckr: { ...truck, steering: 'rack' },                                // newer pickups (rack steering)
   suvf: { ...truck, rearSusp: 'solid' },                                 // body-on-frame SUV, coil live axle
