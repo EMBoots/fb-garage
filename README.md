@@ -204,6 +204,15 @@ Post-its sit in a row along the bottom of the 3D view, and dialogs fill the scre
 - **iPhone**: websites can't join the iOS Share menu, so make a Shortcut: **Show in Share Sheet** (URLs, Safari pages) → **URL Encode** the
   input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Peeg*.
 
+## Fun stuff
+**Help › Fun stuff** (at the bottom; only for accounts with the **Blackjack** role, and admins) has **bot blackjack** against "Dealer bot",
+played for **funnybucks**: play money that can't be bought, cashed out or traded. Every account starts with **1,000**, and **Claim 100**
+works once an hour (the button counts down). The balance and your stats (hands, won / lost / push, blackjacks, best round) are kept on the
+server with your account, so they're the same on every device. Type a bet or pick a chip (5, 25, 100, 500, ½, All in), Deal, then
+Hit / Stand / Double / Split. Rules: six decks, dealer stands on soft 17 and checks for blackjack with an ace or a ten showing, blackjack pays
+3:2, double on any first two cards (also after a split), split a pair once (split aces get one card each), no insurance. The server deals and
+keeps the dealer's hidden card, so reloading the page doesn't change a hand.
+
 ## Data
 ```
 data/manuals.json                         installed manuals
@@ -214,6 +223,7 @@ data/cars/<car>/car.json                  a car: details, paint, manuals, owner,
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
 data/users/<user>/garage.json             that person's car order
 data/users/<user>/toolbox.json            that person's tools (all their cars) and parts owned together
+data/users/<user>/fun.json                that person's funnybucks, blackjack stats and the hand being played
 data/groups.json                          groups of people who share tools (an admin can give a group roles)
 data/logins.json                          sign-in log (time, name, worked or not, IP, browser; kept 90 days)
 data/site.json                            who runs the site + contact, shown on the Privacy & terms page
@@ -221,8 +231,8 @@ data/cars/<car>/files/                    photos / PDFs attached to service hist
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account, or give to a whole group
-(Manage accounts › Groups: everyone in it gets them). Permissions so far: **Add manuals** and **Remove or replace installed manuals**;
-the ready-made roles are **Manual adder** (add only) and **Manual management** (add and remove).
+(Manage accounts › Groups: everyone in it gets them). Permissions so far: **Add manuals**, **Remove or replace installed manuals** and
+**Play bot blackjack**; the ready-made roles are **Manual adder** (add only), **Manual management** (add and remove) and **Blackjack**.
 Manage accounts also shows each account's last sign-in (time, IP, browser) and last activity, and a **Sign-in log** of every attempt.
 **Privacy & terms** (`/legal.html`, linked from the sign-in page and Help) is public. Before you invite people outside your friends,
 fill in who runs the site and a contact address under Manage accounts › **Site**. The text is a reasonable starting point for a small

@@ -38,6 +38,7 @@ import uuid
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import store
+import fun
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -1405,6 +1406,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"rev": store.get_toolbox(user)["rev"], "shared": store.shared_tools_sig(user)})
         if u.path == "/api/groups":   # groups you're in
             return self.send_json(store.groups_for(user))
+        if u.path == "/api/fun":   # play-money balance, claim timer and the blackjack round (without the hole card)
+            self.need(user, "fun.blackjack")
+            return self.send_json(fun.public(user))
         if u.path == "/api/users":   # names only, for sharing
             return self.send_json([{"user": x["user"], "display": x["display"]} for x in store.list_users()])
         if u.path == "/api/admin/users":
@@ -1617,6 +1621,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True, "user": name})
         if u.path == "/api/cars":
             return self.send_json(store.create_car(user, body))
+        if u.path == "/api/fun/claim":   # +100 funnybucks, once an hour
+            self.need(user, "fun.blackjack")
+            return self.send_json(fun.claim(user))
+        if u.path == "/api/fun/blackjack":   # { action: deal | hit | stand | double | split, bet? }
+            self.need(user, "fun.blackjack")
+            return self.send_json(fun.act(user, str(body.get("action", "")), body.get("bet")))
         if u.path == "/api/groups":   # { name, members } → the new group (you're its owner)
             return self.send_json(store.create_group(user, body.get("name"), body.get("members")))
         m = CAR_RE.fullmatch(u.path)
