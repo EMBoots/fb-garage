@@ -35,7 +35,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Part**: manual sections, labor times, OEM numbers, parts and tools, linked notes, and that panel's own color.
   - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
   - **Paint**: body color and finish, vinyl top, interior, and per-panel overrides (e.g. a primered fender).
-- Drag the thin bars between panels to resize them. Text boxes you drag taller (a project's goal, a job's notes) stay that size.
+- Drag the thin bars between panels to resize them. In a checklist, drag a step by its ⠿ grip to move it. Text boxes you drag taller (a project's goal, a job's notes) stay that size.
 
 ## Adding a car
 In the **Garage** menu, choose **Add car…**:
@@ -95,13 +95,19 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 ## Troubleshooting
 For working out what's wrong ("the cluster backlight is dead: bulb, fuse, bad cap or relay?"). **+ Troubleshoot** in Checklists, on a
 project page or under a part's Notes & lists makes a troubleshooting checklist: a flowchart instead of steps.
-- Write the **symptom** at the top. The first box is the first **check** ("Fuse #12 OK?").
-- Click a box to edit it in the panel on the right. A check gets **answers** (Yes / No, 0 V / 12 V, Blown / OK…); each answer leads to the
-  next check or to a **possible cause**.
-- **Possible causes** are listed beside the chart. Add the ones you suspect there straight away, then hang each under the check that proves it
-  (pick it in a check's answer form).
-- As you test, click the answer you got on the line under the check: that branch turns yellow, the others fade, and the causes down them
-  count as **ruled out**. A cause at the end of your answers is **likely**; set it to **Found** (or rule it out yourself) in its panel.
+- Write the **symptom** at the top. Click a box to edit it in the panel beside the chart; the buttons at its top change its kind:
+  - **Check** ("Fuse #12 OK?"): gets **answers** (Yes / No, 0 V / 12 V, Blown / OK…), each leading to the next box.
+  - **Action**: something you have to do to get at things ("Take the cluster out of the dash"); tick it Done, then the line goes on.
+  - **Group**: several checks done in the same place, as one box ("Fuse & relay panel": fuse #12, lamp relay). Mark each OK or Bad
+    right in the box; **+ cause** on a check adds what it means when that one is bad, and the line out of the group goes on when they're all OK.
+  - **Possible cause**: what it could be.
+- **Possible causes** are listed beside the chart. Add the ones you suspect there straight away, then drag each onto the check (or the row of
+  a group) that proves it.
+- As you test, click the answer you got on the line under a check (or mark a group's checks): that branch turns yellow, the others fade, and
+  the causes down them count as **ruled out**. A cause at the end of your answers is **likely**; set it to **Found** (or rule it out yourself).
+- **Drag boxes around** when the real order changes: onto another box = hang it (with what's under it) under that box; onto a line's label =
+  move just that step into that spot in the order (what came after it closes up behind it); onto **Start** = do it first. On a phone, use
+  **Move it…** in the box's panel. Moves that make no loop-free sense (a box under its own branch) are refused.
 - **Log in history** writes the symptom, the checks you answered, what you found and what you ruled out into a service history job.
   A found part can go straight to the shopping list.
 

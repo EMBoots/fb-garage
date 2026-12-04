@@ -6,7 +6,7 @@ import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_
 import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
 import { readDocument, preparePhoto, parseReport } from './scan.js';
-import { DSTATUS, isDiag, newDiag, node as diagNode, byId, kids, rootOf, loose, suspects, summary as diagSummary, pathText, removeNode, asText as diagText } from './diag.js';
+import { DSTATUS, KINDS, isDiag, newDiag, node as diagNode, subCheck, byId, kids, rootOf, loose, suspects, summary as diagSummary, pathText, removeNode, dropSubCheck, asText as diagText, edge, edgeLabel, newLabel, moveNode } from './diag.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -2795,13 +2795,35 @@ function renderChecklist(el, t) {
   if (src) src.onclick = (e) => { e.preventDefault(); openPage(c.src.m, c.src.p, c.title); };
   const list = $('#citems', el);
   c.items.forEach((it, i) => {
-    const row = h(`<div class="ck-item ${it.done ? 'done' : ''}"><input type="checkbox" ${it.done ? 'checked' : ''}><div class="txt" contenteditable="true">${esc(it.text)}</div>
+    const row = h(`<div class="ck-item ${it.done ? 'done' : ''}"><span class="ck-grip" title="Drag to move this step">⠿</span><input type="checkbox" ${it.done ? 'checked' : ''}><div class="txt" contenteditable="true">${esc(it.text)}</div>
       <div class="tools"><button class="hbtn" data-a="up">↑</button><button class="hbtn" data-a="down">↓</button><button class="hbtn" data-a="del">✕</button></div></div>`);
     $('input', row).onchange = (e) => { it.done = e.target.checked; ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
     $('.txt', row).oninput = debounce(e => { it.text = e.target.innerText; ws.updateChecklist(c.id, {}); }, 300);
     $('[data-a=up]', row).onclick = () => { if (i > 0) { [c.items[i - 1], c.items[i]] = [c.items[i], c.items[i - 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
     $('[data-a=down]', row).onclick = () => { if (i < c.items.length - 1) { [c.items[i + 1], c.items[i]] = [c.items[i], c.items[i + 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
     $('[data-a=del]', row).onclick = () => { c.items.splice(i, 1); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+    // drag by the grip to move a step (the row is only draggable while the grip is held, so selecting text still works)
+    $('.ck-grip', row).onmousedown = () => { row.draggable = true; };
+    row.onmouseup = () => { row.draggable = false; };
+    row.ondragstart = (e) => { e.dataTransfer.setData('text/x-step', it.id); e.dataTransfer.effectAllowed = 'move'; row.classList.add('dragging'); };
+    row.ondragend = () => { row.draggable = false; row.classList.remove('dragging'); };
+    row.ondragover = (e) => {
+      if (!e.dataTransfer.types.includes('text/x-step')) return;
+      e.preventDefault();
+      const r = row.getBoundingClientRect(), below = e.clientY > r.top + r.height / 2;
+      row.classList.toggle('drop-below', below); row.classList.toggle('drop-above', !below);
+    };
+    row.ondragleave = () => row.classList.remove('drop-above', 'drop-below');
+    row.ondrop = (e) => {
+      e.preventDefault();
+      const below = row.classList.contains('drop-below');
+      row.classList.remove('drop-above', 'drop-below');
+      const from = c.items.findIndex(x => x.id === e.dataTransfer.getData('text/x-step'));
+      if (from < 0 || c.items[from] === it) return;
+      const [moved] = c.items.splice(from, 1);
+      c.items.splice(c.items.indexOf(it) + (below ? 1 : 0), 0, moved);
+      ws.updateChecklist(c.id, {}); renderChecklist(el, t);
+    };
     list.append(row);
   });
   const add = () => {
@@ -2815,9 +2837,15 @@ function renderChecklist(el, t) {
   $('#cnew', el).onpaste = (e) => { const tx = e.clipboardData.getData('text'); if (tx.includes('\n')) { e.preventDefault(); $('#cnew', el).value = tx; add(); } };
 }
 
-// ================================================================ troubleshooting: decision tree + suspect list (diag.js)
-// t.sel = the selected box (edited in the panel on the right). Answers are the labels on the lines into a test's children;
-// clicking one picks it (the branch lights up, the others fade, causes down them count as ruled out).
+// ================================================================ troubleshooting: flowchart + suspect list (diag.js)
+// t.sel = the selected box (edited in the panel beside the chart). Box kinds: check (answers), action (something you do, then
+// on), group (several checks in one place, each OK / Bad) and possible cause. Click the answer you got on a check's line, tick an
+// action done, mark a group's checks OK / Bad: the lines the answers lead down light up, the rest fade, and causes down faded
+// lines count as ruled out. Boxes can be dragged: onto a box = hang it under that box; onto a line's label = put it in that
+// line (moving just that step in the timeline); onto Start = make it the first step. The panel's Move menu does the same.
+const DG_NEW = { test: 'Next check', action: 'Next action', group: 'Group of checks', cause: 'Possible cause' };
+const DG_TEXT = { test: 'What to check', action: 'What to do', group: 'Where (several checks in one place)', cause: 'What it could be' };
+const DG_HOLD = { test: 'e.g. Fuse #12 (instrument lamps) OK?', action: 'e.g. Take the cluster out of the dash', group: 'e.g. Fuse & relay panel (under the dash cover)', cause: 'e.g. Bad relay' };
 function renderDiag(el, t, c) {
   const ro = !canEdit();
   const root = rootOf(c);
@@ -2825,39 +2853,70 @@ function renderDiag(el, t, c) {
   const sel = byId(c, t.sel);
   const S = suspects(c), sum = diagSummary(c), stOf = new Map(S.map(s => [s.n.id, s]));
   const stLabel = (s) => s.st ? DSTATUS[s.st] + (s.auto ? ' · by the answers' : '') : 'Untested';
+  const ord = (p) => (k) => (p.type === 'group' && k.via ? (p.checks || []).findIndex(x => x.id === k.via) : 999);
+  const kidsOf = (n) => n.type === 'cause' ? [] : kids(c, n.id).sort((a, b) => ord(n)(a) - ord(n)(b));
   const box = (n) => {
     const s = stOf.get(n.id);
-    return `<div class="dg-n ${n.type === 'cause' ? 'cause st-' + esc(s.st || 'open') : 'test'}${t.sel === n.id ? ' sel' : ''}" data-n="${esc(n.id)}">
-      <span class="dg-k">${n.type === 'cause' ? 'Possible cause' : n === root ? 'Start: check' : 'Check'}</span>
+    const cls = n.type + (n.type === 'cause' ? ' st-' + (s.st || 'open') : '') + (n.type === 'action' && n.done ? ' done' : '') + (t.sel === n.id ? ' sel' : '');
+    const body = n.type === 'action' ? `<button class="dg-done${n.done ? ' on' : ''}" data-done="${esc(n.id)}" title="${n.done ? 'Not done after all' : 'Tick it once it\'s done'}">${n.done ? '✓ Done' : '○ Done?'}</button>`
+      : n.type === 'group' ? `<div class="dg-subs">${(n.checks || []).map(x => `<div class="dg-subrow r-${esc(x.res || 'open')}" data-sub="${esc(n.id)}:${esc(x.id)}"><span class="grow">${esc(x.text) || '<span class="faint">(empty)</span>'}</span><button data-res="ok" title="It's fine">OK</button><button data-res="bad" title="It's bad">Bad</button></div>`).join('') || '<div class="faint">No checks yet: add them in the panel.</div>'}</div>`
+      : '';
+    return `<div class="dg-n ${esc(cls)}" data-n="${esc(n.id)}" draggable="${ro ? 'false' : 'true'}">
+      <span class="dg-k">${n === root ? 'First: ' : ''}${esc(KINDS[n.type] || n.type)}</span>
       <div class="dg-t">${esc(n.text) || '<span class="faint">(empty)</span>'}</div>
-      ${n.notes ? `<div class="dg-note">${esc(n.notes.slice(0, 160))}</div>` : ''}
+      ${n.notes ? `<div class="dg-note">${esc(n.notes.slice(0, 160))}</div>` : ''}${body}
       ${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
   };
+  const pill = (p, k) => {
+    const e = edge(c, p, k), lb = esc(edgeLabel(c, p, k)), line = `data-line="${esc(p.id)}:${esc(k.id)}"`;
+    if (p.type === 'test') return `<button class="dg-a" ${line} data-pick="${esc(p.id)}:${esc(k.id)}" title="${e === 'on' ? 'Undo this answer' : 'Pick this answer: it is what you got'}">${lb}</button>`;
+    if (p.type === 'action') return `<button class="dg-a" ${line} data-done="${esc(p.id)}" title="${p.done ? 'Not done after all' : 'Done: carry on'}">${lb}</button>`;
+    return `<span class="dg-a auto" ${line} title="Follows from the group's checks (OK / Bad)">${lb}</span>`;
+  };
   const tree = (n, depth) => {
-    const ks = n.type === 'test' && depth < 40 ? kids(c, n.id) : [];
-    return box(n) + (ks.length ? `<ul>${ks.map(k => `<li class="${n.pick ? (n.pick === k.id ? 'on' : 'off') : ''}"><button class="dg-a" data-pick="${esc(n.id)}:${esc(k.id)}" title="${n.pick === k.id ? 'Undo this answer' : 'Pick this answer: it is what you got'}">${esc(k.label || '?')}</button>${tree(k, depth + 1)}</li>`).join('')}</ul>` : '');
+    const ks = depth < 60 ? kidsOf(n) : [];
+    return box(n) + (ks.length ? `<ul>${ks.map(k => `<li class="${{ on: 'on', off: 'off' }[edge(c, n, k)] || ''}">${pill(n, k)}${tree(k, depth + 1)}</li>`).join('')}</ul>` : '');
   };
   const free = loose(c);
+  const inChart = c.nodes.filter(n => n.parent || n === root);
+  const short = (n) => esc((n.text || '(empty)').slice(0, 48));
+  const moveMenu = () => {
+    if (!sel) return '';
+    const before = sel.type === 'cause' ? [] : inChart.filter(y => y !== sel && y.parent && y.parent !== sel.id);
+    const under = inChart.filter(x => x !== sel && x.type !== 'cause');
+    return `<select class="field" data-a="move"><option value="">Move it…</option>
+      ${sel.type !== 'cause' && sel !== root ? `<option value="start">First, before “${short(root)}”</option>` : ''}
+      ${before.length ? `<optgroup label="Into the line, just before">${before.map(y => `<option value="line:${esc(y.parent)}:${esc(y.id)}">${short(y)}</option>`).join('')}</optgroup>` : ''}
+      <optgroup label="Under (as another answer / way on)">${under.map(x => `<option value="under:${esc(x.id)}">${short(x)}</option>${x.type === 'group' ? (x.checks || []).map(g => `<option value="under:${esc(x.id)}:${esc(g.id)}">${short(x)} › when “${esc((g.text || '?').slice(0, 30))}” is bad</option>`).join('') : ''}`).join('')}</optgroup></select>`;
+  };
+  const addForm = (p) => `<form class="dg-addans" autocomplete="off"><input class="field" name="label" placeholder="${p.type === 'test' ? 'Answer: Yes / 0 V / Blown' : p.type === 'action' ? 'Then' : 'All OK'}"><select class="field" name="to">
+      <option value="test">→ check</option><option value="action">→ action</option><option value="group">→ group of checks</option><option value="cause">→ possible cause</option>
+      ${free.map(f => `<option value="${esc(f.id)}">→ ${esc(f.text || '(empty)')}</option>`).join('')}</select>
+      <input class="field" name="text" placeholder="What comes next"><button class="btn sm primary">Add</button></form>`;
+  const kidRow = (p, k) => `<div class="dg-ans${edge(c, p, k) === 'on' ? ' on' : ''}" ${p.type === 'test' ? `data-pick="${esc(p.id)}:${esc(k.id)}"` : `data-go="${esc(k.id)}"`}><span class="dg-radio"></span><b>${esc(edgeLabel(c, p, k))}</b><span class="faint">→ ${esc(k.text || DG_NEW[k.type])}</span></div>`;
   const inspector = () => {
     if (!sel) return '';
-    const test = sel.type === 'test', ks = kids(c, sel.id), s = stOf.get(sel.id);
+    const ty = sel.type, ks = kidsOf(sel), s = stOf.get(sel.id), par = byId(c, sel.parent);
+    const types = Object.entries(KINDS).filter(([k]) => !(sel === root && k === 'cause'));
     return `<div class="dg-insp">
-      <div class="row" style="flex-wrap:nowrap"><b>${test ? 'Check' : 'Possible cause'}</b><span class="spacer"></span>
-        ${sel === root ? '' : `<span class="grp"><button class="btn sm${test ? ' on' : ''}" data-ty="test" title="Something to test, with answers that lead on">Check</button><button class="btn sm${test ? '' : ' on'}" data-ty="cause" ${ks.length ? 'disabled title="Delete its answers first"' : 'title="Something it could be"'}>Cause</button></span>`}</div>
-      ${sel.parent ? `<label>Answer that leads here (from “${esc(byId(c, sel.parent)?.text || '?')}”)<input class="field" data-i="label" value="${esc(sel.label)}" placeholder="Yes, No, 0 V, Blown…"></label>` : ''}
-      <label>${test ? 'What to check' : 'What it could be'}<input class="field" data-i="text" value="${esc(sel.text)}" placeholder="${test ? 'e.g. Fuse #12 (instrument lamps) OK?' : 'e.g. Bad relay'}"></label>
-      <label>Notes<textarea class="field" data-i="notes" data-size="dg-notes" rows="3" placeholder="${test ? 'How to test it, what you measured, the manual page…' : 'Why, part number, how it was fixed…'}">${esc(sel.notes)}</textarea></label>
-      ${test ? `<div class="dg-sub">Answers ${ks.length ? '<span class="faint">click the one you got</span>' : ''}</div>
-        ${ks.map(k => `<div class="dg-ans${sel.pick === k.id ? ' on' : ''}" data-pick="${esc(sel.id)}:${esc(k.id)}"><span class="dg-radio"></span><b>${esc(k.label || '?')}</b><span class="faint">→ ${esc(k.text || (k.type === 'cause' ? 'possible cause' : 'check'))}</span></div>`).join('')}
-        <form class="dg-addans" autocomplete="off"><input class="field" name="label" placeholder="Answer: Yes / 0 V / Blown"><select class="field" name="to">
-          <option value="test">→ next check</option><option value="cause">→ possible cause</option>
-          ${free.map(f => `<option value="${esc(f.id)}">→ ${esc(f.text || '(empty)')}</option>`).join('')}</select>
-          <input class="field" name="text" placeholder="What to check next / what it could be"><button class="btn sm primary">Add</button></form>
-        ${ks.length ? '' : '<button class="btn sm" data-a="yn">+ Yes / No</button>'}`
-      : `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><b>${esc(KINDS[ty])}</b><span class="spacer"></span>
+        <span class="grp">${types.map(([k, v]) => `<button class="btn sm${ty === k ? ' on' : ''}" data-ty="${k}" ${k === 'cause' && ks.length ? 'disabled title="Take what\'s under it away first"' : `title="${esc(v)}"`}>${{ test: 'Check', action: 'Action', group: 'Group', cause: 'Cause' }[k]}</button>`).join('')}</span></div>
+      ${par?.type === 'group' ? `<label>Comes from (in “${esc(par.text || '?')}”)<select class="field" data-i="via"><option value="">All OK: the way on</option>${(par.checks || []).map(g => `<option value="${esc(g.id)}" ${sel.via === g.id ? 'selected' : ''}>“${esc(g.text || '?')}” is bad</option>`).join('')}</select></label>` : ''}
+      ${par && !(par.type === 'group' && sel.via) ? `<label>${par.type === 'test' ? 'Answer that leads here' : 'Label on the line'} (from “${esc(par.text || '?')}”)<input class="field" data-i="label" value="${esc(sel.label)}" placeholder="${par.type === 'test' ? 'Yes, No, 0 V, Blown…' : par.type === 'action' ? 'Then' : 'All OK'}"></label>` : ''}
+      <label>${DG_TEXT[ty]}<input class="field" data-i="text" value="${esc(sel.text)}" placeholder="${DG_HOLD[ty]}"></label>
+      <label>Notes<textarea class="field" data-i="notes" data-size="dg-notes" rows="3" placeholder="${ty === 'cause' ? 'Why, part number, how it was fixed…' : 'How to do it, what you measured, the manual page…'}">${esc(sel.notes)}</textarea></label>
+      ${ty === 'test' ? `<div class="dg-sub">Answers ${ks.length ? '<span class="faint">click the one you got</span>' : ''}</div>
+        ${ks.map(k => kidRow(sel, k)).join('')}${addForm(sel)}${ks.length ? '' : '<button class="btn sm" data-a="yn">+ Yes / No</button>'}` : ''}
+      ${ty === 'action' ? `<label class="dg-chk"><input type="checkbox" data-a="adone" ${sel.done ? 'checked' : ''}> Done</label>
+        <div class="dg-sub">Then</div>${ks.map(k => kidRow(sel, k)).join('')}${addForm(sel)}` : ''}
+      ${ty === 'group' ? `<div class="dg-sub">Checks done here <span class="faint">OK / Bad</span></div>
+        ${(sel.checks || []).map(g => `<div class="dg-gc"><input class="field" data-gc="${esc(g.id)}" value="${esc(g.text)}" placeholder="What to check"><span class="grp"><button class="btn sm${g.res === 'ok' ? ' on' : ''}" data-gres="${esc(g.id)}:ok">OK</button><button class="btn sm${g.res === 'bad' ? ' on bad' : ''}" data-gres="${esc(g.id)}:bad">Bad</button></span><button class="hbtn" data-gcause="${esc(g.id)}" title="Add what it means when this is bad">+ cause</button><button class="hbtn" data-gdel="${esc(g.id)}" title="Remove this check">✕</button></div>`).join('')}
+        <form class="ck-add dg-addgc" autocomplete="off" style="margin-top:2px"><input class="field" name="text" placeholder="Add a check here, e.g. Lamp relay clicks"><button class="btn sm primary">Add</button></form>
+        <div class="dg-sub">When they're all OK</div>${ks.filter(k => !k.via).map(k => kidRow(sel, k)).join('')}${addForm(sel)}` : ''}
+      ${ty === 'cause' ? `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
         <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
-        <div class="row" style="margin-top:6px"><button class="btn sm" data-a="shop" title="Put it on the shopping list">+ Shopping list</button></div>`}
-      ${sel === root ? '' : `<div class="row" style="margin-top:8px"><span class="spacer"></span><button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button></div>`}
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-a="shop" title="Put it on the shopping list">+ Shopping list</button></div>` : ''}
+      <div class="row" style="margin-top:8px;flex-wrap:nowrap">${moveMenu()}<span class="spacer"></span>${sel === root ? '' : `<button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
     </div>`;
   };
   const scroll = [$('.dg-flow', el)?.scrollLeft || 0, $('.dg-flow', el)?.scrollTop || 0];
@@ -2866,22 +2925,23 @@ function renderDiag(el, t, c) {
     <div class="row small" style="margin-top:6px">
       <span>Part</span><span id="cpart" class="ck-part"></span>
       <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
-      <span class="spacer"></span><span>${esc(sum.text)}</span><button class="hbtn" id="dg-reset" title="Forget every answer and status (the flowchart stays)">Clear answers</button>
+      <span class="spacer"></span><span>${esc(sum.text)}</span><button class="hbtn" id="dg-reset" title="Forget every answer, tick and status (the flowchart stays)">Clear answers</button>
     </div>
     <label class="dg-sym">Symptom: what's wrong<textarea class="field" id="dg-sym" data-size="dg-sym" rows="2" placeholder="e.g. Cluster backlight dead; gauges work, dimmer does nothing">${esc(c.symptom || '')}</textarea></label>
     <div class="progress"><div style="width:${sum.pct * 100}%"></div></div>
     <div class="dg-wrap">
-      <div class="dg-flow">${root ? `<ul class="dg-root"><li>${tree(root, 0)}</li></ul>` : ''}</div>
+      <div class="dg-flow">${root ? `<div class="dg-start" title="Drop a box here to make it the first step">Start</div><ul class="dg-root"><li>${tree(root, 0)}</li></ul>` : ''}</div>
       <div class="dg-side">${inspector()}
         <div class="dg-sub">Possible causes <span class="faint">${S.length}</span></div>
-        ${S.map(s => `<div class="dg-s st-${esc(s.st || 'open')}${t.sel === s.n.id ? ' sel' : ''}" data-n="${esc(s.n.id)}"><span class="dg-dot"></span>
-          <span class="grow" title="${esc(pathText(c, s.n))}">${esc(s.n.text) || '<span class="faint">(empty)</span>'}<small>${s.n.parent ? esc(pathText(c, s.n).split(' › ').pop()) : 'not in the flowchart yet: add it as an answer to a check'}</small></span>
-          <select class="field" data-sst="${esc(s.n.id)}">${Object.entries(DSTATUS).map(([k, v]) => `<option value="${k}" ${(s.n.status || '') === k ? 'selected' : ''}>${k ? v : s.auto && s.st ? DSTATUS[s.st] + ' (auto)' : 'Untested'}</option>`).join('')}</select></div>`).join('') || '<div class="empty">None yet. List what it could be here, then hang each one under the check that proves it.</div>'}
+        ${S.map(s => `<div class="dg-s st-${esc(s.st || 'open')}${t.sel === s.n.id ? ' sel' : ''}" data-n="${esc(s.n.id)}" draggable="${ro ? 'false' : 'true'}"><span class="dg-dot"></span>
+          <span class="grow" title="${esc(pathText(c, s.n))}">${esc(s.n.text) || '<span class="faint">(empty)</span>'}<small>${s.n.parent ? esc(pathText(c, s.n).split(' › ').pop()) : 'not in the chart yet: drag it onto a box (or a group\'s check)'}</small></span>
+          <select class="field" data-sst="${esc(s.n.id)}">${Object.entries(DSTATUS).map(([k, v]) => `<option value="${k}" ${(s.n.status || '') === k ? 'selected' : ''}>${k ? v : s.auto && s.st ? DSTATUS[s.st] + ' (auto)' : 'Untested'}</option>`).join('')}</select></div>`).join('') || '<div class="empty">None yet. List what it could be here, then drag each onto the check that proves it.</div>'}
         <form class="ck-add" id="dg-newc" autocomplete="off"><input class="field" name="text" placeholder="Add a possible cause, e.g. Bad dimmer switch"><button class="btn sm primary">Add</button></form>
       </div>
     </div>
-    <div class="small" style="margin-top:12px">Click a box to edit it on the right. Give a check its answers (Yes / No, 0 V / 12 V…); each leads to the next check or to a possible cause. Click the answer you got on the line under a check: that branch lights up and the causes on the other branches are ruled out.</div></div>`;
-  // keep the chart where you scrolled it (per tab); the first time, centre it on the first check
+    <div class="small" style="margin-top:12px">Boxes: <b>check</b> (answers lead on), <b>action</b> (something you do to get at things, then on), <b>group</b> (several checks in one place, each OK / Bad) and <b>possible cause</b>. Click a box to edit it beside the chart. As you go, click the answer you got on the line under a check, tick actions done and mark a group's checks: those lines light up and the causes on the others are ruled out.
+      <b>Drag</b> a box onto another box to hang it under it, onto a line's label to put that step there in the order (what came after it closes up), or onto Start to do it first. On a phone use Move it… in the box's panel.</div></div>`;
+  // keep the chart where you scrolled it (per tab); the first time, centre it on the first box
   const flow = $('.dg-flow', el);
   if (t.dgScroll) [flow.scrollLeft, flow.scrollTop] = t.dgScroll;
   else if (scroll[0] || scroll[1]) [flow.scrollLeft, flow.scrollTop] = scroll;
@@ -2889,6 +2949,7 @@ function renderDiag(el, t, c) {
   flow.onscroll = () => { t.dgScroll = [flow.scrollLeft, flow.scrollTop]; };
   const rr = () => renderChecklist(el, t);
   const save = () => ws.updateChecklist(c.id, {});
+  const change = (fn) => (e) => { e?.stopPropagation?.(); if (ro) return; fn(e); save(); rr(); };
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));
   $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
@@ -2897,44 +2958,81 @@ function renderDiag(el, t, c) {
   $('#clog', el).onclick = () => openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', kind: 'repair', status: sum.found.length ? 'done' : 'in-progress',
     notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c)].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
   $('#dg-reset', el).onclick = () => {
-    if (!confirm('Forget every answer and cause status? The checks and causes stay.')) return;
-    c.nodes.forEach(n => { n.pick = null; n.status = ''; });
+    if (!confirm('Forget every answer, tick and cause status? The boxes stay.')) return;
+    c.nodes.forEach(n => { n.pick = null; n.status = ''; n.done = false; (n.checks || []).forEach(g => { g.res = ''; }); });
     save(); rr();
   };
   const select = (id) => { t.sel = id; rr(); $(`.dg-flow .dg-n[data-n="${CSS.escape(id)}"]`, el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
-  $$('[data-n]', el).forEach(b => b.onclick = (e) => { if (!e.target.closest('select')) select(b.dataset.n); });
-  $$('[data-pick]', el).forEach(b => b.onclick = (e) => {
-    e.stopPropagation();
-    if (ro) return;
+  $$('[data-n]', el).forEach(b => b.onclick = (e) => { if (!e.target.closest('select, button, input')) select(b.dataset.n); });
+  $$('[data-go]', el).forEach(b => b.onclick = () => select(b.dataset.go));
+  // answers, ticks and OK / Bad (in the chart and the panel)
+  $$('[data-pick]', el).forEach(b => b.onclick = change(() => {
     const [tid, kid] = b.dataset.pick.split(':'), tn = byId(c, tid);
-    if (!tn) return;
-    tn.pick = tn.pick === kid ? null : kid;
-    save(); rr();
-  });
-  $$('[data-sst]', el).forEach(s => s.onchange = () => { const n = byId(c, s.dataset.sst); if (n) { n.status = s.value; save(); rr(); } });
+    if (tn) tn.pick = tn.pick === kid ? null : kid;
+  }));
+  $$('[data-done]', el).forEach(b => b.onclick = change(() => { const n = byId(c, b.dataset.done); if (n) n.done = !n.done; }));
+  $$('[data-sub] [data-res]', el).forEach(b => b.onclick = change(() => {
+    const [gid, sid] = b.closest('[data-sub]').dataset.sub.split(':'), g = (byId(c, gid)?.checks || []).find(x => x.id === sid);
+    if (g) g.res = g.res === b.dataset.res ? '' : b.dataset.res;
+  }));
+  $$('[data-sst]', el).forEach(s => s.onchange = change(() => { const n = byId(c, s.dataset.sst); if (n) n.status = s.value; }));
   $('#dg-newc', el).onsubmit = (e) => {
     e.preventDefault();
     const text = e.target.text.value.trim();
-    if (!text) return;
-    const n = diagNode({ type: 'cause', text });
-    c.nodes.push(n);
+    if (!text || ro) return;
+    c.nodes.push(diagNode({ type: 'cause', text }));
     save(); rr();
     $('#dg-newc input', el)?.focus();
   };
+  // ---- drag and drop: boxes in the chart and suspects in the list; targets = boxes, a group's checks, line labels, Start
+  let dragId = null;
+  const tried = new Map();
+  const canGo = (to) => {
+    const k = JSON.stringify(to);
+    if (!tried.has(k)) { const copy = { nodes: JSON.parse(JSON.stringify(c.nodes)), root: c.root }; tried.set(k, moveNode(copy, dragId, to)); }
+    return tried.get(k);
+  };
+  const target = (x) => {
+    const sub = x.closest?.('[data-sub]');
+    if (sub) { const [g, s] = sub.dataset.sub.split(':'); return { el: sub, to: { kind: 'under', id: g, via: s } }; }
+    const ln = x.closest?.('[data-line]');
+    if (ln) { const [p, k] = ln.dataset.line.split(':'); return { el: ln, to: { kind: 'line', parent: p, child: k } }; }
+    const st = x.closest?.('.dg-start');
+    if (st) return { el: st, to: { kind: 'start' } };
+    const bx = x.closest?.('.dg-flow .dg-n');
+    if (bx) return { el: bx, to: { kind: 'under', id: bx.dataset.n } };
+    return null;
+  };
+  const unmark = (keep) => $$('.drop-ok', el).forEach(x => { if (x !== keep) x.classList.remove('drop-ok'); });
+  $$('[data-n][draggable=true]', el).forEach(b => {
+    b.ondragstart = (e) => {
+      dragId = b.dataset.n; tried.clear();
+      e.dataTransfer.setData('text/x-diag', dragId);
+      e.dataTransfer.effectAllowed = 'move';
+      b.classList.add('dragging'); flow.classList.add('dragging-on');
+    };
+    b.ondragend = () => { dragId = null; b.classList.remove('dragging'); flow.classList.remove('dragging-on'); unmark(); };
+  });
+  flow.ondragover = (e) => {
+    if (!dragId) return;
+    const tg = target(e.target);
+    unmark(tg?.el);
+    if (!tg || !canGo(tg.to)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    tg.el.classList.add('drop-ok');
+  };
+  flow.ondragleave = (e) => { if (!flow.contains(e.relatedTarget)) unmark(); };
+  flow.ondrop = (e) => {
+    e.preventDefault();
+    const tg = target(e.target), id = dragId;
+    dragId = null;
+    if (!id || !tg) return;
+    if (moveNode(c, id, tg.to)) { t.sel = id; save(); } else toast("It can't go there");
+    rr();
+  };
   if (sel) {
     const ins = $('.dg-insp', el);
-    const live = (k, inp) => {
-      inp.oninput = () => {
-        sel[k] = inp.value;
-        if (k === 'text') {
-          const tx = $(`.dg-flow .dg-n[data-n="${CSS.escape(sel.id)}"] .dg-t`, el); if (tx) tx.textContent = inp.value;
-          const row = $(`.dg-s[data-n="${CSS.escape(sel.id)}"] .grow`, el); if (row?.firstChild?.nodeType === 3) row.firstChild.textContent = inp.value;
-        }
-        if (k === 'label') { const a = $(`.dg-flow .dg-a[data-pick$=":${CSS.escape(sel.id)}"]`, el); if (a) a.textContent = inp.value || '?'; }
-        saveSoon();
-      };
-      inp.onchange = done;
-    };
     const saveSoon = debounce(save, 400);
     // redraw (suspect list, paths) once you leave the panel, but not while you're typing in another field of the page
     // (redrawing would replace the field you just clicked into)
@@ -2942,41 +3040,92 @@ function renderDiag(el, t, c) {
       save();
       setTimeout(() => { const a = document.activeElement; if (ins.isConnected && !ins.contains(a) && !(el.contains(a) && a.matches('input, textarea, select, [contenteditable]'))) rr(); }, 0);
     };
-    $$('[data-i]', ins).forEach(inp => inp.dataset.i === 'notes' ? (inp.onchange = () => { sel.notes = inp.value; done(); }) : live(inp.dataset.i, inp));
-    $$('[data-ty]', ins).forEach(b => b.onclick = () => {
-      const ty = b.dataset.ty;
-      if (ty === sel.type || (ty === 'cause' && kids(c, sel.id).length)) return;
-      sel.type = ty;
-      if (ty === 'cause') sel.pick = null; else sel.status = '';
-      save(); rr();
-    });
-    const addAns = (label, to, text) => {
-      const lb = label || 'Answer';
-      const was = byId(c, to);
-      if (was) { was.parent = sel.id; was.label = lb; }
-      else c.nodes.push(diagNode({ type: to === 'cause' ? 'cause' : 'test', text: text || (to === 'cause' ? 'Possible cause' : 'Next check'), parent: sel.id, label: lb }));
+    const live = (k, inp) => {
+      inp.oninput = () => {
+        sel[k] = inp.value;
+        if (k === 'text') {
+          const tx = $(`.dg-flow .dg-n[data-n="${CSS.escape(sel.id)}"] .dg-t`, el); if (tx) tx.textContent = inp.value;
+          const row = $(`.dg-s[data-n="${CSS.escape(sel.id)}"] .grow`, el); if (row?.firstChild?.nodeType === 3) row.firstChild.textContent = inp.value;
+        }
+        if (k === 'label') { const a = $(`.dg-flow .dg-a[data-line$=":${CSS.escape(sel.id)}"]`, el); if (a) a.textContent = inp.value || '?'; }
+        saveSoon();
+      };
+      inp.onchange = done;
     };
-    const fa = $('.dg-addans', ins);
-    if (fa) fa.onsubmit = (e) => {
+    $$('[data-i]', ins).forEach(inp => {
+      if (inp.dataset.i === 'notes') inp.onchange = () => { sel.notes = inp.value; done(); };
+      else if (inp.dataset.i === 'via') inp.onchange = change(() => { sel.via = inp.value || null; if (!sel.via) sel.label = sel.label || 'All OK'; });
+      else live(inp.dataset.i, inp);
+    });
+    $$('[data-ty]', ins).forEach(b => b.onclick = change(() => {
+      const ty = b.dataset.ty;
+      if (ty === sel.type || (ty === 'cause' && (kids(c, sel.id).length || sel === root))) return;
+      if (sel.type === 'group') kids(c, sel.id).forEach(k => { if (k.via) { k.label = edgeLabel(c, sel, k).replace(/: bad$/, ' bad'); k.via = null; } });
+      sel.type = ty;
+      sel.pick = null;
+      if (ty !== 'cause') sel.status = '';
+      if (ty === 'group') sel.checks ||= [];
+    }));
+    const addKid = (label, to, text, via) => {
+      const was = byId(c, to);
+      const lb = via ? '' : label || newLabel(sel);
+      if (was) { was.parent = sel.id; was.label = lb; was.via = via || null; return; }
+      if (!DG_NEW[to]) return;
+      c.nodes.push(diagNode({ type: to, text: text || DG_NEW[to], parent: sel.id, label: lb, ...(via ? { via } : {}), ...(to === 'group' ? { checks: [] } : {}) }));
+    };
+    $$('.dg-addans', ins).forEach(fa => fa.onsubmit = (e) => {
       e.preventDefault();
-      addAns(fa.label.value.trim(), fa.to.value, fa.text.value.trim());
+      if (ro) return;
+      addKid(fa.label.value.trim(), fa.to.value, fa.text.value.trim());
       save(); rr();
       $('.dg-addans input', el)?.focus();
-    };
-    const act = (a, fn) => { const b = $(`[data-a=${a}]`, ins); if (b) b.onclick = fn; };
-    act('yn', () => { addAns('Yes', 'test', ''); addAns('No', 'test', ''); save(); rr(); });
+    });
+    const act = (a, fn) => { const b = $(`[data-a=${a}]`, ins); if (b) b[b.tagName === 'SELECT' || b.type === 'checkbox' ? 'onchange' : 'onclick'] = fn; };
+    act('yn', change(() => { addKid('Yes', 'test', ''); addKid('No', 'test', ''); }));
+    act('adone', change(() => { sel.done = !sel.done; }));
     act('shop', () => { ws.addShop({ name: sel.text || 'Part', kind: 'part', part: c.part || null, notes: c.title, ...(c.project ? { project: c.project } : {}) }); toast('Added to the shopping list'); });
+    act('move', (e) => {
+      const v = e.target.value;
+      if (!v || ro) return;
+      const [k, a, b] = v.split(':');
+      const to = k === 'start' ? { kind: 'start' } : k === 'line' ? { kind: 'line', parent: a, child: b } : { kind: 'under', id: a, via: b || null };
+      if (moveNode(c, sel.id, to)) save(); else toast("It can't go there");
+      rr();
+    });
     act('delnode', () => {
       const n = kids(c, sel.id).length;
       if (n && !confirm(`Delete “${sel.text || 'this box'}” and everything under it?`)) return;
       const up = sel.parent;
       removeNode(c, sel.id);
-      t.sel = up || root?.id;
+      t.sel = up || rootOf(c)?.id;
       save(); rr();
     });
-    $$('[data-cst]', ins).forEach(b => b.onclick = () => { sel.status = b.dataset.cst; save(); rr(); });
+    $$('[data-cst]', ins).forEach(b => b.onclick = change(() => { sel.status = b.dataset.cst; }));
+    // a group's checks
+    const gOf = (id) => (sel.checks || []).find(x => x.id === id);
+    $$('[data-gc]', ins).forEach(inp => {
+      inp.oninput = () => {
+        const g = gOf(inp.dataset.gc); if (!g) return;
+        g.text = inp.value;
+        const r = $(`.dg-flow [data-sub="${CSS.escape(sel.id + ':' + g.id)}"] .grow`, el); if (r) r.textContent = inp.value;
+        saveSoon();
+      };
+      inp.onchange = done;
+    });
+    $$('[data-gres]', ins).forEach(b => b.onclick = change(() => { const [id, r] = b.dataset.gres.split(':'), g = gOf(id); if (g) g.res = g.res === r ? '' : r; }));
+    $$('[data-gcause]', ins).forEach(b => b.onclick = change(() => { const g = gOf(b.dataset.gcause); if (g) addKid('', 'cause', g.text ? `${g.text}: bad` : '', g.id); }));
+    $$('[data-gdel]', ins).forEach(b => b.onclick = change(() => dropSubCheck(c, sel, b.dataset.gdel)));
+    const ag = $('.dg-addgc', ins);
+    if (ag) ag.onsubmit = (e) => {
+      e.preventDefault();
+      const text = ag.text.value.trim();
+      if (!text || ro) return;
+      (sel.checks ||= []).push(subCheck(text));
+      save(); rr();
+      $('.dg-addgc input', el)?.focus();
+    };
   }
-  if (ro) $$('.dg-side input, .dg-side select, .dg-side textarea, .dg-side button, .dg-a, #dg-sym, #dg-reset', el).forEach(x => { x.disabled = true; });
+  if (ro) $$('.dg-side input, .dg-side select, .dg-side textarea, .dg-side button, .dg-a, .dg-done, [data-res], #dg-sym, #dg-reset', el).forEach(x => { x.disabled = true; });
 }
 
 // ================================================================ service history
