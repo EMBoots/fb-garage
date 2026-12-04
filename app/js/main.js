@@ -2859,17 +2859,17 @@ const DG_NEW = { test: 'Next check', action: 'Next action', group: 'Group of che
 const DG_TEXT = { test: 'What to check', action: 'What to do', group: 'Where (several checks in one place)', cause: 'What it could be' };
 const DG_HOLD = { test: 'e.g. Fuse #12 (instrument lamps) OK?', action: 'e.g. Take the cluster out of the dash', group: 'e.g. Fuse & relay panel (under the dash cover)', cause: 'e.g. Bad relay' };
 const SHOP_ST = [['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']];
-// shopping items linked to a possible cause (n.shop = shopping ids; ones deleted from the list are skipped)
-const causeShop = (n) => (n?.shop || []).map(id => ws.shopping.find(x => x.id === id)).filter(Boolean);
+// shopping items linked to a possible cause or an action (n.shop = shopping ids; ones deleted from the list are skipped)
+const nodeShop = (n) => (n?.shop || []).map(id => ws.shopping.find(x => x.id === id)).filter(Boolean);
 const shopAvail = (n) => ws.shopping.filter(x => !(n?.shop || []).includes(x.id))
   .sort((a, b) => (a.status === 'have') - (b.status === 'have') || String(a.name).localeCompare(String(b.name)));
-// short badge for a cause's linked parts: "[cart] Lamp relay $14.07" / "[cart] 3 parts $52.10 · 1 have"
+// short badge for a cause's / action's linked parts: "[cart] Lamp relay $14.07" / "[cart] 3 parts $52.10 · 1 have"
 function shopBadge(n) {
-  const xs = causeShop(n);
+  const xs = nodeShop(n);
   if (!xs.length) return '';
   const sum = xs.reduce((a, x) => a + money(x.price) * (+x.qty || 1), 0), have = xs.filter(x => x.status === 'have').length;
   const st = have === xs.length ? 'have' : xs.some(x => x.status === 'need') ? 'need' : 'ordered';
-  const what = xs.length === 1 ? (xs[0].name || 'Part').slice(0, 28) : `${xs.length} parts`;
+  const what = xs.length === 1 ? (xs[0].name || 'Part').slice(0, 28) : `${xs.length} ${xs.every(x => (x.kind || 'part') === 'part') ? 'parts' : xs.every(x => x.kind === 'tool') ? 'tools' : 'items'}`;
   const tail = xs.length === 1 ? (st !== 'need' ? ' · ' + SHOP_ST.find(([k]) => k === st)[1].toLowerCase() : '') : have ? ` · ${have} have` : '';
   return `<span class="dg-buy b-${st}" title="${esc(xs.map(x => `${x.name || 'Part'}${x.price ? ' ' + x.price : ''} (${SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status})`).join('\n'))}">${ic('shopping')}${esc(what)}${sum ? ' ' + fmtMoney(sum) : ''}${esc(tail)}</span>`;
 }
@@ -2892,7 +2892,7 @@ function renderDiag(el, t, c) {
       <span class="dg-k">${n === root ? 'First: ' : ''}${esc(KINDS[n.type] || n.type)}</span>
       <div class="dg-t">${esc(n.text) || '<span class="faint">(empty)</span>'}</div>
       ${n.notes ? `<div class="dg-note">${esc(n.notes.slice(0, 160))}</div>` : ''}${body}
-      ${n.type === 'cause' ? shopBadge(n) : ''}${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
+      ${n.type === 'cause' || n.type === 'action' ? shopBadge(n) : ''}${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
   };
   const pill = (p, k) => {
     const e = edge(c, p, k), lb = esc(edgeLabel(c, p, k)), line = `data-line="${esc(p.id)}:${esc(k.id)}"`;
@@ -2935,6 +2935,7 @@ function renderDiag(el, t, c) {
       ${ty === 'test' ? `<div class="dg-sub">Answers ${ks.length ? '<span class="faint">click the one you got</span>' : ''}</div>
         ${ks.map(k => kidRow(sel, k)).join('')}${addForm(sel)}${ks.length ? '' : '<button class="btn sm" data-a="yn">+ Yes / No</button>'}` : ''}
       ${ty === 'action' ? `<label class="dg-chk"><input type="checkbox" data-a="adone" ${sel.done ? 'checked' : ''}> Done</label>
+        ${partsSec()}
         <div class="dg-sub">Then</div>${ks.map(k => kidRow(sel, k)).join('')}${addForm(sel)}` : ''}
       ${ty === 'group' ? `<div class="dg-sub">Checks done here <span class="faint">OK / Bad</span></div>
         ${(sel.checks || []).map(g => `<div class="dg-gc"><input class="field" data-gc="${esc(g.id)}" value="${esc(g.text)}" placeholder="What to check"><span class="grp"><button class="btn sm${g.res === 'ok' ? ' on' : ''}" data-gres="${esc(g.id)}:ok">OK</button><button class="btn sm${g.res === 'bad' ? ' on bad' : ''}" data-gres="${esc(g.id)}:bad">Bad</button></span><button class="hbtn" data-gcause="${esc(g.id)}" title="Add what it means when this is bad">+ cause</button><button class="hbtn" data-gdel="${esc(g.id)}" title="Remove this check">✕</button></div>`).join('')}
@@ -2942,15 +2943,20 @@ function renderDiag(el, t, c) {
         <div class="dg-sub">When they're all OK</div>${ks.filter(k => !k.via).map(k => kidRow(sel, k)).join('')}${addForm(sel)}` : ''}
       ${ty === 'cause' ? `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
         <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
-        <label><span>Car part <span class="faint">it's in (new parts to get are filed under it)</span></span><span id="dg-cpart"></span></label>
-        <div class="dg-sub">Parts to get <span class="faint">on the shopping list</span></div>
-        ${causeShop(sel).map(x => `<div class="dg-shop"><span class="grow" data-openshop title="Open the shopping list">${ic('shopping')}${esc(x.name || '(unnamed)')}<small>${[x.price, (+x.qty || 1) > 1 ? '×' + x.qty : '', x.source].filter(Boolean).map(esc).join(' · ')}</small></span>
+        ${partsSec()}` : ''}
+      <div class="row" style="margin-top:8px;flex-wrap:nowrap">${moveMenu()}<span class="spacer"></span>${sel === root ? '' : `<button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
+    </div>`;
+  };
+  // parts and tools for a cause (what fixes it) or an action (what it takes: a trim tool, new clips…): linked shopping items
+  const partsSec = () => {
+    const act = sel.type === 'action';
+    return `<label><span>Car part <span class="faint">${act ? "it's done on" : "it's in"} (new parts to get are filed under it)</span></span><span id="dg-cpart"></span></label>
+        <div class="dg-sub">${act ? 'Parts &amp; tools for it' : 'Parts to get'} <span class="faint">on the shopping list</span></div>
+        ${nodeShop(sel).map(x => `<div class="dg-shop"><span class="grow" data-openshop title="Open the shopping list">${ic('shopping')}${esc(x.name || '(unnamed)')}<small>${[x.price, (+x.qty || 1) > 1 ? '×' + x.qty : '', x.source].filter(Boolean).map(esc).join(' · ')}</small></span>
           <select class="field" data-shst="${esc(x.id)}">${SHOP_ST.map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <button class="hbtn" data-unshop="${esc(x.id)}" title="Unlink it (it stays on the shopping list)">✕</button></div>`).join('')}
         ${shopAvail(sel).length ? `<select class="field" data-a="linkshop"><option value="">Link one already on the shopping list…</option>${shopAvail(sel).map(x => `<option value="${esc(x.id)}">${esc(x.name || '(unnamed)')}${x.price ? ' · ' + esc(x.price) : ''} (${esc(SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status)})</option>`).join('')}</select>` : ''}
-        <form class="ck-add dg-addshop" autocomplete="off" style="margin-top:2px"><input class="field" name="name" placeholder="Add a part to get, or paste a link"><input class="field" name="price" placeholder="$" style="width:64px"><button class="btn sm primary">Add</button></form>` : ''}
-      <div class="row" style="margin-top:8px;flex-wrap:nowrap">${moveMenu()}<span class="spacer"></span>${sel === root ? '' : `<button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
-    </div>`;
+        <form class="ck-add dg-addshop" autocomplete="off" style="margin-top:2px"><input class="field" name="name" placeholder="${act ? 'Add a part or tool, e.g. Trim panel tool' : 'Add a part to get'}, or paste a link"><select class="field" name="kind" title="Part, tool or supply"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select><input class="field" name="price" placeholder="$" style="width:64px"><button class="btn sm primary">Add</button></form>`;
   };
   const scroll = [$('.dg-flow', el)?.scrollLeft || 0, $('.dg-flow', el)?.scrollTop || 0];
   el.innerHTML = `<div class="ck dg">
@@ -2989,7 +2995,7 @@ function renderDiag(el, t, c) {
   $('#cdel', el).onclick = () => { if (confirm(`Delete “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
   $('#dg-sym', el).onchange = (e) => ws.updateChecklist(c.id, { symptom: e.target.value });
   $('#clog', el).onclick = () => openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', kind: 'repair', status: sum.found.length ? 'done' : 'in-progress',
-    notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c, n => causeShop(n).map(x => x.name + (x.price ? ' ' + x.price : '')))].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
+    notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c, n => nodeShop(n).map(x => x.name + (x.price ? ' ' + x.price : '')))].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
   $('#dg-reset', el).onclick = () => {
     if (!confirm('Forget every answer, tick and cause status? The boxes stay.')) return;
     c.nodes.forEach(n => { n.pick = null; n.status = ''; n.done = false; (n.checks || []).forEach(g => { g.res = ''; }); });
@@ -3130,14 +3136,14 @@ function renderDiag(el, t, c) {
       e.preventDefault();
       const v = as.name.value.trim() || sel.text.trim(), price = as.price.value.trim();   // empty = the cause's own name
       if (!v || ro) return;
-      const base = { kind: 'part', part: sel.part || c.part || null, notes: [c.title, sel.text].filter(Boolean).join(': '), ...(c.project ? { project: c.project } : {}) };
+      const base = { kind: as.kind.value || 'part', part: sel.part || c.part || null, notes: [c.title, sel.text].filter(Boolean).join(': '), ...(c.project ? { project: c.project } : {}) };
       let f = { name: v, price };
       if (isLink(v)) {
         as.name.disabled = true;
         const r = await lookupLink(v);
         const ok = !(r.error || r.blocked || r.note);
         const g = ok ? linkFields(r, r.choices?.length === 1 ? r.choices[0] : null) : null;
-        f = { name: g?.name || sel.text || 'Part', price: price || g?.price || '', url: cleanUrl(v), source: g?.source || sourceOf(v) || '',
+        f = { ...(g?.kind && g.kind !== 'part' ? { kind: g.kind } : {}), name: g?.name || sel.text || 'Part', price: price || g?.price || '', url: cleanUrl(v), source: g?.source || sourceOf(v) || '',
           ...(g ? { pn: g.pn, img: g.img } : {}), ...(g?.notes ? { notes: base.notes + ' · ' + g.notes } : {}) };
         if (!ok) toast(r.note || (r.blocked ? 'That store blocks lookups: fill in the name and price on the shopping list' : 'Link: ' + r.error));
       }
