@@ -80,7 +80,10 @@ Catalog models are one line per generation in `app/js/models/<brand>.js` (format
 
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.
-- **Board**: columns Ideas / Planned / In progress / Blocked / Done; drag a card to change its status. Type a name and press Enter to add one.
+- **Board**: columns Ideas / Planned / In progress / Blocked / Done; drag a card to another column to change its status, or up and down a
+  column to put the projects in your own order (a yellow line shows where it lands). **Sort** picks the order: My order (the one you drag),
+  Priority then target date, Target date, Progress, Recently changed or Name; dragging while sorted another way keeps what's on screen as
+  your order and switches back to My order. Type a name and press Enter to add one.
   The board shows the total spent on all projects, and each column's spending in its header.
 - **A project** has a goal (what "done" looks like), priority, target date, budget, the car parts involved, and a dated progress log
   (status changes are logged automatically).
@@ -91,6 +94,14 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
   lists them under **Manual pages**; the button then reads "In N projects" (with the flag icon).
 - On the project page, the **▸** arrow on a checklist or note opens it in place: tick steps there, or read the note.
+
+## Checklist board
+Every checklist and troubleshooting chart of the car as cards, like the project board: **Open checklist board** in the Checklists tab.
+- **Columns**: Status (To do / In progress / Done, from the ticked steps; a troubleshooting chart is done once a cause is found), Type
+  (checklists / troubleshooting), Project (drag a card to another project to move it there) or Car part (drag to file it under another part).
+- Drag cards up and down a column for your own order (Sort: My order; also Recently changed, Progress, Name). The Checklists tab lists them
+  in that order too. **Find…** searches titles, steps, boxes, symptoms, parts and projects; **Show done** hides finished ones.
+- Type a name and press **+ Checklist** or **+ Troubleshoot** to start one.
 
 ## Troubleshooting
 For working out what's wrong ("the cluster backlight is dead: bulb, fuse, bad cap or relay?"). **+ Troubleshoot** in Checklists, on a

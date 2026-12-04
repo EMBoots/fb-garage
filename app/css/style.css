@@ -721,6 +721,13 @@ table.cmp td { vertical-align: top; }
 .pj-card { background: var(--panel); border-radius: 4px; padding: 7px 8px; margin-bottom: 6px; cursor: pointer; border-left: 3px solid var(--blue); }
 .pj-card:hover { background: var(--hover); }
 .pj-card.dragging { opacity: .4; }
+.pj-card.drop-above { box-shadow: 0 -3px 0 var(--orange); }
+.pj-card.drop-below { box-shadow: 0 3px 0 var(--orange); }
+/* checklist board cards: left edge by status */
+.ck-card.st-todo { border-left-color: var(--dim); }
+.ck-card.st-done { border-left-color: var(--green); }
+.ck-card .t .li-ic { color: var(--text3); }
+.ck-card .ck-done { color: var(--green); }
 .col-spent { font-family: var(--mono); color: var(--text); font-weight: 500; }
 .col-spent.est { color: var(--text3); font-weight: 400; }
 /* service history board: cards coloured by who did the work, like the timeline */
