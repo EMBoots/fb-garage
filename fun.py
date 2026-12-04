@@ -77,10 +77,26 @@ def public(user):
     return _view(d)
 
 
+def board():
+    """Leaderboard: every account that may play (the Blackjack role, a group with it, or admin), richest first.
+    Win % = hands won (blackjacks included) / hands played; None before the first hand."""
+    rows = []
+    for u in store.list_users():
+        if "fun.blackjack" not in store.permissions(u["user"]):
+            continue
+        d = _load(u["user"])
+        st = d["stats"]
+        hands = int(st.get("hands", 0))
+        rows.append({"user": u["user"], "display": u.get("display") or u["user"], "balance": d["balance"], "hands": hands,
+                     "wins": int(st.get("wins", 0)), "winPct": round(100 * st.get("wins", 0) / hands, 1) if hands else None})
+    rows.sort(key=lambda r: (-r["balance"], -(r["winPct"] or 0), r["user"]))
+    return rows
+
+
 def _view(d):
     wait = max(0, int(d.get("lastClaim", 0)) + CLAIM_EVERY - int(time.time()))
     g = d.get("game")
-    out = {"balance": d["balance"], "claimIn": wait, "claim": CLAIM, "stats": d["stats"], "game": None}
+    out = {"balance": d["balance"], "claimIn": wait, "claim": CLAIM, "stats": d["stats"], "game": None, "board": board()}
     if g:
         dealer = g["dealer"] if g["over"] else [g["dealer"][0], "??"]
         hands = []

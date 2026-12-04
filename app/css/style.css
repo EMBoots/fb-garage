@@ -1046,3 +1046,7 @@ select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 @media (max-width: 760px) { .bj-table { padding: 12px 6px 14px; } .bj-card { width: 46px; height: 66px; margin-right: -18px; } .bj-cards { min-height: 68px; padding-right: 18px; }
   .bj-card .bj-suit { width: 20px; height: 20px; } .bj-r { font-size: 12px; } .fun .fun-claim { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .bj-card.deal, .bj-msg, .bj-res { animation: none; } }
+.bj-board { max-width: 560px; margin-top: 4px; }
+.bj-board td.pr { text-align: right; }
+.bj-board .bj-bh td { color: var(--text3); font-size: 10.5px; }
+.bj-board tr.me td { background: var(--sel-row); }
