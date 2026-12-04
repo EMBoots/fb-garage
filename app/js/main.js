@@ -2918,7 +2918,7 @@ function historyForm(e, { onSave, onCancel }) {
       <label>Cost<input class="field" name="cost" value="${esc(e.cost || '')}" placeholder="$"></label>
       ${carPeople().length ? `<label>Paid by${buyerSel(e.id || 'buyer' in e ? e.buyer || '' : e.by === 'previous-owner' ? '' : me.user, 'class="field" name="buyer"')}</label>` : ''}
     </div>
-    <label class="hfull">Parts<span class="chips" id="hparts"></span></label>
+    <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
     <label class="hfull">Notes<textarea class="field" name="notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
       <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">📄 Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">📷 Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
