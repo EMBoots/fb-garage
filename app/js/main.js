@@ -2846,6 +2846,21 @@ function renderChecklist(el, t) {
 const DG_NEW = { test: 'Next check', action: 'Next action', group: 'Group of checks', cause: 'Possible cause' };
 const DG_TEXT = { test: 'What to check', action: 'What to do', group: 'Where (several checks in one place)', cause: 'What it could be' };
 const DG_HOLD = { test: 'e.g. Fuse #12 (instrument lamps) OK?', action: 'e.g. Take the cluster out of the dash', group: 'e.g. Fuse & relay panel (under the dash cover)', cause: 'e.g. Bad relay' };
+const SHOP_ST = [['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']];
+// shopping items linked to a possible cause (n.shop = shopping ids; ones deleted from the list are skipped)
+const causeShop = (n) => (n?.shop || []).map(id => ws.shopping.find(x => x.id === id)).filter(Boolean);
+const shopAvail = (n) => ws.shopping.filter(x => !(n?.shop || []).includes(x.id))
+  .sort((a, b) => (a.status === 'have') - (b.status === 'have') || String(a.name).localeCompare(String(b.name)));
+// short badge for a cause's linked parts: "🛒 Lamp relay $14.07" / "🛒 3 parts $52.10 · 1 have"
+function shopBadge(n) {
+  const xs = causeShop(n);
+  if (!xs.length) return '';
+  const sum = xs.reduce((a, x) => a + money(x.price) * (+x.qty || 1), 0), have = xs.filter(x => x.status === 'have').length;
+  const st = have === xs.length ? 'have' : xs.some(x => x.status === 'need') ? 'need' : 'ordered';
+  const what = xs.length === 1 ? (xs[0].name || 'Part').slice(0, 28) : `${xs.length} parts`;
+  const tail = xs.length === 1 ? (st !== 'need' ? ' · ' + SHOP_ST.find(([k]) => k === st)[1].toLowerCase() : '') : have ? ` · ${have} have` : '';
+  return `<span class="dg-buy b-${st}" title="${esc(xs.map(x => `${x.name || 'Part'}${x.price ? ' ' + x.price : ''} (${SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status})`).join('\n'))}">🛒 ${esc(what)}${sum ? ' ' + fmtMoney(sum) : ''}${esc(tail)}</span>`;
+}
 function renderDiag(el, t, c) {
   const ro = !canEdit();
   const root = rootOf(c);
@@ -2865,7 +2880,7 @@ function renderDiag(el, t, c) {
       <span class="dg-k">${n === root ? 'First: ' : ''}${esc(KINDS[n.type] || n.type)}</span>
       <div class="dg-t">${esc(n.text) || '<span class="faint">(empty)</span>'}</div>
       ${n.notes ? `<div class="dg-note">${esc(n.notes.slice(0, 160))}</div>` : ''}${body}
-      ${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
+      ${n.type === 'cause' ? shopBadge(n) : ''}${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
   };
   const pill = (p, k) => {
     const e = edge(c, p, k), lb = esc(edgeLabel(c, p, k)), line = `data-line="${esc(p.id)}:${esc(k.id)}"`;
@@ -2915,7 +2930,13 @@ function renderDiag(el, t, c) {
         <div class="dg-sub">When they're all OK</div>${ks.filter(k => !k.via).map(k => kidRow(sel, k)).join('')}${addForm(sel)}` : ''}
       ${ty === 'cause' ? `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
         <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
-        <div class="row" style="margin-top:6px"><button class="btn sm" data-a="shop" title="Put it on the shopping list">+ Shopping list</button></div>` : ''}
+        <label><span>Car part <span class="faint">it's in (new parts to get are filed under it)</span></span><span id="dg-cpart"></span></label>
+        <div class="dg-sub">Parts to get <span class="faint">on the shopping list</span></div>
+        ${causeShop(sel).map(x => `<div class="dg-shop"><span class="grow" data-openshop title="Open the shopping list">🛒 ${esc(x.name || '(unnamed)')}<small>${[x.price, (+x.qty || 1) > 1 ? '×' + x.qty : '', x.source].filter(Boolean).map(esc).join(' · ')}</small></span>
+          <select class="field" data-shst="${esc(x.id)}">${SHOP_ST.map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+          <button class="hbtn" data-unshop="${esc(x.id)}" title="Unlink it (it stays on the shopping list)">✕</button></div>`).join('')}
+        ${shopAvail(sel).length ? `<select class="field" data-a="linkshop"><option value="">Link one already on the shopping list…</option>${shopAvail(sel).map(x => `<option value="${esc(x.id)}">${esc(x.name || '(unnamed)')}${x.price ? ' · ' + esc(x.price) : ''} (${esc(SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status)})</option>`).join('')}</select>` : ''}
+        <form class="ck-add dg-addshop" autocomplete="off" style="margin-top:2px"><input class="field" name="name" placeholder="Add a part to get, or paste a link"><input class="field" name="price" placeholder="$" style="width:64px"><button class="btn sm primary">Add</button></form>` : ''}
       <div class="row" style="margin-top:8px;flex-wrap:nowrap">${moveMenu()}<span class="spacer"></span>${sel === root ? '' : `<button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
     </div>`;
   };
@@ -2934,7 +2955,7 @@ function renderDiag(el, t, c) {
       <div class="dg-side">${inspector()}
         <div class="dg-sub">Possible causes <span class="faint">${S.length}</span></div>
         ${S.map(s => `<div class="dg-s st-${esc(s.st || 'open')}${t.sel === s.n.id ? ' sel' : ''}" data-n="${esc(s.n.id)}" draggable="${ro ? 'false' : 'true'}"><span class="dg-dot"></span>
-          <span class="grow" title="${esc(pathText(c, s.n))}">${esc(s.n.text) || '<span class="faint">(empty)</span>'}<small>${s.n.parent ? esc(pathText(c, s.n).split(' › ').pop()) : 'not in the chart yet: drag it onto a box (or a group\'s check)'}</small></span>
+          <span class="grow" title="${esc(pathText(c, s.n))}">${esc(s.n.text) || '<span class="faint">(empty)</span>'}<small>${s.n.parent ? esc(pathText(c, s.n).split(' › ').pop()) : 'not in the chart yet: drag it onto a box (or a group\'s check)'}</small>${shopBadge(s.n)}</span>
           <select class="field" data-sst="${esc(s.n.id)}">${Object.entries(DSTATUS).map(([k, v]) => `<option value="${k}" ${(s.n.status || '') === k ? 'selected' : ''}>${k ? v : s.auto && s.st ? DSTATUS[s.st] + ' (auto)' : 'Untested'}</option>`).join('')}</select></div>`).join('') || '<div class="empty">None yet. List what it could be here, then drag each onto the check that proves it.</div>'}
         <form class="ck-add" id="dg-newc" autocomplete="off"><input class="field" name="text" placeholder="Add a possible cause, e.g. Bad dimmer switch"><button class="btn sm primary">Add</button></form>
       </div>
@@ -2956,7 +2977,7 @@ function renderDiag(el, t, c) {
   $('#cdel', el).onclick = () => { if (confirm(`Delete “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
   $('#dg-sym', el).onchange = (e) => ws.updateChecklist(c.id, { symptom: e.target.value });
   $('#clog', el).onclick = () => openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', kind: 'repair', status: sum.found.length ? 'done' : 'in-progress',
-    notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c)].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
+    notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c, n => causeShop(n).map(x => x.name + (x.price ? ' ' + x.price : '')))].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
   $('#dg-reset', el).onclick = () => {
     if (!confirm('Forget every answer, tick and cause status? The boxes stay.')) return;
     c.nodes.forEach(n => { n.pick = null; n.status = ''; n.done = false; (n.checks || []).forEach(g => { g.res = ''; }); });
@@ -3083,7 +3104,36 @@ function renderDiag(el, t, c) {
     const act = (a, fn) => { const b = $(`[data-a=${a}]`, ins); if (b) b[b.tagName === 'SELECT' || b.type === 'checkbox' ? 'onchange' : 'onclick'] = fn; };
     act('yn', change(() => { addKid('Yes', 'test', ''); addKid('No', 'test', ''); }));
     act('adone', change(() => { sel.done = !sel.done; }));
-    act('shop', () => { ws.addShop({ name: sel.text || 'Part', kind: 'part', part: c.part || null, notes: c.title, ...(c.project ? { project: c.project } : {}) }); toast('Added to the shopping list'); });
+    // parts for a possible cause: the car part, and shopping items (linked from the list or added here)
+    const cp = $('#dg-cpart', ins);
+    if (cp) cp.replaceWith(partPicker({ value: sel.part || '', placeholder: c.part ? `— same as the checklist (${pname(c.part)}) —` : '— none — type to search',
+      onChange: (id) => { if (ro) return; sel.part = id || null; save(); } }));
+    const linkShop = (id) => { const n = byId(ws.checklists.find(x => x.id === c.id) || c, sel.id); if (n && id && !(n.shop ||= []).includes(id)) n.shop.push(id); };
+    act('linkshop', change((e) => linkShop(e.target.value)));
+    $$('[data-unshop]', ins).forEach(b => b.onclick = change(() => { sel.shop = (sel.shop || []).filter(x => x !== b.dataset.unshop); }));
+    $$('[data-shst]', ins).forEach(x => x.onchange = () => { if (ro) return; ws.updateShop(x.dataset.shst, { status: x.value }); rr(); });
+    $$('[data-openshop]', ins).forEach(x => x.onclick = () => openShopping());
+    const as = $('.dg-addshop', ins);
+    if (as) as.onsubmit = async (e) => {
+      e.preventDefault();
+      const v = as.name.value.trim() || sel.text.trim(), price = as.price.value.trim();   // empty = the cause's own name
+      if (!v || ro) return;
+      const base = { kind: 'part', part: sel.part || c.part || null, notes: [c.title, sel.text].filter(Boolean).join(': '), ...(c.project ? { project: c.project } : {}) };
+      let f = { name: v, price };
+      if (isLink(v)) {
+        as.name.disabled = true;
+        const r = await lookupLink(v);
+        const ok = !(r.error || r.blocked || r.note);
+        const g = ok ? linkFields(r, r.choices?.length === 1 ? r.choices[0] : null) : null;
+        f = { name: g?.name || sel.text || 'Part', price: price || g?.price || '', url: cleanUrl(v), source: g?.source || sourceOf(v) || '',
+          ...(g ? { pn: g.pn, img: g.img } : {}), ...(g?.notes ? { notes: base.notes + ' · ' + g.notes } : {}) };
+        if (!ok) toast(r.note || (r.blocked ? 'That store blocks lookups: fill in the name and price on the shopping list' : 'Link: ' + r.error));
+      }
+      const it = ws.addShop({ ...base, ...f });
+      linkShop(it.id);
+      save(); rr();
+      $('.dg-addshop [name=name]', el)?.focus();
+    };
     act('move', (e) => {
       const v = e.target.value;
       if (!v || ro) return;

@@ -108,8 +108,12 @@ project page or under a part's Notes & lists makes a troubleshooting checklist: 
 - **Drag boxes around** when the real order changes: onto another box = hang it (with what's under it) under that box; onto a line's label =
   move just that step into that spot in the order (what came after it closes up behind it); onto **Start** = do it first. On a phone, use
   **Move it…** in the box's panel. Moves that make no loop-free sense (a box under its own branch) are refused.
-- **Log in history** writes the symptom, the checks you answered, what you found and what you ruled out into a service history job.
-  A found part can go straight to the shopping list.
+- **Parts for a cause**: in a possible cause's panel, **Parts to get** links parts to it. Pick one that's already on the shopping list, or
+  add one right there (a name and price, or paste a product link to fill it in; Add with the box empty uses the cause's name). Added parts go
+  on the shopping list too. Change their status (To buy / Ordered / Have it) from the cause, or ✕ to unlink (it stays on the list). The cause's
+  box and its row in the list show 🛒 with the parts and their total. **Car part** says which part of the car the cause is in; new parts get it.
+- **Log in history** writes the symptom, the checks you answered, what you found (with its linked parts) and what you ruled out into a
+  service history job.
 
 ## Service history
 Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
