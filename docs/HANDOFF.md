@@ -90,8 +90,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     link to http(s). Then: **co-owners for tools** ("certain things are shared when working on a project"), and **scan photos / PDFs of
     service reports into the service history**, formatted like a normal entry and **searchable**. The owner is fine with storing the images on
     the NAS and using compute. → `coowners` (§5 Toolbox), `data/cars/<car>/files/` + `scan.js` (§5 Service report files).
-22. Scan fixes on a real invoice (shop / advisor, totals, dates, junk words, matched parts) and two buttons in the job form (📄 Scan a report /
-    📷 Add photos). Then: **shopping items shared between people** ("bought by me but lives at X's garage, it's our part", or "floats
+22. Scan fixes on a real invoice (shop / advisor, totals, dates, junk words, matched parts) and two buttons in the job form (Scan a report /
+    Add photos). Then: **shopping items shared between people** ("bought by me but lives at X's garage, it's our part", or "floats
     between us"), **groups** with a group toolbox ("me and the guys use each other's tools all the time"), and the timeline line ran through
     the year labels (fixed: `.tl-year` covers it). The owner chose to list shared parts in a **Parts** section of the toolbox (§5 Toolbox).
     Later: filter the shopping list by project(s).
@@ -135,6 +135,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     also drag the steps of a normal checklist → node types `action` / `group`, `moveNode`, drag and drop + Move menu (§5, §7).
 32. **Link a part to a possible cause**, "as I may already have the part in the shopping list or I want to add it directly to the cause" →
     a cause's `shop` (shopping item ids: link one from the list or add one in the cause's panel) and `part` (car part) (§5, §7).
+33. Design cleanup: **"get rid of the emojis and use line icons"** like the ones beside the project page's section titles → every emoji in
+    the UI is now a line icon from `I` (§7 Styling); AGENTS.md says so too.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -156,7 +158,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
 | Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
 | Checklists (per part, progress, reorder, paste many lines) | done |
-| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts to get per cause (link from the shopping list or add there; 🛒 badge with total); in Checklists, project pages, the Part tab and post-its | done |
+| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts to get per cause (link from the shopping list or add there; cart badge with total); in Checklists, project pages, the Part tab and post-its | done |
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
@@ -191,9 +193,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
 | **Tool sharing**: share single tools or the whole toolbox with other accounts; their toolbox lists them under "Shared with you" with who bought them; shared tools count as "you have one" in every hint and can go on projects | done |
 | **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
-| **Scanned service reports**: 📄 Scan a report (photos / PDFs → OCR / PDF text in the browser → a filled-in history entry), attachments in the job form, previews + scanned text on entries, search over the text (history search box, left filter, Ctrl+K) | done (tested with a canvas-drawn invoice photo and a generated text PDF; not yet with real phone photos) |
+| **Scanned service reports**: Scan a report (photos / PDFs → OCR / PDF text in the browser → a filled-in history entry), attachments in the job form, previews + scanned text on entries, search over the text (history search box, left filter, Ctrl+K) | done (tested with a canvas-drawn invoice photo and a generated text PDF; not yet with real phone photos) |
 | **Tool co-owners**: Share… › Co-owner; co-owners edit the tool's details through the owner's file and can leave | done |
-| **Parts owned together**: 👥 on a shopping item (owners + kept at) → co-owned entry in the buyer's toolbox, listed under "Parts owned together" for every owner | done (tested with two scratch accounts) |
+| **Parts owned together**: the people button on a shopping item (owners + kept at) → co-owned entry in the buyer's toolbox, listed under "Parts owned together" for every owner | done (tested with two scratch accounts) |
 | **Groups**: Toolbox › Groups… (create / members / leave / delete), share tools into a group, one group-toolbox section per group | done (tested with two scratch accounts) |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
@@ -502,7 +504,7 @@ it, so it's counted in `spent` like any part, and also shows in the project's To
 `<16 hex>.<ext>` + `index.json` (`{ id: { id, name, type, size, created, by } }`). Types are sniffed from the first bytes (JPEG, PNG, WebP,
 GIF, HEIC, PDF; anything else → 400), max 40 MB (`store.FILE_MAX`). History entries reference them in
 `"docs": [{ "id", "thumb" (preview JPEG file id | null), "view" (JPEG copy of a HEIC photo | null; opened instead of the original), "name", "type", "size", "pages", "text" (read text, ≤ 60k chars, editable),
-"scanned": ISO, "note", "kind"?: "photo" }]`. `kind: "photo"` = a job / part photo from the form's 📷 Add photos (no `text` / `pages`
+"scanned": ISO, "note", "kind"?: "photo" }]`. `kind: "photo"` = a job / part photo from the form's Add photos (no `text` / `pages`
 / `scanned`, has `added`; made with `preparePhoto()` in scan.js: preview + HEIC copy, no OCR); no kind = a scanned report. The text lives in the workspace (so search and sync need nothing new); that's why `body_json` allows 32 MB.
 **Reading** is in the browser (`app/js/scan.js`; the server stays stdlib-only and the NAS does no OCR): `readDocument(file, report)` → PDF
 text layer per page via pdf.js 4.10.38 (with `standard_fonts/` + `cmaps/` from the CDN), pages with < 40 characters of text are rendered
@@ -680,7 +682,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   A cause's panel: Car part (`#dg-cpart` → `partPicker`, `n.part`), Parts to get (`.dg-shop` rows: status `[data-shst]` → `ws.updateShop`,
   ✕ `[data-unshop]`), `select[data-a=linkshop]` (`shopAvail(n)`), `.dg-addshop` (name + price or a pasted link via `lookupLink` /
   `linkFields`; empty = the cause's text; `ws.addShop` with kind part, the cause's / checklist's part, project, notes "<title>: <cause>").
-  `causeShop(n)` = the linked items; `shopBadge(n)` = the 🛒 line on cause boxes and suspect rows (`.dg-buy.b-need|ordered|have`).
+  `causeShop(n)` = the linked items; `shopBadge(n)` = the cart line on cause boxes and suspect rows (`.dg-buy.b-need|ordered|have`).
   Made from Checklists (`#nd`), the project page (`newdg`, its goal becomes the symptom) and the Part tab's Notes & lists.
 - Checklist steps: drag by `.ck-grip` (the row is `draggable` only while the grip is held, so text in the contenteditable step can still be
   selected); `drop-above` / `drop-below` show where it lands.
@@ -688,7 +690,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
   (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
 - Toolbox: left tab `toolbox` (`leftToolbox`), doc tab type `toolbox` (`openToolbox({focus})`, `renderToolbox`: add form with link lookup, editable
-  table, "From" / "Projects" columns), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("🧰 In your toolbox" / "you already have …").
+  table, "From" / "Projects" columns), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("In your toolbox" / "you already have …", with the toolbox icon).
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
   (`toolSel`, `toolHints` = owned tools the project's parts call for, `addProjectTool`); the project's "add a part or tool to get" form has a type,
   and asks to use the owned tool instead when you add a Tool you already have. `refreshToolboxViews()` redraws on toolbox changes.
@@ -697,7 +699,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `.owner-tag` for who bought them. Shared tools show "(bob's)" in pickers and hints. `shareName(u)` names "group:<id>" entries.
   Page order: your tools, **Parts owned together** (`#tbparts`, `keptSel(people)` picker), one section per group (`.tb-gh`, `groupTools`,
   **Share tools into it…** → `shareIntoGroup(gid)`), Co-owned with others (with a kept-at picker), Shared with you. **Groups…** →
-  `manageGroups()`. Shopping rows: 👥 (`data-a=own`) → `shareShopItem(s, done)` (owners, kept at, "tick a whole group"), line `ownNote(s)`.
+  `manageGroups()`. Shopping rows: people button (`data-a=own`) → `shareShopItem(s, done)` (owners, kept at, "tick a whole group"), line `ownNote(s)`.
 - Shared cars: `carPeople()`, `youOr(u)`, `spentSplit(pairs, inline)` (`.spent-split` lines "You / bob / Not marked" under a total),
   `buyerSel(val, attrs)` ("bought by" / "paid by" select). Used by the shopping table (under Status), project page rows (`data-shopbuy`),
   the history form ("Paid by") and cards ("paid by …"), and the totals on the shopping list, project board, project page and history.
@@ -727,7 +729,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `rankParts()` in parts.js so clip.html uses it too). `partPicker()` is the searchable part field (`.value`, `.setSuggest(ids)`), grouped by layer; **every part list uses it** (no plain
   `<select>` of parts): shopping add form + rows, the checklist's part, and – with `adder: true, exclude: [ids]` (empties after each pick,
   hides parts already listed) – a note's "+ link part", the history form's and the project's "+ part".
-- Manual page → project: `renderPage` has `#pa-pj` ("+ Add to project" / "⚑ In N projects") → `pickProject(ref, onChange)` modal;
+- Manual page → project: `renderPage` has `#pa-pj` ("+ Add to project" / flag icon + "In N projects") → `pickProject(ref, onChange)` modal;
   `renderProject` lists them under "Manual pages" (`data-page` opens, `data-unman` removes).
 - Phone: `bindPhone()` (end of `bindChrome`), `PHONE` media query (max-width 760px), `isPhone()`, `setPane('left'|'center'|'right')` sets
   `body[data-pane]` (CSS shows that area only) and the bottom nav `#mnav`. `showTab` → center, `setProp(tab, reveal)` → right; `selectPart`
@@ -896,6 +898,12 @@ text: `#ffcd05` dark, `#8f6c00` light, since yellow text is unreadable on white)
 **Icons** were resized from the artwork in `docs/brand/` in a browser canvas (no Pillow on the laptop; the old `tools/make_icons.py` that drew a
 car icon is gone). The maskable icon redraws the gradient (`rgb(150,0,225)` centre → `rgb(60,165,0)` at the corners, radial) with the logo at
 ~65 % so Android's circle mask doesn't cut it.
+**Icons**: line icons only, no emojis (owner request 33). `I` (top of main.js) holds 24×24 SVG paths drawn with `stroke: currentColor`
+(global `svg` rule: 14 px, stroke 1.7; smaller in `.btn`, `.tab`, `.hbtn`, `.mini`). `ic(key)` = `<span class="li-ic">` for an icon in front
+of text in lists / rows (13 px, `--text2`; it takes the text colour in `.tb-note`, `.dg-buy`, group headings and post-its, whose paper is a
+fixed colour). Icons beyond the left tabs: `diag` (troubleshooting), `people`, `pin`, `trash`, `doc` (scan), `camera`, `clip`, `box`
+(ordered), `target` (show on the car / select), `pencil`. `.stable td.name > div.small` is block (not flex) so an icon + text wraps as one line.
+The offline page in `sw.js` draws the car icon inline. Plain text marks (✕ ✓ ↗ ▸ ▾ arrows) stay as text.
 Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner rows, `.sticky` post-its (`.shop` = green, default yellow, pin = red, shop pin = blue).
 **Gotcha:** global `svg { width:14px; height:14px }` – any larger SVG needs an explicit CSS size (the gizmo has one).
 **Light / dark theme** (View › Light theme): every gray and pastel accent is a variable in `:root` (roles like `--line`, `--line-d`, `--sub`,
@@ -1082,7 +1090,7 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   type in a box's text then click straight into the Symptom field (the typing must stay). At ~1600 px with both side panels open the side panel
   goes under the chart; at 375 px nothing sticks out sideways. Drag a Goal / Notes box taller, switch tabs and back → same height.
   Parts for a cause: link a shopping item from the cause's panel, add one by name + price, one with the box empty (cause's name) and one by
-  a pasted Amazon link (blocked → url / source / ASIN kept, toast); the box and suspect row show 🛒 + total; status from the cause shows on
+  a pasted Amazon link (blocked → url / source / ASIN kept, toast); the box and suspect row show the cart icon + total; status from the cause shows on
   the list; ✕ unlinks; a car part saves on the node; Found + Log in history → "Parts: …" under Found.
   Part 2: first box → Action, add a Group (two checks, + cause on each), an action and a second group under it; tick Done, mark checks OK /
   Bad in the boxes (way on / causes light up or fade); drag an action onto the line above another box (real mouse drags work in the browser
@@ -1098,7 +1106,7 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Groups / parts owned together (two scratch accounts made through Manage accounts, driven with urllib + a cookie jar): bob creates a group
   with jim → both `GET /api/groups`; a tool with `shares: ["group:<id>"]` reaches jim with `groups: [id]`; a `kind: "part"` in `shareAll`
   doesn't reach jim unless he co-owns it; jim can add people but gets 403 removing them or deleting; after jim leaves, `groups` is empty.
-  In the app: 👥 on a shopping item → tick bob, kept at bob's → Have it → it's under Parts owned together for both; change Kept at in the
+  In the app: the people button on a shopping item → tick bob, kept at bob's → Have it → it's under Parts owned together for both; change Kept at in the
   toolbox, edit the shopping item → the toolbox value stays. Delete the test accounts afterwards (that also takes them out of groups).
 - Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
   never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without

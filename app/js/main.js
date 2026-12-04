@@ -87,7 +87,19 @@ const I = {
   history: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
   projects: '<svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>',
   toolbox: '<svg viewBox="0 0 24 24"><path d="M3 9h18v11H3z"/><path d="M8 9V6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v3M3 14h18M10 14v2h4v-2"/></svg>',
+  diag: '<svg viewBox="0 0 24 24"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6z"/><path d="M12 8v4M6 16v-4h12v4"/></svg>',
+  people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.4M18 14.5a6 6 0 0 1 3 5.5"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+  doc: '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>',
+  camera: '<svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
+  clip: '<svg viewBox="0 0 24 24"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.4 7.4a1.7 1.7 0 0 1-2.4-2.4L14.5 7.6"/></svg>',
+  box: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
 };
+// a line icon inline with text (lists, rows, buttons); k = a key of I
+const ic = (k) => `<span class="li-ic">${I[k] || ''}</span>`;
 
 // ================================================================ state
 const manual = new Manual();
@@ -1210,7 +1222,7 @@ function linkedCounts(pid) {
 }
 function miniBadges(pid) {
   const k = linkedCounts(pid);
-  return `${k.n ? `<span class="mini n" title="notes">${k.n}</span>` : ''}${k.c ? `<span class="mini c" title="checklists">☑${k.c}</span>` : ''}${k.s ? `<span class="mini s" title="shopping items">$${k.s}</span>` : ''}`;
+  return `${k.n ? `<span class="mini n" title="notes">${k.n}</span>` : ''}${k.c ? `<span class="mini c" title="checklists">${I.checklists}${k.c}</span>` : ''}${k.s ? `<span class="mini s" title="shopping items">$${k.s}</span>` : ''}`;
 }
 
 function leftOutliner(el, q = '') {
@@ -1350,7 +1362,7 @@ function leftNotes(el, q = '') {
     if (!notes.length) list.innerHTML = '<div class="empty">No notes yet.</div>';
     for (const n of notes) {
       const parts = (n.parts || []).map(id => pname(id)).filter(Boolean);
-      const row = h(`<div class="li li-col ${state.active === 'note:' + n.id ? 'active' : ''}"><span>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</span>
+      const row = h(`<div class="li li-col ${state.active === 'note:' + n.id ? 'active' : ''}"><span>${n.pinned ? ic('pin') : ''}${esc(n.title || 'Untitled')}</span>
         <span class="sub">${timeAgo(n.updated)}${n.tags.length ? ' · ' + n.tags.map(t => '#' + esc(t)).join(' ') : ''}${parts.length ? ' · ' + esc(parts.join(', ')) : ''}</span></div>`);
       row.onclick = () => openNote(n.id);
       list.append(row);
@@ -1377,7 +1389,7 @@ function leftChecklists(el) {
   if (!ws.checklists.length) list.innerHTML = '<div class="empty">No checklists yet. Open a manual procedure and press “Make checklist from steps”, or + Troubleshoot to work out what\'s wrong.</div>';
   for (const c of ws.checklists) {
     const s = ckSum(c);
-    const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${isDiag(c) ? '<span class="dg-tag">◆</span> ' : ''}${esc(c.title)}</span>
+    const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${isDiag(c) ? ic('diag') : ''}${esc(c.title)}</span>
       <span class="sub">${esc(s.text)}${c.part ? ' · ' + esc(pname(c.part)) : ''}</span>
       <div class="progress" style="width:100%;margin:3px 0 0;height:3px"><div style="width:${s.pct * 100}%"></div></div></div>`);
     row.onclick = () => openChecklist(c.id);
@@ -1473,7 +1485,7 @@ function renderToolbox(el, t) {
       Share a tool (or your whole toolbox) with a friend and it shows up in their toolbox as yours, so they don't buy it again.
       Make a friend a <b>co-owner</b> of a tool you bought together: it's in both toolboxes and either of you can edit it.
       Put your crew in a <b>group</b> and share tools into it: everyone in it sees them in that group's toolbox.
-      Parts you own together with someone (👥 on a shopping list item) are listed under <b>Parts owned together</b>, with whose garage they're in.</div>
+      Parts you own together with someone (the ${ic('people')} button on a shopping list item) are listed under <b>Parts owned together</b>, with whose garage they're in.</div>
     <div class="shop-summary">
       <div class="stat"><b>${toolbox.tools.length}</b><span>tools</span></div>
       <div class="stat"><b>${fmtMoney(total)}</b><span>paid for them</span></div>
@@ -1495,9 +1507,9 @@ function renderToolbox(el, t) {
     <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th><th>Shared with</th><th></th></tr></thead><tbody id="tbbody"></tbody></table>
     ${xs.length ? '' : `<div class="empty">${toolbox.tools.length ? 'No tool matches.' : 'No tools yet. Add the ones you own above.'}</div>`}
     ${parts.length ? `<h3 class="tb-h">Parts owned together</h3>
-      <div class="small" style="margin:-4px 0 6px">Parts bought for (or with) someone else: mark them with 👥 on a shopping list item. They're in each owner's toolbox, even if the car isn't shared.</div>
+      <div class="small" style="margin:-4px 0 6px">Parts bought for (or with) someone else: mark them with ${ic('people')} on a shopping list item. They're in each owner's toolbox, even if the car isn't shared.</div>
       <table class="stable"><thead><tr><th>Part</th><th>Owned by</th><th>Kept at</th><th>Paid</th><th>From</th><th></th></tr></thead><tbody id="tbparts"></tbody></table>` : ''}
-    ${groups.map(g => { const gx = toolbox.groupTools(g.id).filter(sq); return `<h3 class="tb-h tb-gh">👥 ${esc(g.name)} <span class="small faint">${g.members.map(youOr).map(esc).join(', ')}</span>
+    ${groups.map(g => { const gx = toolbox.groupTools(g.id).filter(sq); return `<h3 class="tb-h tb-gh">${ic('people')}${esc(g.name)} <span class="small faint">${g.members.map(youOr).map(esc).join(', ')}</span>
       <span class="spacer"></span><button class="btn sm" data-gshare="${esc(g.id)}">Share tools into it…</button></h3>
       ${gx.length ? `<table class="stable"><thead><tr><th>Tool</th><th>Whose</th><th>Brand</th><th>Notes</th><th>Paid</th><th>From</th></tr></thead><tbody data-gbody="${esc(g.id)}"></tbody></table>`
         : `<div class="small faint">${q ? 'No tool matches.' : 'Nothing shared into this group yet. Share your tools into it so the others can see what you have.'}</div>`}`; }).join('')}
@@ -1640,7 +1652,7 @@ async function shareTools(x) {
     for (const g of toolbox.groups) {
       const key = 'group:' + g.id, whole = all.includes(key);
       const on = x ? whole || (tl?.shares || []).includes(key) : whole;
-      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''} ${x && whole ? 'disabled' : ''}><span style="flex:1">👥 ${esc(g.name)}<small>${x && whole ? 'your whole toolbox is shared into it' : `group: ${g.members.filter(u => u !== me.user).map(esc).join(', ') || 'just you'}`}</small></span></label>`);
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''} ${x && whole ? 'disabled' : ''}><span style="flex:1">${ic('people')}${esc(g.name)}<small>${x && whole ? 'your whole toolbox is shared into it' : `group: ${g.members.filter(u => u !== me.user).map(esc).join(', ') || 'just you'}`}</small></span></label>`);
       $('input', r).onchange = (e) => {
         const cur = new Set(x ? tl?.shares || [] : all);
         if (e.target.checked) cur.add(key); else cur.delete(key);
@@ -1918,7 +1930,7 @@ function renderStickies() {
   }));
   if (shop.length) cards.push(() => {
     const total = shop.reduce((a, s) => a + money(s.price) * (s.qty || 1), 0);
-    const el = h(`<div class="sticky shop"><span class="pin"></span><span class="kind">shopping</span><h4>To buy</h4><ul>${shop.slice(0, 6).map(s => `<li><span>${s.status === 'ordered' ? '📦 ' : ''}${esc(s.name.slice(0, 46))}</span><span class="pr">${esc(s.price || '')}</span></li>`).join('')}</ul><div class="foot"><span>${shop.length} item${shop.length > 1 ? 's' : ''}${total ? ' · ' + fmtMoney(total) : ''}</span><span>list ›</span></div></div>`);
+    const el = h(`<div class="sticky shop"><span class="pin"></span><span class="kind">shopping</span><h4>To buy</h4><ul>${shop.slice(0, 6).map(s => `<li><span>${s.status === 'ordered' ? ic('box') : ''}${esc(s.name.slice(0, 46))}</span><span class="pr">${esc(s.price || '')}</span></li>`).join('')}</ul><div class="foot"><span>${shop.length} item${shop.length > 1 ? 's' : ''}${total ? ' · ' + fmtMoney(total) : ''}</span><span>list ›</span></div></div>`);
     el.onclick = () => openShopping();
     return el;
   });
@@ -2256,13 +2268,13 @@ function renderLinks() {
   box.innerHTML = '';
   if (!pjs.length && !notes.length && !cks.length && !shop.length) box.innerHTML = '<div class="empty" style="padding:4px 2px">Nothing yet. Projects on this part, notes that link it with [[…]], its checklists and its shopping items show here and as post-its in the 3D view.</div>';
   const list = h(`<div class="mlist"></div>`);
-  pjs.forEach(p => { const r = h(`<div class="mi">🎯 ${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
-  notes.forEach(n => { const r = h(`<div class="mi">📝 ${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
-  cks.forEach(c => { const r = h(`<div class="mi">${isDiag(c) ? '◆' : '☑'} ${esc(c.title)}<small>${esc(ckSum(c).text)}</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
-  shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${esc(s.status)}">${esc(s.status)}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
+  pjs.forEach(p => { const r = h(`<div class="mi">${ic('projects')}${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
+  notes.forEach(n => { const r = h(`<div class="mi">${ic('notes')}${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
+  cks.forEach(c => { const r = h(`<div class="mi">${ic(isDiag(c) ? 'diag' : 'checklists')}${esc(c.title)}<small>${esc(ckSum(c).text)}</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
+  shop.forEach(s => { const r = h(`<div class="mi">${ic('shopping')}${esc(s.name)}<small class="status-${esc(s.status)}">${esc(s.status)}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
   box.append(list);
   // something wrong with this part: a troubleshooting flowchart (no room for a 5th button in the header's button group)
-  const dg = h(`<button class="btn sm" style="margin-top:4px" title="A troubleshooting flowchart: checks, their answers and what it could be">◆ Troubleshoot this part</button>`);
+  const dg = h(`<button class="btn sm" style="margin-top:4px" title="A troubleshooting flowchart: checks, their answers and what it could be">${I.diag} Troubleshoot this part</button>`);
   dg.onclick = () => newTroubleshooting({ title: pname(id) + ' – troubleshooting', part: id });
   box.append(dg);
 }
@@ -2420,7 +2432,7 @@ function propsPaint(sc) {
     <div class="row" style="margin-top:6px"><select class="field" id="ov-add" style="flex:1"><option value="">+ Override a panel…</option>${paintable.filter(x => !p.overrides[x.id]).map(x => `<option value="${x.id}">${esc(pname(x.id))}</option>`).join('')}</select></div>`;
   const ovl = $('#ovl', o);
   for (const [pid, col] of ovs) {
-    const row = h(`<div class="prop"><label title="${esc(pname(pid))}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pname(pid))}</label><div class="colorrow"><input type="color" value="${esc(col)}"><button class="hbtn" title="Select">⌖</button><button class="hbtn" title="Remove override">✕</button></div></div>`);
+    const row = h(`<div class="prop"><label title="${esc(pname(pid))}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(pname(pid))}</label><div class="colorrow"><input type="color" value="${esc(col)}"><button class="hbtn" title="Select">${I.target}</button><button class="hbtn" title="Remove override">✕</button></div></div>`);
     $('input', row).oninput = (e) => { p.overrides[pid] = e.target.value; viewer.applyPaint(p); carChanged(); };
     $$('.hbtn', row)[0].onclick = () => selectPart(pid, { focus: true });
     $$('.hbtn', row)[1].onclick = () => { delete p.overrides[pid]; delete p.overrideFinish?.[pid]; viewer.applyPaint(p); carChanged(); renderProps(); };
@@ -2559,7 +2571,7 @@ async function renderPage(el, t) {
   });
   $('#pa-note', el).onclick = () => pickNote(`[[page:${t.m}:${t.p}|${pg.title}]]`);
   const pjBtn = $('#pa-pj', el);
-  const pjLabel = () => { const n = ws.projectsWithPage(t.m, t.p).length; pjBtn.textContent = n ? `⚑ In ${n} project${n > 1 ? 's' : ''}` : '+ Add to project'; pjBtn.classList.toggle('primary', !!n); };
+  const pjLabel = () => { const n = ws.projectsWithPage(t.m, t.p).length; pjBtn.innerHTML = n ? `${I.projects} In ${n} project${n > 1 ? 's' : ''}` : '+ Add to project'; pjBtn.classList.toggle('primary', !!n); };
   pjLabel();
   pjBtn.onclick = () => pickProject({ m: t.m, p: t.p, title: pg.title }, pjLabel);
   $('#pa-ck', el).onclick = () => {
@@ -2651,8 +2663,8 @@ function renderNote(el, t) {
     <div class="editor-head">
       <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(n.title)}" placeholder="Title">
         <div class="grp" id="nmode"><button data-m="edit">Edit</button><button data-m="split">Split</button><button data-m="read">Read</button></div>
-        <button class="hbtn" id="npin" title="Pin to top">${n.pinned ? '📌' : '📍'}</button>
-        <button class="hbtn" id="ndel" title="Delete note">🗑</button></div>
+        <button class="hbtn${n.pinned ? ' on' : ''}" id="npin" title="${n.pinned ? 'Unpin' : 'Pin to top'}">${I.pin}</button>
+        <button class="hbtn" id="ndel" title="Delete note">${I.trash}</button></div>
       <div class="chips" id="nchips"></div>
     </div>
     <div class="editor-split mode-${mode}">
@@ -2717,9 +2729,9 @@ function wikiAutocomplete(ta) {
   if (!m) return closeAc();
   const q = m[1].toLowerCase();
   const opts = [
-    ...carParts().filter(p => pname(p.id).toLowerCase().includes(q)).slice(0, 8).map(p => ({ label: '🔧 ' + pname(p.id), ins: `[[part:${p.id}|${pname(p.id)}]]` })),
-    ...ws.notes.filter(n => n.title.toLowerCase().includes(q)).slice(0, 4).map(n => ({ label: '📝 ' + n.title, ins: `[[${n.title}]]` })),
-    ...state.recentPages.filter(r => manual.keys.includes(r.m) && (r.title || '').toLowerCase().includes(q)).slice(0, 5).map(r => ({ label: '📄 ' + r.title, ins: `[[page:${r.m}:${r.p}|${r.title}]]` })),
+    ...carParts().filter(p => pname(p.id).toLowerCase().includes(q)).slice(0, 8).map(p => ({ icon: 'part', label: pname(p.id), ins: `[[part:${p.id}|${pname(p.id)}]]` })),
+    ...ws.notes.filter(n => n.title.toLowerCase().includes(q)).slice(0, 4).map(n => ({ icon: 'notes', label: n.title, ins: `[[${n.title}]]` })),
+    ...state.recentPages.filter(r => manual.keys.includes(r.m) && (r.title || '').toLowerCase().includes(q)).slice(0, 5).map(r => ({ icon: 'page', label: r.title, ins: `[[page:${r.m}:${r.p}|${r.title}]]` })),
   ];
   if (!opts.length) return closeAc();
   closeAc();
@@ -2730,7 +2742,7 @@ function wikiAutocomplete(ta) {
   el.style.top = Math.min(window.innerHeight - 280, r.top + 18 + lines * 21 - ta.scrollTop) + 'px';
   ac = { el, opts, i: 0, start: before.length - m[0].length, ta };
   opts.forEach((o, i) => {
-    const it = h(`<div class="dd-item ${i === 0 ? 'kb' : ''}">${esc(o.label)}</div>`);
+    const it = h(`<div class="dd-item ${i === 0 ? 'kb' : ''}">${o.icon ? ic(o.icon) : ''}${esc(o.label)}</div>`);
     it.onmousedown = (e) => { e.preventDefault(); ac.i = i; acPick(); };
     el.append(it);
   });
@@ -2851,7 +2863,7 @@ const SHOP_ST = [['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']
 const causeShop = (n) => (n?.shop || []).map(id => ws.shopping.find(x => x.id === id)).filter(Boolean);
 const shopAvail = (n) => ws.shopping.filter(x => !(n?.shop || []).includes(x.id))
   .sort((a, b) => (a.status === 'have') - (b.status === 'have') || String(a.name).localeCompare(String(b.name)));
-// short badge for a cause's linked parts: "🛒 Lamp relay $14.07" / "🛒 3 parts $52.10 · 1 have"
+// short badge for a cause's linked parts: "[cart] Lamp relay $14.07" / "[cart] 3 parts $52.10 · 1 have"
 function shopBadge(n) {
   const xs = causeShop(n);
   if (!xs.length) return '';
@@ -2859,7 +2871,7 @@ function shopBadge(n) {
   const st = have === xs.length ? 'have' : xs.some(x => x.status === 'need') ? 'need' : 'ordered';
   const what = xs.length === 1 ? (xs[0].name || 'Part').slice(0, 28) : `${xs.length} parts`;
   const tail = xs.length === 1 ? (st !== 'need' ? ' · ' + SHOP_ST.find(([k]) => k === st)[1].toLowerCase() : '') : have ? ` · ${have} have` : '';
-  return `<span class="dg-buy b-${st}" title="${esc(xs.map(x => `${x.name || 'Part'}${x.price ? ' ' + x.price : ''} (${SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status})`).join('\n'))}">🛒 ${esc(what)}${sum ? ' ' + fmtMoney(sum) : ''}${esc(tail)}</span>`;
+  return `<span class="dg-buy b-${st}" title="${esc(xs.map(x => `${x.name || 'Part'}${x.price ? ' ' + x.price : ''} (${SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status})`).join('\n'))}">${ic('shopping')}${esc(what)}${sum ? ' ' + fmtMoney(sum) : ''}${esc(tail)}</span>`;
 }
 function renderDiag(el, t, c) {
   const ro = !canEdit();
@@ -2932,7 +2944,7 @@ function renderDiag(el, t, c) {
         <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
         <label><span>Car part <span class="faint">it's in (new parts to get are filed under it)</span></span><span id="dg-cpart"></span></label>
         <div class="dg-sub">Parts to get <span class="faint">on the shopping list</span></div>
-        ${causeShop(sel).map(x => `<div class="dg-shop"><span class="grow" data-openshop title="Open the shopping list">🛒 ${esc(x.name || '(unnamed)')}<small>${[x.price, (+x.qty || 1) > 1 ? '×' + x.qty : '', x.source].filter(Boolean).map(esc).join(' · ')}</small></span>
+        ${causeShop(sel).map(x => `<div class="dg-shop"><span class="grow" data-openshop title="Open the shopping list">${ic('shopping')}${esc(x.name || '(unnamed)')}<small>${[x.price, (+x.qty || 1) > 1 ? '×' + x.qty : '', x.source].filter(Boolean).map(esc).join(' · ')}</small></span>
           <select class="field" data-shst="${esc(x.id)}">${SHOP_ST.map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
           <button class="hbtn" data-unshop="${esc(x.id)}" title="Unlink it (it stays on the shopping list)">✕</button></div>`).join('')}
         ${shopAvail(sel).length ? `<select class="field" data-a="linkshop"><option value="">Link one already on the shopping list…</option>${shopAvail(sel).map(x => `<option value="${esc(x.id)}">${esc(x.name || '(unnamed)')}${x.price ? ' · ' + esc(x.price) : ''} (${esc(SHOP_ST.find(([k]) => k === x.status)?.[1] || x.status)})</option>`).join('')}</select>` : ''}
@@ -3332,7 +3344,7 @@ function historyForm(e, { onSave, onCancel }) {
     <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
     <label class="hfull">Notes<textarea class="field" name="notes" data-size="h-notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
-      <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">📄 Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">📷 Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
+      <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">${I.camera} Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
     <div class="row" style="justify-content:flex-end"><span class="small spacer">${isNew ? '' : `Logged ${esc(fmtStamp(e.created))} · edited ${esc(fmtStamp(e.updated))}`}</span>
       <button type="button" class="btn" data-a="now" title="Set date and time to right now">Now</button>
       <button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${isNew ? 'Add to history' : 'Save'}</button></div>
@@ -3435,7 +3447,7 @@ function renderHistory(el, t) {
     <div id="hnew"></div>
     <div class="filters"><div class="grp" id="hview"><button data-v="timeline" class="${board ? '' : 'on'}">Timeline</button><button data-v="board" class="${board ? 'on' : ''}">Board</button></div>
       ${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
-      <span class="spacer"></span><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">📄 Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
+      <span class="spacer"></span><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
     <div class="h-search"><input class="field" id="hq" placeholder="Search jobs, shops, notes and scanned reports…" value="${esc(t.q || '')}">${t.q ? `<span class="small">${items.length} match${items.length === 1 ? '' : 'es'}</span>` : ''}</div>
     ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(items.filter(e => e.status === st).reduce((a, e) => a + money(e.cost), 0), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
       <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Click a card for its details, updates and edit.</p>` : '<div class="timeline" id="tl"></div>'}
@@ -3514,7 +3526,7 @@ function historyBoard(el, t, items) {
       const c = h(`<div class="pj-card h-card ${esc(e.by)}" draggable="true" data-h="${esc(e.id)}">
         <div class="t">${esc(e.title || '(untitled job)')}</div>
         <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${e.cost ? `<span class="h-cost">${esc(e.cost)}${e.buyer && carPeople().length ? ` <small class="faint">${esc(youOr(e.buyer))}</small>` : ''}</span>` : ''}</div>
-        <div class="m"><span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.project && ws.project(e.project) ? `<span>⚑ ${esc(ws.project(e.project).title)}</span>` : ''}${(e.log || []).length ? `<span>${e.log.length} update${e.log.length > 1 ? 's' : ''}</span>` : ''}${(e.docs || []).length ? `<span title="Attached reports / photos">📎 ${e.docs.length}</span>` : ''}</div>
+        <div class="m"><span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.project && ws.project(e.project) ? `<span>${ic('projects')}${esc(ws.project(e.project).title)}</span>` : ''}${(e.log || []).length ? `<span>${e.log.length} update${e.log.length > 1 ? 's' : ''}</span>` : ''}${(e.docs || []).length ? `<span title="Attached reports / photos">${ic('clip')}${e.docs.length}</span>` : ''}</div>
         ${(e.parts || []).length ? `<div class="chips" style="margin-top:5px">${e.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${e.parts.length > 3 ? `<span class="faint small">+${e.parts.length - 3}</span>` : ''}</div>` : ''}
       </div>`);
       c.ondragstart = (ev) => { ev.dataTransfer.setData('text/x-history', e.id); ev.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); };
@@ -3735,20 +3747,20 @@ function renderProject(el, t) {
     ${spentSplit(s.spentBy, true)}
     <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
     <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
-      ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">📖 ${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
+      ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">${ic('page')}${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button><button class="btn sm" data-a="newdg" title="A troubleshooting flowchart for this project">+ Troubleshoot</button></div>
-      ${L.checklists.map(c => { const s = ckSum(c); return `<div class="pj-row">${expBtn('ck:' + c.id)}<span class="grow" data-open="ck:${esc(c.id)}">${isDiag(c) ? '◆' : '☑'} ${esc(c.title)}</span><span class="small" title="${esc(s.text)}">${esc(s.short)}</span><div class="progress"><div style="width:${s.pct * 100}%"></div></div>${unl('checklists', c.id)}</div>${expBody('ck:' + c.id)}`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
+      ${L.checklists.map(c => { const s = ckSum(c); return `<div class="pj-row">${expBtn('ck:' + c.id)}<span class="grow" data-open="ck:${esc(c.id)}">${ic(isDiag(c) ? 'diag' : 'checklists')}${esc(c.title)}</span><span class="small" title="${esc(s.text)}">${esc(s.short)}</span><div class="progress"><div style="width:${s.pct * 100}%"></div></div>${unl('checklists', c.id)}</div>${expBody('ck:' + c.id)}`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
-      ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${carPeople().length && x.status !== 'need' ? buyerSel(x.buyer || '', `class="field" data-shopbuy="${esc(x.id)}" title="Who bought it"`) : ''}${unl('shopping', x.id)}</div>`).join('')}
+      ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">${ic('shopping')}${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${carPeople().length && x.status !== 'need' ? buyerSel(x.buyer || '', `class="field" data-shopbuy="${esc(x.id)}" title="Who bought it"`) : ''}${unl('shopping', x.id)}</div>`).join('')}
       <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><select class="field" name="kind" style="width:auto"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
     <div class="pj-sec"><div class="pj-sec-h">${I.toolbox} Tools <span class="faint">${(p.tools || []).length + L.shopping.filter(x => x.kind === 'tool').length}</span><span class="spacer"></span>${toolSel(p, L)}<button class="btn sm" data-a="toolbox">Toolbox</button></div>
       ${(p.tools || []).map(r => { const x = toolbox.tool(r.id); const forThis = !x?.owner && x?.from?.project === p.id && x?.from?.car === car.id; const whose = x?.owner || (r.owner && r.owner !== me.user ? r.owner : '');
-        return `<div class="pj-row"><span class="grow" data-tool="${esc(r.id)}">🧰 ${esc(x?.name || r.name)}${whose ? ` <span class="owner-tag">${x?.co ? 'co-owned with ' + esc(whose) : esc(whose) + "'s"}</span>` : ''}</span><span class="small">${!x ? (whose ? `in ${esc(whose)}'s toolbox · $0 here` : 'not in your toolbox') : forThis ? `bought for this project${x.price ? ' · ' + esc(x.price) : ''}` : x.co ? 'co-owned · $0 here' : x.owner ? 'shared with you · $0 here' : 'owned · $0 here'}</span><button class="hbtn" data-untool="${esc(r.id)}" title="Take it off this project">✕</button></div>`; }).join('')}
-      ${L.shopping.filter(x => x.kind === 'tool').map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}</span><span class="small">${x.status === 'need' ? 'to buy' : `bought for this project${x.buyer && carPeople().length ? ' by ' + esc(youOr(x.buyer).replace(/^You$/, 'you')) : ''}`}${x.price ? ' · ' + esc(x.price) : ''}</span></div>`).join('')}
+        return `<div class="pj-row"><span class="grow" data-tool="${esc(r.id)}">${ic('toolbox')}${esc(x?.name || r.name)}${whose ? ` <span class="owner-tag">${x?.co ? 'co-owned with ' + esc(whose) : esc(whose) + "'s"}</span>` : ''}</span><span class="small">${!x ? (whose ? `in ${esc(whose)}'s toolbox · $0 here` : 'not in your toolbox') : forThis ? `bought for this project${x.price ? ' · ' + esc(x.price) : ''}` : x.co ? 'co-owned · $0 here' : x.owner ? 'shared with you · $0 here' : 'owned · $0 here'}</span><button class="hbtn" data-untool="${esc(r.id)}" title="Take it off this project">✕</button></div>`; }).join('')}
+      ${L.shopping.filter(x => x.kind === 'tool').map(x => `<div class="pj-row"><span class="grow" data-open="shop:">${ic('shopping')}${esc(x.name || '(unnamed)')}</span><span class="small">${x.status === 'need' ? 'to buy' : `bought for this project${x.buyer && carPeople().length ? ' by ' + esc(youOr(x.buyer).replace(/^You$/, 'you')) : ''}`}${x.price ? ' · ' + esc(x.price) : ''}</span></div>`).join('')}
       ${toolHints(p, L)}
       ${(p.tools || []).length || L.shopping.some(x => x.kind === 'tool') ? '' : '<div class="empty">No tools yet. Add the ones you own from your toolbox (they cost this project nothing). Tools you need to buy go under Parts &amp; tools to get as type Tool; they count in the spending and join your toolbox once bought.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.notes} Notes <span class="faint">${L.notes.length}</span><span class="spacer"></span>${linkSel('notes', 'note')}<button class="btn sm" data-a="newnote">+ New note</button></div>
-      ${L.notes.map(n => `<div class="pj-row">${expBtn('note:' + n.id)}<span class="grow" data-open="note:${esc(n.id)}">📝 ${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>${expBody('note:' + n.id)}`).join('') || '<div class="empty">No notes yet.</div>'}</div>
+      ${L.notes.map(n => `<div class="pj-row">${expBtn('note:' + n.id)}<span class="grow" data-open="note:${esc(n.id)}">${ic('notes')}${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>${expBody('note:' + n.id)}`).join('') || '<div class="empty">No notes yet.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.history} Work logged <span class="faint">${L.history.length}</span><span class="spacer"></span>${linkSel('history', 'entry')}<button class="btn sm" data-a="log">+ Log a job</button></div>
       ${L.history.map(e => `<div class="pj-row"><span class="grow" data-open="hist:${esc(e.id)}">${esc(e.title || '(untitled job)')}</span><span class="small">${esc(fmtDate(e.date))}${e.cost ? ' · ' + esc(e.cost) : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status] || e.status) : ''}</span>${unl('history', e.id)}</div>`).join('') || '<div class="empty">Nothing logged yet. Jobs logged here also go in the service history.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">Progress log</div>
@@ -3804,7 +3816,7 @@ function renderProject(el, t) {
   $$('[data-shopbuy]', el).forEach(x => x.onchange = () => { ws.updateShop(x.dataset.shopbuy, { buyer: x.value }); rerender(); });
   $$('.pj-link', el).forEach(x => x.onchange = () => { if (x.value) { ws.setProject(x.dataset.k, x.value, p.id); rerender(); } });
   $$('[data-unlink]', el).forEach(b => b.onclick = () => { const [k, id] = b.dataset.unlink.split(':'); ws.setProject(k, id, null); rerender(); });
-  $$('[data-page]', el).forEach(r => r.onclick = () => { const [m, pg] = r.dataset.page.split(':'); openPage(m, +pg, r.textContent.replace('📖', '').trim()); });
+  $$('[data-page]', el).forEach(r => r.onclick = () => { const [m, pg] = r.dataset.page.split(':'); openPage(m, +pg, r.textContent.trim()); });
   $$('[data-unman]', el).forEach(b => b.onclick = () => { const [m, pg] = b.dataset.unman.split(':'); ws.toggleProjectManual(p.id, { m, p: +pg }); rerender(); });
   act('toolbox', () => openToolbox());
   $$('.pj-toolsel', el).forEach(x => x.onchange = () => { const tl = toolbox.tool(x.value); if (tl) { addProjectTool(p, tl); rerender(); } });
@@ -4020,13 +4032,13 @@ async function fillShopFromLink(s, url) {
 function toolNote(s, pad) {
   if (s.kind !== 'tool') return '';
   const mine = car && toolbox.fromShop(car.id, s.id);
-  if (mine) return `<div class="small tb-note" style="padding-left:${pad}px">🧰 In your toolbox</div>`;
+  if (mine) return `<div class="small tb-note" style="padding-left:${pad}px">${ic('toolbox')}In your toolbox</div>`;
   const co = car && toolbox.tool(Toolbox.shopId(car.id, s.id));   // bought by someone else, co-owned with you
-  if (co?.co) return `<div class="small tb-note" style="padding-left:${pad}px">🧰 In your toolbox (co-owned with ${esc(co.owner)})</div>`;
+  if (co?.co) return `<div class="small tb-note" style="padding-left:${pad}px">${ic('toolbox')}In your toolbox (co-owned with ${esc(co.owner)})</div>`;
   const o = s.status === 'need' && toolbox.owned(s.name);
-  return !o ? '' : o.co ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 You co-own “${esc(o.name)}” with ${esc(o.owner)}</div>`
-    : o.owner ? `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 ${esc(o.owner)} shares “${esc(o.name)}” with you</div>`
-    : `<div class="small tb-note warn" style="padding-left:${pad}px">🧰 You already have “${esc(o.name)}” in your toolbox</div>`;
+  return !o ? '' : o.co ? `<div class="small tb-note warn" style="padding-left:${pad}px">${ic('toolbox')}You co-own “${esc(o.name)}” with ${esc(o.owner)}</div>`
+    : o.owner ? `<div class="small tb-note warn" style="padding-left:${pad}px">${ic('toolbox')}${esc(o.owner)} shares “${esc(o.name)}” with you</div>`
+    : `<div class="small tb-note warn" style="padding-left:${pad}px">${ic('toolbox')}You already have “${esc(o.name)}” in your toolbox</div>`;
 }
 /** where a shopping item is kept: what its toolbox entry says once bought (it can be changed there), else the item's own */
 const shopKept = (s) => { const x = toolbox.tool(Toolbox.shopId(car.id, s.id)); return x ? x.keptAt || '' : s.keptAt || ''; };
@@ -4034,7 +4046,7 @@ const shopKept = (s) => { const x = toolbox.tool(Toolbox.shopId(car.id, s.id)); 
 function ownNote(s, pad) {
   const buyer = s.buyer || car.owner, o = (s.owners || []).filter(u => u !== buyer), kept = shopKept(s);
   if (!o.length && !kept) return '';
-  return `<div class="small tb-note" style="padding-left:${pad}px">👥 ${o.length ? `Owned together: ${[buyer, ...o].map(youOr).map(esc).join(', ')}` : ''}${kept ? `${o.length ? ' · ' : ''}${esc(keptLabel(kept))}` : ''}${o.length && s.status === 'need' ? ' <span class="faint">(in their toolboxes once it\'s bought)</span>' : ''}</div>`;
+  return `<div class="small tb-note" style="padding-left:${pad}px">${ic('people')}${o.length ? `Owned together: ${[buyer, ...o].map(youOr).map(esc).join(', ')}` : ''}${kept ? `${o.length ? ' · ' : ''}${esc(keptLabel(kept))}` : ''}${o.length && s.status === 'need' ? ' <span class="faint">(in their toolboxes once it\'s bought)</span>' : ''}</div>`;
 }
 /** who owns a shopping item together with its buyer, and whose garage it's kept in */
 async function shareShopItem(s, done) {
@@ -4118,7 +4130,7 @@ function renderShopping(el, t) {
       <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
       <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
-      ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(PSTATUS[p.status] || '')} · click to show / hide its items">⚑ ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
+      ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(PSTATUS[p.status] || '')} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
       ${pjCount.none ? `<button class="btn sm ${pjOn.has('none') ? 'primary' : ''}" data-pjf="none">No project <span class="faint">${pjCount.none}</span></button>` : ''}
       ${pjOn.size === 1 && !pjOn.has('none') ? `<span class="small faint">Items you add now go on ${esc(ws.project(t.pjs[0]).title)}.</span>` : ''}</div>` : ''}
     <table class="stable"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table>
@@ -4205,9 +4217,9 @@ function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${esc(s.status)}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">⚑ ${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">◎</button>` : ''}</td>
+      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
       <td>${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
       <td><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
       <td><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
@@ -4215,8 +4227,8 @@ function renderShopping(el, t) {
       <td style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
         <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>
-        <button class="hbtn${(s.owners || []).length ? ' on' : ''}" data-a="own" title="Owned together with someone / whose garage it's kept in">👥</button>
-        ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">✎</button>` : ''}
+        <button class="hbtn${(s.owners || []).length ? ' on' : ''}" data-a="own" title="Owned together with someone / whose garage it's kept in">${I.people}</button>
+        ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">${I.pencil}</button>` : ''}
         <button class="hbtn" data-a="del" title="Remove">✕</button></td></tr>`);
     $('[data-k=kind]', tr).value = s.kind;
     $('[data-k=status]', tr).value = s.status;
@@ -4525,7 +4537,7 @@ function bindGlobalSearch() {
       .map(p => ({ html: `${esc(pname(p.id))}<small>Part · ${esc(LAYER_BY_ID[p.layer].name)}</small>`, go: () => selectPart(p.id, { focus: true }) }));
     const hist = ws.history.filter(e => historyHit(e, q)).slice(0, 5)
       .map(e => { const snip = !(e.title + ' ' + e.who + ' ' + e.notes).toLowerCase().includes(ql) && docSnippet(e, ql);
-        return { html: `${esc(e.title)}<small>History · ${esc(e.date)}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${snip ? ` · 📄 ${esc(snip)}` : ''}</small>`, go: () => openHistory({ focus: e.id, q: snip ? q : '' }) }; });
+        return { html: `${esc(e.title)}<small>History · ${esc(e.date)}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${snip ? ` · ${ic('doc')}${esc(snip)}` : ''}</small>`, go: () => openHistory({ focus: e.id, q: snip ? q : '' }) }; });
     const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4)
       .map(n => ({ html: `${esc(n.title)}<small>Note · ${esc(stripMd(n.body).slice(0, 80))}</small>`, go: () => openNote(n.id) }));
     const secs = manual.findNodes(q, 6).map(e => ({ html: `${esc(e.t)} ${mBadge(e.m)}<small>${esc(e.path.slice(0, -1).join(' › '))}</small>`, go: () => openNode(e.m, e.node, e.path) }));
