@@ -97,6 +97,8 @@ const I = {
   box: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
+  cards: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="11" height="16" rx="1.5"/><path d="M9 6.6 4.7 7.7a1.5 1.5 0 0 0-1.1 1.8l2.8 10.9a1.5 1.5 0 0 0 1.8 1.1L14.5 20"/><path d="m14.5 8 2 3-2 3-2-3z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>',
 };
 // a line icon inline with text (lists, rows, buttons); k = a key of I
 const ic = (k) => `<span class="li-ic">${I[k] || ''}</span>`;
@@ -327,7 +329,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun'].includes(t.type);
 }
 function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -709,6 +711,7 @@ function openMenu(name, anchor) {
       { label: '3D model gallery', go: () => window.open('/gallery.html', '_blank', 'noopener') },
       { sep: 1 },
       { label: 'Privacy & terms', go: () => window.open('/legal.html', '_blank', 'noopener') },
+      ...(canBlackjack() ? [{ sep: 1 }, { label: `${ic('cards')}Fun stuff`, go: openFun }] : []),
     ],
   }[name]();
   pop.innerHTML = '';
@@ -727,6 +730,142 @@ function openMenu(name, anchor) {
   const w = pop.offsetWidth;   // open to the left when it would run off the right edge
   pop.style.left = Math.max(4, r.left + w > innerWidth - 4 ? Math.min(r.right, innerWidth - 4) - w : r.left) + 'px';
   anchor.classList?.add('open');
+}
+
+// ================================================================ fun stuff (play money, owner request 36)
+// Bot blackjack: the server deals, keeps the shoe and the dealer's hole card, and pays out (fun.py); this only draws it.
+const canBlackjack = () => !!me && (me.admin || (me.perms || []).includes('fun.blackjack'));
+const FUN = {};   // last answer from /api/fun, cards on the table, claim time (not in the tab: tabs are saved to localStorage)
+function openFun() { openTab({ id: 'fun', type: 'fun', title: 'Fun stuff' }); }
+const SUIT = {
+  S: '<path d="M12 2.5C9.2 6.3 3.5 9.6 3.5 14a4.3 4.3 0 0 0 7.3 3.1L9.7 21.5h4.6l-1.1-4.4A4.3 4.3 0 0 0 20.5 14c0-4.4-5.7-7.7-8.5-11.5z"/>',
+  H: '<path d="M12 21C8.8 18.3 2.5 13.9 2.5 8.7 2.5 5.8 4.7 3.5 7.4 3.5c2 0 3.6 1.2 4.6 2.9 1-1.7 2.6-2.9 4.6-2.9 2.7 0 4.9 2.3 4.9 5.2 0 5.2-6.3 9.6-9.5 12.3z"/>',
+  D: '<path d="M12 2 20 12 12 22 4 12z"/>',
+  C: '<circle cx="12" cy="7" r="4.2"/><circle cx="6.8" cy="13.8" r="4.2"/><circle cx="17.2" cy="13.8" r="4.2"/><path d="M11 12h2l1.5 9.5h-5z"/>',
+};
+const fb = (n) => Number(n || 0).toLocaleString();
+function bjCard(c, cls = '', delay = 0) {
+  const st = delay ? ` style="animation-delay:${delay}s"` : '';
+  if (!/^[A2-9TJQK][SHDC]$/.test(c)) return `<div class="bj-card back ${cls}"${st}></div>`;
+  const r = c[0] === 'T' ? '10' : c[0], red = 'HD'.includes(c[1]);
+  return `<div class="bj-card ${red ? 'red' : ''} ${cls}"${st}><span class="bj-r">${r}</span><svg class="bj-suit" viewBox="0 0 24 24">${SUIT[c[1]]}</svg><span class="bj-r bj-r2">${r}</span></div>`;
+}
+const BJ_RES = { blackjack: 'Blackjack', win: 'Win', push: 'Push', lose: 'Lose', bust: 'Bust' };
+async function renderFun(el, t) {
+  const head = '<h1>Fun stuff</h1><p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can\'t be bought, cashed out or swapped for anything; they only follow your account around.</p>';
+  if (!canBlackjack()) {
+    el.innerHTML = `<div class="hist fun">${head}<p>Bot blackjack needs the <b>Blackjack</b> role. Ask an admin to give it to you (Manage accounts › Roles or Accounts).</p></div>`;
+    return;
+  }
+  if (FUN.data) drawFun(el, t); else el.innerHTML = `<div class="hist fun">${head}<p class="faint">Shuffling…</p></div>`;
+  try {
+    const d = await api('/api/fun');   // fresh each time: the balance may have moved on another device
+    FUN.data = d;
+    FUN.claimAt = Date.now() + d.claimIn * 1000;
+  } catch (e) { if (!FUN.data) el.innerHTML = `<div class="hist fun">${head}<p class="err">${esc(e.message)}</p></div>`; return; }
+  if (state.active === t.id) drawFun(el, t, true);
+}
+function drawFun(el, t, quiet) {
+  const d = FUN.data, g = d.game, st = d.stats || {};
+  const live = !!g && !g.over;
+  const before = FUN.shown;   // cards already on the table last time: only new ones slide in
+  const now = new Set();
+  let n = 0;
+  const card = (key, c) => {
+    const k = key + ':' + c;
+    now.add(k);
+    const fresh = before && !before.has(k) && !quiet;
+    return bjCard(c, fresh ? 'deal' : '', fresh ? 0.05 + 0.16 * n++ : 0);
+  };
+  // the order cards come off the shoe: the deal alternates player / dealer, later cards go hand by hand, the dealer's last
+  let cardsP = g ? g.hands.map(() => []) : [], cardsD = [];
+  if (g) {
+    const order = [];
+    const maxJ = Math.max(...g.hands.map(x => x.cards.length), g.dealer.length);
+    for (let j = 0; j < 2; j++) { g.hands.forEach((x, i) => x.cards[j] && order.push(['p', i, j])); if (g.dealer[j]) order.push(['d', 0, j]); }
+    for (let j = 2; j < maxJ; j++) g.hands.forEach((x, i) => x.cards[j] && order.push(['p', i, j]));
+    for (let j = 2; j < g.dealer.length; j++) order.push(['d', 0, j]);
+    const out = {};
+    for (const [w, i, j] of order) out[`${w}${i}-${j}`] = card(`${w}${i}-${j}`, w === 'd' ? g.dealer[j] : g.hands[i].cards[j]);
+    cardsP = g.hands.map((x, i) => x.cards.map((c, j) => out[`p${i}-${j}`]).join(''));
+    cardsD = g.dealer.map((c, j) => out[`d0-${j}`]).join('');
+  }
+  FUN.shown = now;
+  const msgDelay = n ? (0.05 + 0.16 * n).toFixed(2) : 0;
+  const val = (v, soft) => `${soft && v < 21 ? 'soft ' : ''}${v}`;
+  const hand = g?.hands[g.cur];
+  const bet = Math.max(1, Math.min(store.get('bjBet', 10), Math.max(1, d.balance)));
+  const claimTxt = () => {
+    const s = Math.max(0, Math.round((FUN.claimAt - Date.now()) / 1000));
+    return s ? `Next ${d.claim} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `Claim ${d.claim} funnybucks`;
+  };
+  const result = g?.over ? (g.net > 0 ? `You win ${fb(g.net)} funnybucks` : g.net < 0 ? `Dealer bot takes ${fb(-g.net)}` : 'Push: your bet comes back') : '';
+  el.innerHTML = `<div class="hist fun">
+    <h1>Fun stuff</h1>
+    <p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can't be bought, cashed out or swapped for anything; they only follow your account around.</p>
+    <div class="shop-summary">
+      <div class="stat total"><b>${fb(d.balance)}</b><span>funnybucks</span></div>
+      <div class="stat"><b>${fb(st.hands)}</b><span>hands played</span></div>
+      <div class="stat"><b>${fb(st.wins)} / ${fb(st.losses)} / ${fb(st.pushes)}</b><span>won / lost / push</span></div>
+      <div class="stat"><b>${fb(st.blackjacks)}</b><span>blackjacks</span></div>
+      <div class="stat"><b>${fb(st.best)}</b><span>best round</span></div>
+      <div class="fun-claim"><button class="btn ${FUN.claimAt <= Date.now() ? 'primary' : ''}" id="fun-claim" ${FUN.claimAt > Date.now() ? 'disabled' : ''}>${ic('clock')}<span class="fc-t">${claimTxt()}</span></button>
+        <span class="small faint">${d.claim} free every hour</span></div>
+    </div>
+    <div class="pj-sec-h">${ic('cards')}Bot blackjack</div>
+    <div class="bj-table">
+      <div class="bj-side">
+        <div class="bj-who">Dealer bot ${g ? `<span class="bj-val">${g.over ? val(g.dealerValue, g.dealerSoft) + (g.dealerValue > 21 ? ' · bust' : g.dealer.length === 2 && g.dealerValue === 21 ? ' · blackjack' : '') : val(g.dealerValue, g.dealerSoft) + ' showing'}</span>` : ''}</div>
+        <div class="bj-cards">${g ? cardsD : '<div class="bj-card slot"></div><div class="bj-card slot"></div>'}</div>
+      </div>
+      <div class="bj-msg ${g?.over ? (g.net > 0 ? 'good' : g.net < 0 ? 'bad' : '') : ''}" style="animation-delay:${msgDelay}s">${g?.over ? esc(result) : live ? (g.hands.length > 1 ? `Hand ${g.cur + 1} of ${g.hands.length}` : 'Your move') : 'Place a bet and deal'}</div>
+      <div class="bj-hands">${g ? g.hands.map((x, i) => `<div class="bj-side ${live && i === g.cur && g.hands.length > 1 ? 'cur' : ''}">
+          <div class="bj-cards">${cardsP[i]}</div>
+          <div class="bj-who">${g.hands.length > 1 ? `Hand ${i + 1} · ` : 'You · '}<span class="bj-val">${val(x.value, x.soft)}</span>
+            <span class="bj-bet">${fb(x.bet)}${x.doubled ? ' (doubled)' : ''}</span>
+            ${x.result ? `<span class="bj-res r-${esc(x.result)}" style="animation-delay:${msgDelay}s">${BJ_RES[x.result] || ''}${x.win ? ` ${x.win > 0 ? '+' : '−'}${fb(Math.abs(x.win))}` : ''}</span>` : ''}</div>
+        </div>`).join('') : '<div class="bj-side"><div class="bj-cards"><div class="bj-card slot"></div><div class="bj-card slot"></div></div><div class="bj-who">You</div></div>'}</div>
+    </div>
+    <div class="bj-ctl">${live
+      ? ['hit', 'stand', 'double', 'split'].map(a => `<button class="btn ${a === 'hit' ? 'primary' : ''}" data-bj="${a}" ${hand.can.includes(a) ? '' : 'disabled'}>${{ hit: 'Hit', stand: 'Stand', double: `Double (+${fb(hand.bet)})`, split: `Split (+${fb(hand.bet)})` }[a]}</button>`).join('')
+      : d.balance > 0
+        ? `<label class="small">Bet <input class="field" id="bj-bet" type="number" min="1" max="${d.balance}" step="1" value="${bet}"></label>
+           ${[5, 25, 100, 500].filter(x => x <= d.balance).map(x => `<button class="btn sm" data-chip="${x}">${x}</button>`).join('')}
+           <button class="btn sm" data-chip="half">½</button><button class="btn sm" data-chip="all">All in</button>
+           <button class="btn primary" id="bj-deal">${g ? 'Deal again' : 'Deal'}</button>`
+        : `<span class="faint">Out of funnybucks. Claim ${d.claim} more when the timer runs out.</span>`}</div>
+    <p class="small faint" style="margin-top:14px">Six decks, reshuffled when the shoe runs low. Dealer bot stands on soft 17 and checks for blackjack with an ace or a ten showing.
+      Blackjack pays 3:2. Double on any first two cards, split a pair once (split aces get one card each). No insurance.</p>
+  </div>`;
+  const busy = (on) => $$('.bj-ctl button, #fun-claim', el).forEach(b => { b.disabled = on || b.dataset.off === '1'; });
+  const go = async (url, body) => {
+    busy(true);
+    try {
+      FUN.data = await api(url, { method: 'POST', body });
+      FUN.claimAt = Date.now() + FUN.data.claimIn * 1000;
+    } catch (e) { toast(e.message); }
+    if (state.active === t.id) drawFun(el, t);
+  };
+  $$('[data-bj]', el).forEach(b => { if (b.disabled) b.dataset.off = '1'; b.onclick = () => go('/api/fun/blackjack', { action: b.dataset.bj }); });
+  const betIn = $('#bj-bet', el);
+  const setBet = (v) => { v = Math.max(1, Math.min(Math.floor(v) || 1, d.balance)); betIn.value = v; store.set('bjBet', v); };
+  if (betIn) {
+    betIn.onchange = () => setBet(+betIn.value);
+    betIn.onkeydown = (e) => { if (e.key === 'Enter') { setBet(+betIn.value); $('#bj-deal', el).click(); } };
+    $$('[data-chip]', el).forEach(b => { b.onclick = () => setBet(b.dataset.chip === 'all' ? d.balance : b.dataset.chip === 'half' ? Math.floor(d.balance / 2) : +b.dataset.chip); });
+    $('#bj-deal', el).onclick = () => { setBet(+betIn.value); FUN.shown = new Set(); go('/api/fun/blackjack', { action: 'deal', bet: +betIn.value }); };
+  }
+  const cb = $('#fun-claim', el);
+  if (cb.disabled) cb.dataset.off = '1';
+  cb.onclick = () => go('/api/fun/claim');
+  clearInterval(drawFun.timer);
+  if (FUN.claimAt > Date.now()) {
+    drawFun.timer = setInterval(() => {
+      if (!document.contains(cb)) return clearInterval(drawFun.timer);
+      $('.fc-t', cb).textContent = claimTxt();
+      if (FUN.claimAt <= Date.now()) { clearInterval(drawFun.timer); drawFun(el, t, true); }
+    }, 1000);
+  }
 }
 
 function showShortcuts() {
@@ -2467,6 +2606,7 @@ function tabInfo(t) {
   if (t.type === 'history') return [I.history, 'Service history'];
   if (t.type === 'projects') return [I.projects, 'Projects'];
   if (t.type === 'ckboard') return [I.checklists, 'Checklists'];
+  if (t.type === 'fun') return [I.cards, 'Fun stuff'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
@@ -2509,7 +2649,7 @@ function showTab(id) {
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun })[t.type](el, t);
 }
 
 // ================================================================ manual pages

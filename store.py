@@ -261,10 +261,12 @@ def save_site(fields):
 
 # ================================================================ roles
 # A role is a named set of permissions that admins give to accounts. Admins have every permission.
-PERMISSIONS = {"manuals.upload": "Add manuals", "manuals.remove": "Remove or replace installed manuals"}
+PERMISSIONS = {"manuals.upload": "Add manuals", "manuals.remove": "Remove or replace installed manuals",
+               "fun.blackjack": "Play bot blackjack (Help › Fun stuff; play money)"}
 # ready-made roles, each added once (deleting or renaming one later sticks; `rolesSeeded` in accounts.json lists the ones added)
 DEFAULT_ROLES = {"uploader": {"name": "Manual adder", "perms": ["manuals.upload"]},
-                 "manuals": {"name": "Manual management", "perms": ["manuals.remove", "manuals.upload"]}}
+                 "manuals": {"name": "Manual management", "perms": ["manuals.remove", "manuals.upload"]},
+                 "blackjack": {"name": "Blackjack", "perms": ["fun.blackjack"]}}
 
 
 def _seed_roles(acc):

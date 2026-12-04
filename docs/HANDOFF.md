@@ -142,6 +142,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 35. **Reorder / sort projects within each board column**, and **a checklist / troubleshooting board like the project board ("effectively a
     catalog")** → `rank` on projects and checklists, a Sort menu, drag up / down a column; tab `ckboard` grouped by status (from the
     ticks / answers), type, project or car part (§5, §7).
+36. **"Fun stuff" at the bottom of Help with bot blackjack**: every user gets 1000 play-money **funnybucks**, can claim 100 once an hour,
+    the balance travels with the account, and **a role for access to blackjack** → `fun.py`, `/api/fun*`, permission `fun.blackjack`,
+    ready-made role Blackjack, doc tab `fun` (§5 Fun stuff, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -167,6 +170,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
 | **Checklist board** (tab `ckboard`): every checklist / troubleshooting chart as cards; columns by status (derived), type, project or car part; drag to another project / part, up and down for your own order; sort, find, show done | done |
 | Project board: drag up / down a column for your own order (`rank`), Sort menu (My order / priority / target / progress / changed / name) | done |
+| **Fun stuff › bot blackjack** (Help, role Blackjack): play-money funnybucks per account (1000 to start, +100 claim per hour), server-side game (hit / stand / double / split), stats | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
 | **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
@@ -292,6 +296,7 @@ app/js/parts.js           LAYERS + PARTS catalog (manual match terms, RockAuto q
 app/js/manual.js          tree loading, per-car manual filter, part→manual matching, search, extractSteps()
 app/js/workspace.js       per-car store (notes, checklists, shopping, history, projects), autosave + sync, clipper inbox, URL helpers
 app/js/toolbox.js         per-account toolbox store (tools you own; bought tools imported from shopping lists; co-owned / shared tools)
+fun.py                    Fun stuff: play-money balance, hourly claim and the server-side blackjack game (§5 Fun stuff)
 app/js/scan.js            reads photos / PDFs of service reports (pdf.js text, Tesseract OCR) and guesses the history fields
 data/manuals.json         registry of installed manuals (committed)
 data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for the Fleetwood: 1027381)
@@ -331,8 +336,9 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
 ### Accounts & sessions (`store.py`)
 - `data/accounts.json`: `{ "users": { "<name>": { "password": {algo:"scrypt", n, r, p, salt, hash}, "admin": bool, "display", "created", "roles": [roleId] } },
   "roles": { "<roleId>": { "name", "perms": ["manuals.upload"] } } }`. Permissions are listed in `store.PERMISSIONS`; admins have all of them.
-  Ready-made roles (`store.DEFAULT_ROLES`): `uploader` = **Manual adder** (`manuals.upload`) and `manuals` = **Manual management**
-  (`manuals.upload` + `manuals.remove`). `_seed_roles` adds each one once and records it in `"rolesSeeded": [ids]`, so deleting one sticks;
+  Ready-made roles (`store.DEFAULT_ROLES`): `uploader` = **Manual adder** (`manuals.upload`), `manuals` = **Manual management**
+  (`manuals.upload` + `manuals.remove`) and `blackjack` = **Blackjack** (`fun.blackjack`, owner request 36; added once to existing
+  accounts.json files too, through `rolesSeeded`). `_seed_roles` adds each one once and records it in `"rolesSeeded": [ids]`, so deleting one sticks;
   an accounts.json from before (no `rolesSeeded`) had only the uploader: its old default name "Manual uploader" becomes "Manual adder" and
   Manual management is added (skipped if a role already has that name). `manuals.remove` is needed to remove a manual **and** to install a
   zip under the id of a manual that's installed (`add_manual.is_installed`; that throws the old copy away). Without it, an upload of an
@@ -498,6 +504,21 @@ item (and their co-owners never saw it). `store.put_workspace` therefore runs `s
 share, except the saver, whose browser does it. Changing an item's buyer while it has `owners` keeps the old buyer as an owner
 (`Workspace.updateShop`).
 
+### Fun stuff: `data/users/<user>/fun.json` (`fun.py`, owner request 36)
+`{ "balance": int, "lastClaim": epoch s, "stats": { hands, wins, losses, pushes, blackjacks, best }, "game": null | { "shoe": [card],
+"dealer": [card], "hands": [{ cards, bet, done, doubled?, split?, result?, win? }], "cur", "over", "net" } }`; a card is rank + suit
+(`"TS"` = ten of spades). Missing file = 1000 (`START`). Deleted with the account (`delete_user` removes `data/users/<user>/`).
+**Play money only**: nothing buys, sells or cashes out funnybucks (AGENTS.md); `legal.html` says so under Disclaimers.
+Everything needs `fun.blackjack` (`Handler.need`). `public(user)` = what the client gets: balance, `claimIn` (seconds), stats and the round
+with the hole card as `"??"` and no shoe until it's over. `claim(user)`: +100 (`CLAIM`) when `lastClaim` is ≥ 3600 s ago (no stacking of
+missed hours), else 403 "not yet…". `act(user, action, bet)` under `store._lock`: `deal` (bet = whole number 1…balance, taken off the
+balance at once; the 6-deck shoe from `secrets.SystemRandom` is kept between rounds and replaced below 78 cards; an immediate player
+blackjack or a dealer blackjack under an ace / ten settles the round), `hit` (21 or bust ends the hand), `stand`, `double` (bet again,
+one card), `split` (one pair by rank, tens count as one rank, once; split aces get one card each; 21 after a split isn't a blackjack).
+`_can()` lists the allowed actions for the current hand; anything else → 403. `_finish()`: the dealer draws to 17 and stands on soft 17
+(skipped when every hand is bust or a blackjack settled it); blackjack pays 3:2 (rounded down), win 1:1, push returns the bet. Stats count
+each hand; `best` = best round net.
+
 ### Groups: `data/groups.json`
 `{ "groups": { id (10 hex): { id, name, owner, members: [user], created, roles?: [roleId] } } }` (store.py: `groups_for`, `create_group`,
 `update_group`, `delete_group`, `all_groups` and `admin_save_group` for admins; `delete_user` takes the account out of its groups).
@@ -645,6 +666,9 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | GET / DELETE | `/api/cars/<id>/files/<fileId>` | view+: the file (`Cache-Control: private, immutable`, inline) / edit+: delete it |
 | PUT | `/api/toolbox/co/<owner>/<toolId>` | co-owner: `{ fields }` → the updated tool, or `{ leave: true }` |
 | GET / POST | `/api/groups` | groups you're in / `{ name, members }` → new group (you're its owner) |
+| GET | `/api/fun` | `fun.blackjack`: `{ balance, claimIn, claim, stats, game }` (game: `dealer` with `"??"` for the hole card while live, `hands` with `value`, `soft`, `bet`, `result`, `win`, `can` [actions], `cur`, `over`, `net`, `left`) |
+| POST | `/api/fun/claim` | `fun.blackjack`: +100 once an hour → same as GET; 403 with the time left otherwise |
+| POST | `/api/fun/blackjack` | `fun.blackjack`: `{ action: deal \| hit \| stand \| double \| split, bet? }` → same as GET; 403 for an action that isn't allowed now, 400 for a bad bet |
 | PUT / DELETE | `/api/groups/<id>` | member: `{ name?, members? }` (only the owner/admin can remove people) or `{ leave: true }` → `{ group }` (null once empty) / owner or admin: delete |
 
 ---
@@ -697,6 +721,14 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   Made from Checklists (`#nd`), the project page (`newdg`, its goal becomes the symptom) and the Part tab's Notes & lists.
 - Checklist steps: drag by `.ck-grip` (the row is `draggable` only while the grip is held, so text in the contenteditable step can still be
   selected); `drop-above` / `drop-below` show where it lands.
+- Fun stuff: Help menu's last item (`canBlackjack()` = admin or `fun.blackjack` in `me.perms`; hidden otherwise) → `openFun()` → doc tab
+  `fun` (`renderFun`: fetches `/api/fun` every time it's shown; without the permission it says to ask an admin), `drawFun(el, t, quiet)`.
+  State lives in the module's `FUN` object (`data`, `shown`, `claimAt`), **not** on the tab, because open tabs are saved to localStorage
+  (a `Set` there came back as `{}` and broke the page). Cards: `bjCard(c)` (white card, rank in two corners, filled SVG suit from `SUIT`;
+  `"??"` = the back, in the Peeg purple → green). `FUN.shown` = the `position:card` keys on the table last time; new ones get `.deal`
+  (slide in, staggered in the order they came off the shoe; the result fades in after them). Bet in localStorage `bjBet`; chips 5 / 25 /
+  100 / 500 / ½ / All in. The claim button counts down every second (`drawFun.timer`). CSS `.bj-*` (felt, cards and paper are fixed
+  colours like the post-its) and `.fun`; phone sizes in the 760 px media query; `prefers-reduced-motion` turns the animations off.
 - Text box sizes: `bindTextSizes()` (boot): a `textarea[data-size=<key>]` keeps the height you drag it to (localStorage `taSize`, per key:
   `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
   (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
@@ -1122,6 +1154,12 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   pane; drops can also be simulated with `DragEvent`s sharing one `DataTransfer`), a suspect row onto a group's check row, a box onto Start;
   a group onto the box under it must not highlight or change anything; a cause onto a line label is refused; Move it… → First. A checklist
   step dragged by its grip lands above / below the row it's dropped on.
+- Fun stuff: as admin, Help › Fun stuff → 1,000; Deal, Hit / Stand (dealer's second card shows "??" in `/api/fun` until the round is
+  over), a pair → Split, Double on a split hand (results per hand, round total); Claim 100 → button counts down, a second claim → 403;
+  reload the page with the tab open (it must draw, not stay blank); 375 px: nothing sticks out. An account without the Blackjack role:
+  no Help item, every `/api/fun*` → 403; tick Blackjack for it in Manage accounts → it starts at 1000. Rules check without a browser:
+  import `store` + `fun`, `store.init(<scratch dir>)`, play a few thousand rounds with `fun.act` and assert each round's balance change
+  equals `game.net`.
 - Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
   tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".
 - Sharing (two accounts on a scratch copy; the second account can be driven with urllib + a cookie jar): share a tool and the whole toolbox →

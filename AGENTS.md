@@ -36,6 +36,8 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   (`server.app_csp`): no inline `on…=` handlers, and a new CDN library goes in `server.CDN`. Server-side fetches go through `http_get`
   (store hosts only) or `fetch_page` (public addresses only). HANDOFF §6 Security headers, §13 Security.
 - **Manual uploads:** chunked upload → `tools/add_manual.py` (`inspect_zip`, `suggest`, `install_zip`, `remove_manual`) in a background thread; the CLI uses the same functions. Bulk: upload jobs with `auto` install themselves (HANDOFF §5).
+- **Fun stuff** (`fun.py`, Help › Fun stuff, permission `fun.blackjack` / role Blackjack): play money only. Never add anything that
+  buys, sells, cashes out or trades funnybucks. Game state stays on the server (the client never gets the shoe or the hole card).
 - **Testing with accounts:** run a second server on a *copy* of the data (`GARAGE_DATA`, `GARAGE_PORT=8767`), never on the owner's real data folder; read the setup code from its log.
 - **Deployment:** Docker (`Dockerfile`, `docker-compose.yml` with Cloudflare Tunnel), image built by `.github/workflows/docker.yml` to ghcr.io; owner guide in `docs/HOSTING.md`.
 - **Testing:** there are no automated tests. Verify in a browser (HANDOFF §13). After JS changes, hard-reload (Ctrl+F5).

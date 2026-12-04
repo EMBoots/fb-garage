@@ -1006,3 +1006,43 @@ table.cmp td { vertical-align: top; }
 select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 .hbtn.on { color: var(--orange-t); }
 .grp-box { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; background: var(--panel); }
+
+/* ---- Fun stuff: bot blackjack (felt, cards and paper are fixed colours, like the post-its) */
+.fun .fun-claim { display: flex; flex-direction: column; justify-content: center; gap: 3px; margin-left: auto; }
+.fun .fun-claim .btn { height: 26px; padding: 0 12px; font-variant-numeric: tabular-nums; }
+.bj-table { margin-top: 8px; padding: 18px 20px 20px; border-radius: 10px; background: radial-gradient(ellipse at 50% 30%, #2f6b45, #1d4a2e 75%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .35), inset 0 2px 18px rgba(0, 0, 0, .35); color: #e9f3ec; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.bj-side { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px; }
+.bj-side.cur { box-shadow: 0 0 0 2px #ffcd05; }
+.bj-hands { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.bj-who { font-size: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.bj-val { font-weight: 600; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, .3); border-radius: 9px; padding: 1px 8px; }
+.bj-bet { font-size: 11px; color: #ffe27a; font-variant-numeric: tabular-nums; }
+.bj-bet::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 2px dashed #ffcd05; margin-right: 4px; vertical-align: -1px; }
+.bj-cards { display: flex; min-height: 84px; padding-right: 22px; }
+.bj-card { width: 58px; height: 82px; margin-right: -22px; border-radius: 6px; background: #fbfbf8; color: #1b1b1b; box-shadow: 0 1px 3px rgba(0, 0, 0, .45);
+  position: relative; display: flex; align-items: center; justify-content: center; flex: none; }
+.bj-card.red { color: #c3262f; }
+.bj-card .bj-suit { width: 26px; height: 26px; fill: currentColor; stroke: none; }
+.bj-r { position: absolute; top: 3px; left: 5px; font: 600 14px/1 var(--mono, monospace); letter-spacing: -1px; }
+.bj-r2 { top: auto; left: auto; bottom: 3px; right: 5px; transform: rotate(180deg); }
+.bj-card.back { background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .12) 0 3px, transparent 3px 8px), linear-gradient(135deg, #8a12cf, #3f8f12);
+  border: 3px solid #fbfbf8; }
+.bj-card.slot { background: none; box-shadow: none; border: 1.5px dashed rgba(255, 255, 255, .25); margin-right: -14px; }
+.bj-card.deal { animation: bj-deal .32s ease-out both; }
+@keyframes bj-deal { from { opacity: 0; transform: translate(40px, -46px) rotate(8deg); } to { opacity: 1; transform: none; } }
+.bj-msg { min-height: 22px; font-size: 14px; font-weight: 600; padding: 2px 14px; border-radius: 11px; animation: bj-fade .3s both; }
+.bj-msg.good { background: #ffcd05; color: #1b1b1b; }
+.bj-msg.bad { background: rgba(0, 0, 0, .35); }
+.bj-res { font-size: 11px; font-weight: 600; border-radius: 9px; padding: 1px 7px; background: rgba(0, 0, 0, .35); animation: bj-fade .3s both; }
+.bj-res.r-win, .bj-res.r-blackjack { background: #ffcd05; color: #1b1b1b; }
+@keyframes bj-fade { from { opacity: 0; } to { opacity: 1; } }
+.bj-ctl { display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 10px; min-height: 28px; }
+.bj-ctl .btn:not(.sm) { height: 26px; padding: 0 14px; font-size: 12px; }
+.fun .btn:disabled { opacity: .45; cursor: default; }
+.fun .btn.primary:disabled { background: var(--widget); border-color: var(--line-d); color: var(--text); }
+.bj-ctl label { display: inline-flex; align-items: center; gap: 5px; }
+.bj-ctl #bj-bet { width: 90px; height: 24px; }
+@media (max-width: 760px) { .bj-table { padding: 12px 6px 14px; } .bj-card { width: 46px; height: 66px; margin-right: -18px; } .bj-cards { min-height: 68px; padding-right: 18px; }
+  .bj-card .bj-suit { width: 20px; height: 20px; } .bj-r { font-size: 12px; } .fun .fun-claim { margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { .bj-card.deal, .bj-msg, .bj-res { animation: none; } }
