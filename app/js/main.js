@@ -6,6 +6,7 @@ import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_
 import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
 import { readDocument, preparePhoto, parseReport } from './scan.js';
+import { DSTATUS, isDiag, newDiag, node as diagNode, byId, kids, rootOf, loose, suspects, summary as diagSummary, pathText, removeNode, asText as diagText } from './diag.js';
 
 // ================================================================ helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -120,7 +121,35 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   alert('Drag this button to your bookmarks bar, then click it on a product page.');
 });
+// Text boxes keep the height you drag them to. Pages are redrawn all the time (switching tabs, saving, someone else's change
+// syncing in), which used to put a box back to its rows="…" height. A textarea with data-size="<key>" remembers its height per
+// key (localStorage garage:taSize), so every project's Goal box opens at the size you last gave one.
+function bindTextSizes() {
+  const sizes = store.get('taSize', {});
+  const apply = (ta) => { const px = sizes[ta.dataset.size]; if (px) ta.style.height = px + 'px'; };
+  let drag = null;   // the box the mouse went down on: only a resize the person makes is saved, not a redraw
+  const ro = new ResizeObserver((es) => {
+    for (const e of es) {
+      const ta = e.target;
+      if (!ta.isConnected) { ro.unobserve(ta); continue; }
+      if (drag !== ta) continue;
+      const px = Math.round(ta.getBoundingClientRect().height);
+      if (px > 10 && sizes[ta.dataset.size] !== px) { sizes[ta.dataset.size] = px; store.set('taSize', sizes); }
+    }
+  });
+  document.addEventListener('pointerdown', (e) => { drag = e.target.closest?.('textarea[data-size]') || null; }, true);
+  const seen = new WeakSet();
+  const found = (ta) => { apply(ta); if (!seen.has(ta)) { seen.add(ta); ro.observe(ta); } };
+  new MutationObserver((ms) => {
+    for (const m of ms) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches('textarea[data-size]')) found(n); else n.querySelectorAll('textarea[data-size]').forEach(found);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  $$('textarea[data-size]').forEach(found);
+}
 async function boot() {
+  bindTextSizes();
   $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
   [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load(), toolbox.load()]);
   toolbox.addEventListener('change', () => refreshToolboxViews());
@@ -1340,16 +1369,17 @@ function leftNotes(el, q = '') {
 
 function leftChecklists(el) {
   el.innerHTML = `
-    <div class="lp-head"><div class="lp-row"><span class="small spacer">Job checklists for this car</span><button class="btn primary sm" id="nc">+ New</button></div></div>
+    <div class="lp-head"><div class="lp-row"><span class="small spacer">Job checklists for this car</span><button class="btn primary sm" id="nc">+ New</button><button class="btn sm" id="nd" title="A troubleshooting flowchart: checks, their answers and what it could be">+ Troubleshoot</button></div></div>
     <div class="lp-body" id="clist"></div>`;
   $('#nc', el).onclick = () => openChecklist(ws.addChecklist({ part: state.part, title: state.part ? pname(state.part) + ' job' : 'New checklist' }).id);
+  $('#nd', el).onclick = () => newTroubleshooting({ part: state.part, title: state.part ? pname(state.part) + ' – troubleshooting' : 'Troubleshooting' });
   const list = $('#clist', el);
-  if (!ws.checklists.length) list.innerHTML = '<div class="empty">No checklists yet. Open a manual procedure and press “Make checklist from steps”.</div>';
+  if (!ws.checklists.length) list.innerHTML = '<div class="empty">No checklists yet. Open a manual procedure and press “Make checklist from steps”, or + Troubleshoot to work out what\'s wrong.</div>';
   for (const c of ws.checklists) {
-    const done = c.items.filter(i => i.done).length;
-    const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${esc(c.title)}</span>
-      <span class="sub">${done}/${c.items.length} done${c.part ? ' · ' + esc(pname(c.part)) : ''}</span>
-      <div class="progress" style="width:100%;margin:3px 0 0;height:3px"><div style="width:${c.items.length ? done / c.items.length * 100 : 0}%"></div></div></div>`);
+    const s = ckSum(c);
+    const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${isDiag(c) ? '<span class="dg-tag">◆</span> ' : ''}${esc(c.title)}</span>
+      <span class="sub">${esc(s.text)}${c.part ? ' · ' + esc(pname(c.part)) : ''}</span>
+      <div class="progress" style="width:100%;margin:3px 0 0;height:3px"><div style="width:${s.pct * 100}%"></div></div></div>`);
     row.onclick = () => openChecklist(c.id);
     list.append(row);
   }
@@ -1868,6 +1898,12 @@ function renderStickies() {
     return el;
   }));
   cks.forEach(c => cards.push(() => {
+    if (isDiag(c)) {
+      const S = suspects(c).filter(s => s.st !== 'ruled-out').sort((a, b) => (b.st === 'found') - (a.st === 'found') || (b.st === 'likely') - (a.st === 'likely'));
+      const el = h(`<div class="sticky check"><span class="pin"></span><span class="kind">troubleshooting</span><h4>${esc(c.title)}</h4><ul>${S.slice(0, 5).map(s => `<li class="${s.st === 'found' ? 'found' : ''}"><span>${s.st === 'found' ? '✓ ' : s.st === 'likely' ? '→ ' : '? '}${esc(s.n.text.slice(0, 70))}</span></li>`).join('')}</ul><div class="foot"><span>${esc(ckSum(c).text.slice(0, 40))}</span><span>open ›</span></div></div>`);
+      el.onclick = () => openChecklist(c.id);
+      return el;
+    }
     const done = c.items.filter(i => i.done).length;
     const el = h(`<div class="sticky check"><span class="pin"></span><span class="kind">checklist</span><h4>${esc(c.title)}</h4><ul></ul><div class="foot"><span>${done}/${c.items.length} done</span><span>open ›</span></div></div>`);
     const ul = $('ul', el);
@@ -2222,9 +2258,13 @@ function renderLinks() {
   const list = h(`<div class="mlist"></div>`);
   pjs.forEach(p => { const r = h(`<div class="mi">🎯 ${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
   notes.forEach(n => { const r = h(`<div class="mi">📝 ${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
-  cks.forEach(c => { const r = h(`<div class="mi">☑ ${esc(c.title)}<small>${c.items.filter(i => i.done).length}/${c.items.length} done</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
+  cks.forEach(c => { const r = h(`<div class="mi">${isDiag(c) ? '◆' : '☑'} ${esc(c.title)}<small>${esc(ckSum(c).text)}</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
   shop.forEach(s => { const r = h(`<div class="mi">🛒 ${esc(s.name)}<small class="status-${esc(s.status)}">${esc(s.status)}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });
   box.append(list);
+  // something wrong with this part: a troubleshooting flowchart (no room for a 5th button in the header's button group)
+  const dg = h(`<button class="btn sm" style="margin-top:4px" title="A troubleshooting flowchart: checks, their answers and what it could be">◆ Troubleshoot this part</button>`);
+  dg.onclick = () => newTroubleshooting({ title: pname(id) + ' – troubleshooting', part: id });
+  box.append(dg);
 }
 
 // ---------------------------------------------------------------- Car tab
@@ -2717,9 +2757,17 @@ function acPick() {
 
 // ================================================================ checklists
 function openChecklist(id) { openTab({ id: 'ck:' + id, type: 'checklist', cid: id }); }
+/** progress of a checklist or a troubleshooting checklist, for lists, post-its and project rows */
+function ckSum(c) {
+  if (isDiag(c)) { const s = diagSummary(c); return { text: s.text, short: s.found.length ? 'found' : s.total ? `${s.out}/${s.total} out` : `${s.answered}/${s.tests}`, pct: s.pct }; }
+  const d = c.items.filter(i => i.done).length, n = c.items.length;
+  return { text: `${d}/${n} done`, short: `${d}/${n}`, pct: n ? d / n : 0 };
+}
+const newTroubleshooting = (fields) => openChecklist(ws.addChecklist({ title: 'Troubleshooting', ...newDiag(), ...fields }).id);
 function renderChecklist(el, t) {
   const c = ws.checklist(t.cid);
   if (!c) { el.innerHTML = '<div class="doc"><h1>Checklist deleted</h1></div>'; return; }
+  if (isDiag(c)) return renderDiag(el, t, c);
   const done = c.items.filter(i => i.done).length;
   el.innerHTML = `<div class="ck">
     <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
@@ -2765,6 +2813,170 @@ function renderChecklist(el, t) {
   $('#cadd', el).onclick = add;
   $('#cnew', el).onkeydown = (e) => { if (e.key === 'Enter') add(); };
   $('#cnew', el).onpaste = (e) => { const tx = e.clipboardData.getData('text'); if (tx.includes('\n')) { e.preventDefault(); $('#cnew', el).value = tx; add(); } };
+}
+
+// ================================================================ troubleshooting: decision tree + suspect list (diag.js)
+// t.sel = the selected box (edited in the panel on the right). Answers are the labels on the lines into a test's children;
+// clicking one picks it (the branch lights up, the others fade, causes down them count as ruled out).
+function renderDiag(el, t, c) {
+  const ro = !canEdit();
+  const root = rootOf(c);
+  if (!byId(c, t.sel)) t.sel = root?.id || null;
+  const sel = byId(c, t.sel);
+  const S = suspects(c), sum = diagSummary(c), stOf = new Map(S.map(s => [s.n.id, s]));
+  const stLabel = (s) => s.st ? DSTATUS[s.st] + (s.auto ? ' · by the answers' : '') : 'Untested';
+  const box = (n) => {
+    const s = stOf.get(n.id);
+    return `<div class="dg-n ${n.type === 'cause' ? 'cause st-' + esc(s.st || 'open') : 'test'}${t.sel === n.id ? ' sel' : ''}" data-n="${esc(n.id)}">
+      <span class="dg-k">${n.type === 'cause' ? 'Possible cause' : n === root ? 'Start: check' : 'Check'}</span>
+      <div class="dg-t">${esc(n.text) || '<span class="faint">(empty)</span>'}</div>
+      ${n.notes ? `<div class="dg-note">${esc(n.notes.slice(0, 160))}</div>` : ''}
+      ${s ? `<span class="dg-st">${esc(stLabel(s))}</span>` : ''}</div>`;
+  };
+  const tree = (n, depth) => {
+    const ks = n.type === 'test' && depth < 40 ? kids(c, n.id) : [];
+    return box(n) + (ks.length ? `<ul>${ks.map(k => `<li class="${n.pick ? (n.pick === k.id ? 'on' : 'off') : ''}"><button class="dg-a" data-pick="${esc(n.id)}:${esc(k.id)}" title="${n.pick === k.id ? 'Undo this answer' : 'Pick this answer: it is what you got'}">${esc(k.label || '?')}</button>${tree(k, depth + 1)}</li>`).join('')}</ul>` : '');
+  };
+  const free = loose(c);
+  const inspector = () => {
+    if (!sel) return '';
+    const test = sel.type === 'test', ks = kids(c, sel.id), s = stOf.get(sel.id);
+    return `<div class="dg-insp">
+      <div class="row" style="flex-wrap:nowrap"><b>${test ? 'Check' : 'Possible cause'}</b><span class="spacer"></span>
+        ${sel === root ? '' : `<span class="grp"><button class="btn sm${test ? ' on' : ''}" data-ty="test" title="Something to test, with answers that lead on">Check</button><button class="btn sm${test ? '' : ' on'}" data-ty="cause" ${ks.length ? 'disabled title="Delete its answers first"' : 'title="Something it could be"'}>Cause</button></span>`}</div>
+      ${sel.parent ? `<label>Answer that leads here (from “${esc(byId(c, sel.parent)?.text || '?')}”)<input class="field" data-i="label" value="${esc(sel.label)}" placeholder="Yes, No, 0 V, Blown…"></label>` : ''}
+      <label>${test ? 'What to check' : 'What it could be'}<input class="field" data-i="text" value="${esc(sel.text)}" placeholder="${test ? 'e.g. Fuse #12 (instrument lamps) OK?' : 'e.g. Bad relay'}"></label>
+      <label>Notes<textarea class="field" data-i="notes" data-size="dg-notes" rows="3" placeholder="${test ? 'How to test it, what you measured, the manual page…' : 'Why, part number, how it was fixed…'}">${esc(sel.notes)}</textarea></label>
+      ${test ? `<div class="dg-sub">Answers ${ks.length ? '<span class="faint">click the one you got</span>' : ''}</div>
+        ${ks.map(k => `<div class="dg-ans${sel.pick === k.id ? ' on' : ''}" data-pick="${esc(sel.id)}:${esc(k.id)}"><span class="dg-radio"></span><b>${esc(k.label || '?')}</b><span class="faint">→ ${esc(k.text || (k.type === 'cause' ? 'possible cause' : 'check'))}</span></div>`).join('')}
+        <form class="dg-addans" autocomplete="off"><input class="field" name="label" placeholder="Answer: Yes / 0 V / Blown"><select class="field" name="to">
+          <option value="test">→ next check</option><option value="cause">→ possible cause</option>
+          ${free.map(f => `<option value="${esc(f.id)}">→ ${esc(f.text || '(empty)')}</option>`).join('')}</select>
+          <input class="field" name="text" placeholder="What to check next / what it could be"><button class="btn sm primary">Add</button></form>
+        ${ks.length ? '' : '<button class="btn sm" data-a="yn">+ Yes / No</button>'}`
+      : `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
+        <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-a="shop" title="Put it on the shopping list">+ Shopping list</button></div>`}
+      ${sel === root ? '' : `<div class="row" style="margin-top:8px"><span class="spacer"></span><button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button></div>`}
+    </div>`;
+  };
+  const scroll = [$('.dg-flow', el)?.scrollLeft || 0, $('.dg-flow', el)?.scrollTop || 0];
+  el.innerHTML = `<div class="ck dg">
+    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history, with the answers and what you found">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
+    <div class="row small" style="margin-top:6px">
+      <span>Part</span><span id="cpart" class="ck-part"></span>
+      <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
+      <span class="spacer"></span><span>${esc(sum.text)}</span><button class="hbtn" id="dg-reset" title="Forget every answer and status (the flowchart stays)">Clear answers</button>
+    </div>
+    <label class="dg-sym">Symptom: what's wrong<textarea class="field" id="dg-sym" data-size="dg-sym" rows="2" placeholder="e.g. Cluster backlight dead; gauges work, dimmer does nothing">${esc(c.symptom || '')}</textarea></label>
+    <div class="progress"><div style="width:${sum.pct * 100}%"></div></div>
+    <div class="dg-wrap">
+      <div class="dg-flow">${root ? `<ul class="dg-root"><li>${tree(root, 0)}</li></ul>` : ''}</div>
+      <div class="dg-side">${inspector()}
+        <div class="dg-sub">Possible causes <span class="faint">${S.length}</span></div>
+        ${S.map(s => `<div class="dg-s st-${esc(s.st || 'open')}${t.sel === s.n.id ? ' sel' : ''}" data-n="${esc(s.n.id)}"><span class="dg-dot"></span>
+          <span class="grow" title="${esc(pathText(c, s.n))}">${esc(s.n.text) || '<span class="faint">(empty)</span>'}<small>${s.n.parent ? esc(pathText(c, s.n).split(' › ').pop()) : 'not in the flowchart yet: add it as an answer to a check'}</small></span>
+          <select class="field" data-sst="${esc(s.n.id)}">${Object.entries(DSTATUS).map(([k, v]) => `<option value="${k}" ${(s.n.status || '') === k ? 'selected' : ''}>${k ? v : s.auto && s.st ? DSTATUS[s.st] + ' (auto)' : 'Untested'}</option>`).join('')}</select></div>`).join('') || '<div class="empty">None yet. List what it could be here, then hang each one under the check that proves it.</div>'}
+        <form class="ck-add" id="dg-newc" autocomplete="off"><input class="field" name="text" placeholder="Add a possible cause, e.g. Bad dimmer switch"><button class="btn sm primary">Add</button></form>
+      </div>
+    </div>
+    <div class="small" style="margin-top:12px">Click a box to edit it on the right. Give a check its answers (Yes / No, 0 V / 12 V…); each leads to the next check or to a possible cause. Click the answer you got on the line under a check: that branch lights up and the causes on the other branches are ruled out.</div></div>`;
+  // keep the chart where you scrolled it (per tab); the first time, centre it on the first check
+  const flow = $('.dg-flow', el);
+  if (t.dgScroll) [flow.scrollLeft, flow.scrollTop] = t.dgScroll;
+  else if (scroll[0] || scroll[1]) [flow.scrollLeft, flow.scrollTop] = scroll;
+  else { const rb = $('.dg-root > li > .dg-n', flow); if (rb) flow.scrollLeft = rb.offsetLeft + rb.offsetWidth / 2 - flow.clientWidth / 2; }
+  flow.onscroll = () => { t.dgScroll = [flow.scrollLeft, flow.scrollTop]; };
+  const rr = () => renderChecklist(el, t);
+  const save = () => ws.updateChecklist(c.id, {});
+  $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
+  $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));
+  $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
+  $('#cdel', el).onclick = () => { if (confirm(`Delete “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
+  $('#dg-sym', el).onchange = (e) => ws.updateChecklist(c.id, { symptom: e.target.value });
+  $('#clog', el).onclick = () => openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', kind: 'repair', status: sum.found.length ? 'done' : 'in-progress',
+    notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c)].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
+  $('#dg-reset', el).onclick = () => {
+    if (!confirm('Forget every answer and cause status? The checks and causes stay.')) return;
+    c.nodes.forEach(n => { n.pick = null; n.status = ''; });
+    save(); rr();
+  };
+  const select = (id) => { t.sel = id; rr(); $(`.dg-flow .dg-n[data-n="${CSS.escape(id)}"]`, el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+  $$('[data-n]', el).forEach(b => b.onclick = (e) => { if (!e.target.closest('select')) select(b.dataset.n); });
+  $$('[data-pick]', el).forEach(b => b.onclick = (e) => {
+    e.stopPropagation();
+    if (ro) return;
+    const [tid, kid] = b.dataset.pick.split(':'), tn = byId(c, tid);
+    if (!tn) return;
+    tn.pick = tn.pick === kid ? null : kid;
+    save(); rr();
+  });
+  $$('[data-sst]', el).forEach(s => s.onchange = () => { const n = byId(c, s.dataset.sst); if (n) { n.status = s.value; save(); rr(); } });
+  $('#dg-newc', el).onsubmit = (e) => {
+    e.preventDefault();
+    const text = e.target.text.value.trim();
+    if (!text) return;
+    const n = diagNode({ type: 'cause', text });
+    c.nodes.push(n);
+    save(); rr();
+    $('#dg-newc input', el)?.focus();
+  };
+  if (sel) {
+    const ins = $('.dg-insp', el);
+    const live = (k, inp) => {
+      inp.oninput = () => {
+        sel[k] = inp.value;
+        if (k === 'text') {
+          const tx = $(`.dg-flow .dg-n[data-n="${CSS.escape(sel.id)}"] .dg-t`, el); if (tx) tx.textContent = inp.value;
+          const row = $(`.dg-s[data-n="${CSS.escape(sel.id)}"] .grow`, el); if (row?.firstChild?.nodeType === 3) row.firstChild.textContent = inp.value;
+        }
+        if (k === 'label') { const a = $(`.dg-flow .dg-a[data-pick$=":${CSS.escape(sel.id)}"]`, el); if (a) a.textContent = inp.value || '?'; }
+        saveSoon();
+      };
+      inp.onchange = done;
+    };
+    const saveSoon = debounce(save, 400);
+    // redraw (suspect list, paths) once you leave the panel, but not while you're typing in another field of the page
+    // (redrawing would replace the field you just clicked into)
+    const done = () => {
+      save();
+      setTimeout(() => { const a = document.activeElement; if (ins.isConnected && !ins.contains(a) && !(el.contains(a) && a.matches('input, textarea, select, [contenteditable]'))) rr(); }, 0);
+    };
+    $$('[data-i]', ins).forEach(inp => inp.dataset.i === 'notes' ? (inp.onchange = () => { sel.notes = inp.value; done(); }) : live(inp.dataset.i, inp));
+    $$('[data-ty]', ins).forEach(b => b.onclick = () => {
+      const ty = b.dataset.ty;
+      if (ty === sel.type || (ty === 'cause' && kids(c, sel.id).length)) return;
+      sel.type = ty;
+      if (ty === 'cause') sel.pick = null; else sel.status = '';
+      save(); rr();
+    });
+    const addAns = (label, to, text) => {
+      const lb = label || 'Answer';
+      const was = byId(c, to);
+      if (was) { was.parent = sel.id; was.label = lb; }
+      else c.nodes.push(diagNode({ type: to === 'cause' ? 'cause' : 'test', text: text || (to === 'cause' ? 'Possible cause' : 'Next check'), parent: sel.id, label: lb }));
+    };
+    const fa = $('.dg-addans', ins);
+    if (fa) fa.onsubmit = (e) => {
+      e.preventDefault();
+      addAns(fa.label.value.trim(), fa.to.value, fa.text.value.trim());
+      save(); rr();
+      $('.dg-addans input', el)?.focus();
+    };
+    const act = (a, fn) => { const b = $(`[data-a=${a}]`, ins); if (b) b.onclick = fn; };
+    act('yn', () => { addAns('Yes', 'test', ''); addAns('No', 'test', ''); save(); rr(); });
+    act('shop', () => { ws.addShop({ name: sel.text || 'Part', kind: 'part', part: c.part || null, notes: c.title, ...(c.project ? { project: c.project } : {}) }); toast('Added to the shopping list'); });
+    act('delnode', () => {
+      const n = kids(c, sel.id).length;
+      if (n && !confirm(`Delete “${sel.text || 'this box'}” and everything under it?`)) return;
+      const up = sel.parent;
+      removeNode(c, sel.id);
+      t.sel = up || root?.id;
+      save(); rr();
+    });
+    $$('[data-cst]', ins).forEach(b => b.onclick = () => { sel.status = b.dataset.cst; save(); rr(); });
+  }
+  if (ro) $$('.dg-side input, .dg-side select, .dg-side textarea, .dg-side button, .dg-a, #dg-sym, #dg-reset', el).forEach(x => { x.disabled = true; });
 }
 
 // ================================================================ service history
@@ -2919,7 +3131,7 @@ function historyForm(e, { onSave, onCancel }) {
       ${carPeople().length ? `<label>Paid by${buyerSel(e.id || 'buyer' in e ? e.buyer || '' : e.by === 'previous-owner' ? '' : me.user, 'class="field" name="buyer"')}</label>` : ''}
     </div>
     <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
-    <label class="hfull">Notes<textarea class="field" name="notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
+    <label class="hfull">Notes<textarea class="field" name="notes" data-size="h-notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
       <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">📄 Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">📷 Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
     <div class="row" style="justify-content:flex-end"><span class="small spacer">${isNew ? '' : `Logged ${esc(fmtStamp(e.created))} · edited ${esc(fmtStamp(e.updated))}`}</span>
@@ -2949,7 +3161,7 @@ function historyForm(e, { onSave, onCancel }) {
       x.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); const [d] = docs.splice(i, 1); (kept.has(d.id) ? removed : []).push(d); if (!kept.has(d.id)) dropFiles([d]); drawDocs(); };
       a.append(x);
     });
-    for (const d of docs.filter(d => d.kind !== 'photo')) box.append(h(`<details class="h-scan"><summary>Text read from ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''} <span class="faint">(fix mistakes here)</span></summary><textarea class="field mono" data-doc="${esc(d.id)}" rows="8">${esc(d.text || '')}</textarea></details>`));
+    for (const d of docs.filter(d => d.kind !== 'photo')) box.append(h(`<details class="h-scan"><summary>Text read from ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''} <span class="faint">(fix mistakes here)</span></summary><textarea class="field mono" data-doc="${esc(d.id)}" data-size="h-scan" rows="8">${esc(d.text || '')}</textarea></details>`));
   };
   drawDocs();
   const fileIn = $('#hfile', f), fileS = $('#hfile-s', f);
@@ -3318,15 +3530,15 @@ function renderProject(el, t) {
       <label>Target date<input class="field ${overdue(p) ? 'overdue' : ''}" type="date" data-f="target" value="${esc(p.target || '')}"></label>
       <label>Budget<input class="field" data-f="budget" value="${esc(p.budget || '')}" placeholder="$"></label>
     </div>
-    <label class="pj-goal">Goal: what “done” looks like<textarea class="field" data-f="goal" rows="3" placeholder="e.g. All four brake lines replaced with stainless, system bled, pedal firm, no pull under hard braking.">${esc(p.goal || '')}</textarea></label>
+    <label class="pj-goal">Goal: what “done” looks like<textarea class="field" data-f="goal" data-size="pj-goal" rows="3" placeholder="e.g. All four brake lines replaced with stainless, system bled, pedal firm, no pull under hard braking.">${esc(p.goal || '')}</textarea></label>
     <div class="progress" style="height:6px;margin:12px 0 4px"><div style="width:${s.pct * 100}%"></div></div>
     <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> · ${s.stepsDone} of ${s.steps} steps done · ${s.have} of ${s.items} parts in hand` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
     ${spentSplit(s.spentBy, true)}
     <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
     <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
       ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">📖 ${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
-    <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button></div>
-      ${L.checklists.map(c => { const d = c.items.filter(i => i.done).length; return `<div class="pj-row">${expBtn('ck:' + c.id)}<span class="grow" data-open="ck:${esc(c.id)}">☑ ${esc(c.title)}</span><span class="small">${d}/${c.items.length}</span><div class="progress"><div style="width:${c.items.length ? d / c.items.length * 100 : 0}%"></div></div>${unl('checklists', c.id)}</div>${expBody('ck:' + c.id)}`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
+    <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button><button class="btn sm" data-a="newdg" title="A troubleshooting flowchart for this project">+ Troubleshoot</button></div>
+      ${L.checklists.map(c => { const s = ckSum(c); return `<div class="pj-row">${expBtn('ck:' + c.id)}<span class="grow" data-open="ck:${esc(c.id)}">${isDiag(c) ? '◆' : '☑'} ${esc(c.title)}</span><span class="small" title="${esc(s.text)}">${esc(s.short)}</span><div class="progress"><div style="width:${s.pct * 100}%"></div></div>${unl('checklists', c.id)}</div>${expBody('ck:' + c.id)}`; }).join('') || '<div class="empty">No checklists yet: the steps to get there.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.shopping} Parts &amp; tools to get <span class="faint">${L.shopping.length}</span><span class="spacer"></span>${linkSel('shopping', 'item')}<button class="btn sm" data-a="shop">Shopping list</button></div>
       ${L.shopping.map(x => `<div class="pj-row"><span class="grow" data-open="shop:">🛒 ${esc(x.name || '(unnamed)')}${(+x.qty || 1) > 1 ? ` ×${esc(x.qty)}` : ''}</span><span class="small">${esc(x.price || '')}</span><select class="field" data-shopst="${esc(x.id)}">${[['need', 'To buy'], ['ordered', 'Ordered'], ['have', 'Have it']].map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${carPeople().length && x.status !== 'need' ? buyerSel(x.buyer || '', `class="field" data-shopbuy="${esc(x.id)}" title="Who bought it"`) : ''}${unl('shopping', x.id)}</div>`).join('')}
       <form class="ck-add" id="pjshop" autocomplete="off"><input class="field" name="name" placeholder="Add a part or tool to get, e.g. 3/16 in. brake line, 25 ft"><select class="field" name="kind" style="width:auto"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select><input class="field" name="price" placeholder="$ price" style="width:90px"><button class="btn sm primary">Add</button></form></div>
@@ -3372,6 +3584,7 @@ function renderProject(el, t) {
     closeTab(t.id);
   });
   act('newck', () => openChecklist(ws.addChecklist({ title: p.title + ' – steps', part: p.parts?.[0] || null, project: p.id }).id));
+  act('newdg', () => newTroubleshooting({ title: p.title + ' – troubleshooting', part: p.parts?.[0] || null, project: p.id, symptom: p.goal || '' }));
   act('shop', () => openShopping());
   act('newnote', () => openNote(ws.addNote({ title: p.title + ' – notes', parts: [...(p.parts || [])], project: p.id }).id, true));
   act('log', () => openHistory({ draft: { title: p.title, parts: [...(p.parts || [])], by: 'me', kind: 'project', status: 'in-progress', project: p.id } }));
@@ -3411,6 +3624,11 @@ function renderProject(el, t) {
     if (k === 'ck') {
       const c = ws.checklist(id);
       if (!c) return;
+      if (isDiag(c)) {
+        const S = suspects(c);
+        box.innerHTML = (c.symptom ? `<div class="small" style="margin-bottom:3px">${esc(c.symptom)}</div>` : '') + (S.length ? S.map(s => `<div class="dg-s st-${esc(s.st || 'open')}" data-open="ck:${esc(c.id)}"><span class="dg-dot"></span><span class="grow">${esc(s.n.text)}<small>${esc(s.st ? DSTATUS[s.st] : 'Untested')}${s.n.parent ? ' · ' + esc(pathText(c, s.n).split(' › ').pop()) : ''}</small></span></div>`).join('') : '<div class="empty">No possible causes yet. Open it to build the flowchart.</div>');
+        return;
+      }
       box.innerHTML = c.items.length ? c.items.map(i => `<label class="pj-step${i.done ? ' done' : ''}"><input type="checkbox" data-step="${esc(i.id)}" ${i.done ? 'checked' : ''}><span>${esc(i.text)}</span></label>`).join('') : '<div class="empty">No steps yet. Open the checklist to add some.</div>';
       $$('[data-step]', box).forEach(cb => cb.onchange = () => {
         const it = c.items.find(i => i.id === cb.dataset.step);
@@ -3458,7 +3676,7 @@ function finishProject(p, el, t) {
   setProjectStatus(p, 'done');
   if (!confirm(`“${p.title}” is done. Add it to the service history as a finished job too?`)) return renderProject(el, t);
   const s = ws.projectStats(p.id), L = ws.linked(p.id);
-  const steps = L.checklists.flatMap(c => c.items.filter(i => i.done).map(i => '- ' + i.text));
+  const steps = L.checklists.flatMap(c => isDiag(c) ? suspects(c).filter(s => s.st === 'found').map(s => '- Found: ' + s.n.text) : c.items.filter(i => i.done).map(i => '- ' + i.text));
   const got = L.shopping.filter(x => x.status !== 'need').map(x => `- ${x.name}${x.price ? ' (' + x.price + ')' : ''}`);
   openHistory({ draft: {
     title: p.title, parts: [...(p.parts || [])], by: 'me', kind: 'project', status: 'done', cost: s.spent ? fmtMoney(s.spent) : '', project: p.id, refs: { projectSummary: true },

@@ -125,6 +125,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     or LEMON manual (in-app page and raw `/m/` files), the car's RockAuto / PartsGeek link reaching the home network, an open redirect on
     `login.html?next=/\…`, X-Forwarded-For dodging the sign-in limit, strangers locking an account out, plain http through the tunnel,
     hanging requests. Added a Content-Security-Policy and HSTS (§6 Security headers).
+30. Bugs: clicking beside "+ part" in the history form removed parts (the row was a `<label>`, so a click "clicked" the first chip's ✕); a text
+    box dragged taller went back to its size when you switched tabs or left it (pages redraw) → `bindTextSizes()`. Then: **a troubleshooting
+    checklist**, "a set of decisions or possible things it could be … in sort of a flow chart style" (example: dead cluster backlight: bulb,
+    fuse, bad cap or relay). The owner picked **both** a decision tree and a suspect list beside it → checklists with `kind: 'diag'` (§5).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -146,6 +150,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
 | Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
 | Checklists (per part, progress, reorder, paste many lines) | done |
+| **Troubleshooting checklists**: decision-tree flowchart (checks → answers → next check / possible cause), pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), symptom, Log in history, + shopping list; in Checklists, project pages, the Part tab and post-its | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
 | **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
@@ -393,6 +398,9 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
 { "version": 1, "seeded": true, "rev": 42, "deleted": { "<recordId>": ISO time },
   "notes": [{ "id", "title", "body" (markdown), "tags": [], "parts": [partId], "pinned": bool, "created", "updated" }],
   "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "created", "updated" }],
+     troubleshooting checklist: + "kind": "diag", "symptom", "root": nodeId, "items": [] and
+     "nodes": [{ "id", "type": "test"|"cause", "text", "notes", "parent": nodeId|null, "label": answer that leads here from the parent,
+                 "pick": the child picked as the answer (tests), "status": ""|"likely"|"ruled-out"|"found" (causes; "" = auto) }],
   "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
                 "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
@@ -404,6 +412,12 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
                  "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
                  "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }] }] }
 ```
+**Troubleshooting** (`app/js/diag.js`, pure helpers; drawn by `renderDiag` in main.js): a tree kept as a flat `nodes` list with `parent`
+pointers. A cause with `parent: null` (not the root) is a suspect not placed in the chart yet; placing it = setting `parent` + `label`. A
+cause's shown status (`causeStatus`) is its own `status`, else **ruled out** when a test above it was answered another way (`reach` = off),
+else **likely** when every test above was answered towards it. `summary(c)` feeds the lists / progress bars (found → 100 %, else ruled out /
+causes); `asText(c)` is the history note. Diag checklists add nothing to `projectStats` (no `items`); Mark done lists their found causes.
+`newDiag()` gives the fields for `ws.addChecklist`; main.js `newTroubleshooting(fields)` opens it, `ckSum(c)` = progress of either kind.
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
 **History money:** the history page's "total spent" = `cost` of entries that are `done` or `in-progress`; `planned` costs are shown apart as an
@@ -637,7 +651,15 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 - Reader: `openPage(m,p,title)`, `renderPage`, `renderSection`, `pickNote(linkText)`.
 - Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
   `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
-- Checklists: `openChecklist`, `renderChecklist`.
+- Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
+- Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` = picked / other answers,
+  `.dg-a` answer buttons pick), side panel (`.dg-insp` for the box in `t.sel`, then the suspect list `.dg-s`). Text fields update the chart
+  live and redraw when focus leaves the panel (not while you're typing in another field). `t.dgScroll` keeps the chart's scroll per tab; the
+  first time it's centred on the root. Side panel goes under the chart below 1000 px of page width (container query on `.ck.dg`).
+  Made from Checklists (`#nd`), the project page (`newdg`, its goal becomes the symptom) and the Part tab's Notes & lists.
+- Text box sizes: `bindTextSizes()` (boot): a `textarea[data-size=<key>]` keeps the height you drag it to (localStorage `taSize`, per key:
+  `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
+  (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
 - Toolbox: left tab `toolbox` (`leftToolbox`), doc tab type `toolbox` (`openToolbox({focus})`, `renderToolbox`: add form with link lookup, editable
   table, "From" / "Projects" columns), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("🧰 In your toolbox" / "you already have …").
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
@@ -1027,6 +1049,11 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   Co-owners: a second account on `127.0.0.1:<port>` (cookies are per host, so the `localhost` tab stays signed in) sees the tool under
   Co-owned with others, edits it, Leave. Reset `car.mileage` afterwards (scanned mileage raises it).
 - Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
+- Troubleshooting: Checklists › + Troubleshoot → type the first check, add answers (one to a cause, one to a check, Yes / No), add a suspect in
+  the list and hang it under a check (answer form's "→ <suspect>"), click answers on the chart (path yellow, causes on other branches "Ruled
+  out (auto)"), set a cause Found → summary / left list / post-it / project row say "Found"; Log in history notes; delete a box with children;
+  type in a box's text then click straight into the Symptom field (the typing must stay). At ~1600 px with both side panels open the side panel
+  goes under the chart; at 375 px nothing sticks out sideways. Drag a Goal / Notes box taller, switch tabs and back → same height.
 - Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
   tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".
 - Sharing (two accounts on a scratch copy; the second account can be driven with urllib + a cookie jar): share a tool and the whole toolbox →

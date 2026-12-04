@@ -28,13 +28,14 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - Overlays: **Post-its**, **Pins**, **Grid**.
   - Navigation gizmo: click an axis to look down it.
   - Hit coordinates show in the status bar.
-- **Post-its**: when you select a part, its notes (yellow), checklists (yellow, tickable), shopping items (green) and work done on it (pale blue)
+- **Post-its**: when you select a part, its notes (yellow), checklists (yellow, tickable; troubleshooting ones list the causes still in play),
+  shopping items (green) and work done on it (pale blue)
   appear as pinned post-its next to the car, with leader lines to the part.
 - **Properties** (hide with `N`):
   - **Part**: manual sections, labor times, OEM numbers, parts and tools, linked notes, and that panel's own color.
   - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
   - **Paint**: body color and finish, vinyl top, interior, and per-panel overrides (e.g. a primered fender).
-- Drag the thin bars between panels to resize them.
+- Drag the thin bars between panels to resize them. Text boxes you drag taller (a project's goal, a job's notes) stay that size.
 
 ## Adding a car
 In the **Garage** menu, choose **Add car…**:
@@ -90,6 +91,19 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
   lists them under **Manual pages**; the button then reads "⚑ In N projects".
 - On the project page, the **▸** arrow on a checklist or note opens it in place: tick steps there, or read the note.
+
+## Troubleshooting
+For working out what's wrong ("the cluster backlight is dead: bulb, fuse, bad cap or relay?"). **+ Troubleshoot** in Checklists, on a
+project page or under a part's Notes & lists makes a troubleshooting checklist: a flowchart instead of steps.
+- Write the **symptom** at the top. The first box is the first **check** ("Fuse #12 OK?").
+- Click a box to edit it in the panel on the right. A check gets **answers** (Yes / No, 0 V / 12 V, Blown / OK…); each answer leads to the
+  next check or to a **possible cause**.
+- **Possible causes** are listed beside the chart. Add the ones you suspect there straight away, then hang each under the check that proves it
+  (pick it in a check's answer form).
+- As you test, click the answer you got on the line under the check: that branch turns yellow, the others fade, and the causes down them
+  count as **ruled out**. A cause at the end of your answers is **likely**; set it to **Found** (or rule it out yourself) in its panel.
+- **Log in history** writes the symptom, the checks you answered, what you found and what you ruled out into a service history job.
+  A found part can go straight to the shopping list.
 
 ## Service history
 Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
