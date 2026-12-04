@@ -296,7 +296,7 @@ function refreshAfterChange(remote, quiet = false) {
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -327,7 +327,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard'].includes(t.type);
 }
 function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -1381,13 +1381,15 @@ function leftNotes(el, q = '') {
 
 function leftChecklists(el) {
   el.innerHTML = `
-    <div class="lp-head"><div class="lp-row"><span class="small spacer">Job checklists for this car</span><button class="btn primary sm" id="nc">+ New</button><button class="btn sm" id="nd" title="A troubleshooting flowchart: checks, their answers and what it could be">+ Troubleshoot</button></div></div>
+    <div class="lp-head"><div class="lp-row"><span class="small spacer">Job checklists for this car</span><button class="btn primary sm" id="nc">+ New</button><button class="btn sm" id="nd" title="A troubleshooting flowchart: checks, their answers and what it could be">+ Troubleshoot</button></div>
+      <div class="lp-row" style="margin-top:4px"><button class="btn sm" id="cb" style="flex:1">Open checklist board</button></div></div>
     <div class="lp-body" id="clist"></div>`;
   $('#nc', el).onclick = () => openChecklist(ws.addChecklist({ part: state.part, title: state.part ? pname(state.part) + ' job' : 'New checklist' }).id);
   $('#nd', el).onclick = () => newTroubleshooting({ part: state.part, title: state.part ? pname(state.part) + ' – troubleshooting' : 'Troubleshooting' });
+  $('#cb', el).onclick = openCkBoard;
   const list = $('#clist', el);
   if (!ws.checklists.length) list.innerHTML = '<div class="empty">No checklists yet. Open a manual procedure and press “Make checklist from steps”, or + Troubleshoot to work out what\'s wrong.</div>';
-  for (const c of ws.checklists) {
+  for (const c of ws.checklists.map((x, i) => [x, i]).sort(([a, i], [b, j]) => rk(a) - rk(b) || i - j).map(([x]) => x)) {
     const s = ckSum(c);
     const row = h(`<div class="li li-col ${state.active === 'ck:' + c.id ? 'active' : ''}"><span>${isDiag(c) ? ic('diag') : ''}${esc(c.title)}</span>
       <span class="sub">${esc(s.text)}${c.part ? ' · ' + esc(pname(c.part)) : ''}</span>
@@ -2464,6 +2466,7 @@ function tabInfo(t) {
   if (t.type === 'toolbox') return [I.toolbox, 'Toolbox'];
   if (t.type === 'history') return [I.history, 'Service history'];
   if (t.type === 'projects') return [I.projects, 'Projects'];
+  if (t.type === 'ckboard') return [I.checklists, 'Checklists'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
@@ -2506,7 +2509,7 @@ function showTab(id) {
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard })[t.type](el, t);
 }
 
 // ================================================================ manual pages
@@ -2776,6 +2779,108 @@ function ckSum(c) {
   return { text: `${d}/${n} done`, short: `${d}/${n}`, pct: n ? d / n : 0 };
 }
 const newTroubleshooting = (fields) => openChecklist(ws.addChecklist({ title: 'Troubleshooting', ...newDiag(), ...fields }).id);
+
+// ---- checklist board: every checklist and troubleshooting chart of the car as cards, in columns (by status, type, project or part)
+function openCkBoard() { openTab({ id: 'ckboard', type: 'ckboard', title: 'Checklists' }); }
+/** to do / in progress / done, from the ticks (checklist) or the answers (troubleshooting: done = a cause found) */
+function ckStatus(c) {
+  if (isDiag(c)) {
+    const s = diagSummary(c);
+    return s.found.length ? 'done' : s.answered || s.out || (c.nodes || []).some(n => n.done || n.status || (n.checks || []).some(g => g.res)) ? 'active' : 'todo';
+  }
+  const n = c.items.length, d = c.items.filter(i => i.done).length;
+  return n && d === n ? 'done' : d ? 'active' : 'todo';
+}
+const CK_STATUS = { todo: 'To do', active: 'In progress', done: 'Done' };
+const CK_GROUP = { status: 'Status', kind: 'Type', project: 'Project', part: 'Car part' };
+const CK_SORT = {
+  manual: ['My order (drag cards)', (a, b) => rk(a) - rk(b)],
+  updated: ['Recently changed', (a, b) => (b.updated || '').localeCompare(a.updated || '')],
+  progress: ['Progress', (a, b) => ckSum(b).pct - ckSum(a).pct],
+  title: ['Name', (a, b) => String(a.title || '').localeCompare(String(b.title || ''))],
+};
+function renderCkBoard(el, t) {
+  const group = CK_GROUP[store.get('ckGroup', 'status')] ? store.get('ckGroup', 'status') : 'status';
+  const sortBy = CK_SORT[store.get('ckSortBy', 'manual')] ? store.get('ckSortBy', 'manual') : 'manual';
+  const showDone = t.showDone ?? true, q = (t.q || '').toLowerCase().trim();
+  const keyOf = {
+    status: ckStatus,
+    kind: (c) => isDiag(c) ? 'diag' : 'list',
+    project: (c) => c.project && ws.project(c.project) ? c.project : '',
+    part: (c) => c.part || '',
+  }[group];
+  const hit = (c) => !q || [c.title, c.symptom, c.part ? pname(c.part) : '', ws.project(c.project)?.title, ...(c.items || []).map(i => i.text), ...(c.nodes || []).map(n => n.text)]
+    .join(' ').toLowerCase().includes(q);
+  const all = ws.checklists, shown = all.filter(c => hit(c) && (showDone || ckStatus(c) !== 'done'));
+  const order = (xs) => xs.map((x, i) => [x, i]).sort(([a, i], [b, j]) => CK_SORT[sortBy][1](a, b) || rk(a) - rk(b) || i - j).map(([x]) => x);
+  const cols = group === 'status' ? Object.entries(CK_STATUS).filter(([k]) => showDone || k !== 'done')
+    : group === 'kind' ? [['list', 'Checklists'], ['diag', 'Troubleshooting']]
+    : group === 'project' ? [...ws.projects.filter(p => p.status !== 'done' || all.some(c => c.project === p.id)).sort(pjOrder).map(p => [p.id, p.title || '(untitled)']), ['', 'No project']]
+    : [...[...new Set(all.map(c => c.part).filter(Boolean))].map(p => [p, pname(p)]).sort((a, b) => a[1].localeCompare(b[1])), ['', 'No car part']];
+  const inCol = (k) => order(shown.filter(c => keyOf(c) === k));
+  const count = (st) => all.filter(c => ckStatus(c) === st).length;
+  el.innerHTML = `<div class="hist pj-wrap">
+    <h1>Checklists · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat"><b>${all.length}</b><span>checklists &amp; charts</span></div>
+      <div class="stat"><b>${count('todo')}</b><span>to do</span></div>
+      <div class="stat"><b>${count('active')}</b><span>in progress</span></div>
+      <div class="stat"><b>${count('done')}</b><span>done</span></div>
+      <div class="stat"><b>${all.filter(c => isDiag(c) && ckStatus(c) !== 'done').length}</b><span>troubleshooting still open</span></div>
+    </div>
+    <form class="filters" id="ckadd" autocomplete="off"><input class="field" name="title" placeholder="New checklist or troubleshooting, e.g. “Cluster backlight dead”" style="max-width:340px">
+      <button class="btn sm primary" name="list">+ Checklist</button><button class="btn sm" type="button" id="ckdiag">${I.diag} + Troubleshoot</button>
+      <input class="field" id="ckq" placeholder="Find…" value="${esc(t.q || '')}" style="max-width:180px">
+      <span class="spacer"></span>
+      <label class="row small">Columns <select class="field" id="ckgroup" style="width:auto">${Object.entries(CK_GROUP).map(([k, v]) => `<option value="${k}" ${k === group ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="row small">Sort <select class="field" id="cksort" style="width:auto">${Object.entries(CK_SORT).map(([k, [v]]) => `<option value="${k}" ${k === sortBy ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="row small"><input type="checkbox" id="ckdone" ${showDone ? 'checked' : ''}> Show done</label></form>
+    <div class="pj-board" style="--cols:${cols.length}">${cols.map(([k, v]) => `<div class="pj-col" data-col="${esc(k)}"><div class="pj-col-h">${esc(v)}<span class="faint">${inCol(k).length}</span></div><div class="pj-cards"></div></div>`).join('')}</div>
+    <p class="small" style="margin-top:10px">${{ status: 'To do / In progress / Done follow the ticked steps (troubleshooting: done once a cause is found).', kind: '', project: 'Drag a card to another project to move it there.', part: 'Drag a card to another part to file it there.' }[group]}
+      Drag cards up and down a column to put them in your own order (Sort: My order). Click one to open it.</p>
+  </div>`;
+  for (const col of $$('.pj-col', el)) $('.pj-cards', col).append(...inCol(col.dataset.col).map(ckCard));
+  const fa = $('#ckadd', el), title = () => fa.title.value.trim();
+  fa.onsubmit = (e) => { e.preventDefault(); if (!canEdit()) return; openChecklist(ws.addChecklist({ title: title() || 'New checklist', part: null }).id); };
+  $('#ckdiag', el).onclick = () => { if (canEdit()) newTroubleshooting({ title: title() || 'Troubleshooting', part: null }); };
+  $('#ckq', el).oninput = debounce((e) => { t.q = e.target.value; renderCkBoard(el, t); const f = $('#ckq', el); f.focus(); f.setSelectionRange(99, 99); }, 250);
+  $('#ckgroup', el).onchange = (e) => { store.set('ckGroup', e.target.value); renderCkBoard(el, t); };
+  $('#cksort', el).onchange = (e) => { store.set('ckSortBy', e.target.value); renderCkBoard(el, t); };
+  $('#ckdone', el).onchange = (e) => { t.showDone = e.target.checked; renderCkBoard(el, t); };
+  boardDrag(el, 'text/x-checklist', (id, k, before) => {
+    const c = ws.checklist(id);
+    if (!c || !canEdit()) return;
+    if (keyOf(c) !== k) {
+      if (group === 'project') ws.updateChecklist(id, { project: k || null });
+      else if (group === 'part') ws.updateChecklist(id, { part: k || null });
+      else return toast(group === 'status' ? 'Its status follows its ticks / answers: open it to change them' : "A checklist can't turn into a troubleshooting chart (or back)");
+    }
+    if (sortBy !== 'manual') {
+      for (const [ck] of cols) inCol(ck).forEach((x, n) => { if (x.rank !== n) touch(x, { rank: n }); });
+      store.set('ckSortBy', 'manual');
+      toast('Sort is now My order: the board keeps the order you drag');
+    }
+    // the hand-made order is shared by every grouping: rank the cards of the column it lands in
+    const into = all.filter(x => x.id === id || keyOf(x) === k).map((x, i) => [x, i]).sort(([a, i], [b, j]) => rk(a) - rk(b) || i - j).map(([x]) => x);
+    rankInto(into, id, before, (x, f) => touch(ws.checklist(x), f));
+    ws.updateChecklist(id, {});
+    renderCkBoard(el, t);
+  });
+}
+function ckCard(c) {
+  const s = ckSum(c), d = isDiag(c), st = ckStatus(c), pj = c.project && ws.project(c.project);
+  const el = h(`<div class="pj-card ck-card st-${st}" draggable="${canEdit()}" data-id="${esc(c.id)}">
+    <div class="t">${ic(d ? 'diag' : 'checklists')}${esc(c.title || '(untitled)')}</div>
+    ${d && c.symptom ? `<div class="g">${esc(c.symptom.split('\n')[0].slice(0, 140))}</div>` : ''}
+    <div class="progress"><div style="width:${s.pct * 100}%"></div></div>
+    <div class="m"><span class="${st === 'done' ? 'ck-done' : ''}">${esc(s.text.slice(0, 80))}</span>${pj ? `<span>${ic('projects')}${esc(pj.title || '(untitled)')}</span>` : ''}<span>${esc(timeAgo(c.updated))}</span></div>
+    ${c.part ? `<div class="chips" style="margin-top:5px"><span class="chip-x part" style="padding-right:7px">${esc(pname(c.part))}</span></div>` : ''}
+  </div>`);
+  el.ondragstart = (e) => { e.dataTransfer.setData('text/x-checklist', c.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); };
+  el.ondragend = () => el.classList.remove('dragging');
+  el.onclick = () => openChecklist(c.id);
+  return el;
+}
 function renderChecklist(el, t) {
   const c = ws.checklist(t.cid);
   if (!c) { el.innerHTML = '<div class="doc"><h1>Checklist deleted</h1></div>'; return; }
@@ -3609,6 +3714,55 @@ const PRIO_N = { high: 0, normal: 1, low: 2 };
 const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const pjSort = (a, b) => (PRIO_N[a.priority] ?? 1) - (PRIO_N[b.priority] ?? 1) || (a.target || '9999').localeCompare(b.target || '9999') || (b.updated || '').localeCompare(a.updated || '');
 const overdue = (p) => !!p.target && p.status !== 'done' && p.target < localDay();
+// Boards keep a hand-made order per column: `rank` (0, 1, 2… within its column) on projects and checklists, set by dragging.
+// Cards without a rank (never dragged) come after the ranked ones, in the default order.
+const rk = (x) => x.rank ?? 1e9;
+const PJ_SORT = {
+  manual: ['My order (drag cards)', (a, b) => rk(a) - rk(b) || pjSort(a, b)],
+  priority: ['Priority, then target date', pjSort],
+  target: ['Target date', (a, b) => (a.target || '9999').localeCompare(b.target || '9999') || pjSort(a, b)],
+  progress: ['Progress', (a, b) => ws.projectStats(b.id).pct - ws.projectStats(a.id).pct || pjSort(a, b)],
+  updated: ['Recently changed', (a, b) => (b.updated || '').localeCompare(a.updated || '')],
+  title: ['Name', (a, b) => String(a.title || '').localeCompare(String(b.title || ''))],
+};
+const pjOrder = PJ_SORT.manual[1];
+// change a record's fields without a change event each (merging still needs `updated`); one ws.update…(id, {}) afterwards saves them
+const touch = (o, f) => { if (o) Object.assign(o, f, { updated: new Date().toISOString() }); };
+/** put `id` into a column's order just before `before` (null = at the end) and store the ranks that changed */
+function rankInto(items, id, before, update) {
+  const ids = items.map(x => x.id).filter(x => x !== id);
+  const i = before ? ids.indexOf(before) : -1;
+  ids.splice(i < 0 ? ids.length : i, 0, id);
+  ids.forEach((x, n) => { const it = items.find(y => y.id === x); if (!it || it.rank !== n) update(x, { rank: n }); });
+}
+/** drag and drop on a board (.pj-col[data-col] with .pj-card[data-id]): shows where the card lands (above / below a card)
+ *  and calls drop(id, column, beforeId | null). Dropping a card on itself does nothing. */
+function boardDrag(el, type, drop) {
+  let mark = null, self = false;
+  const clear = () => { mark?.classList.remove('drop-above', 'drop-below'); mark = null; };
+  for (const col of $$('.pj-col', el)) {
+    col.ondragover = (e) => {
+      if (!e.dataTransfer.types.includes(type)) return;
+      e.preventDefault();
+      col.classList.add('over');
+      const card = e.target.closest('.pj-card');
+      clear();
+      self = !!card?.classList.contains('dragging');
+      if (card && !self) { const r = card.getBoundingClientRect(); mark = card; card.classList.add(e.clientY < r.top + r.height / 2 ? 'drop-above' : 'drop-below'); }
+    };
+    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) { col.classList.remove('over'); clear(); } };
+    col.ondrop = (e) => {
+      e.preventDefault();
+      col.classList.remove('over');
+      const id = e.dataTransfer.getData(type);
+      let before = mark ? (mark.classList.contains('drop-above') ? mark : mark.nextElementSibling) : null;
+      if (before?.dataset.id === id) before = before.nextElementSibling;
+      clear();
+      if (id && !self) drop(id, col.dataset.col, before?.dataset.id || null);
+      self = false;
+    };
+  }
+}
 const pct = (x) => Math.round(x * 100) + '%';
 
 function openProjects() { openTab({ id: 'projects', type: 'projects', title: 'Projects' }); }
@@ -3643,7 +3797,7 @@ function leftProjects(el, q = '') {
     const items = ws.projects.filter(p => !f || [p.title, p.goal, ...(p.parts || []).map(pname)].join(' ').toLowerCase().includes(f));
     if (!items.length) list.innerHTML = `<div class="empty">${ws.projects.length ? 'Nothing matches.' : 'No projects yet. A project is something you\'re working towards, like “Brake lines + tires” or “Pass inspection”. Hang its checklists, parts to buy and notes on it and watch the progress bar fill up.'}</div>`;
     for (const st of ['active', 'blocked', 'planned', 'idea', 'done']) {
-      const g = items.filter(p => p.status === st).sort(pjSort);
+      const g = items.filter(p => p.status === st).sort(pjOrder);
       if (!g.length) continue;
       list.append(h(`<div class="grp-h">${esc(PSTATUS[st])} <span class="faint">${g.length}</span></div>`));
       for (const p of (st === 'done' ? g.slice(0, 8) : g)) {
@@ -3662,6 +3816,8 @@ function leftProjects(el, q = '') {
 
 function renderProjects(el, t) {
   const showDone = t.showDone ?? true;
+  const sortBy = PJ_SORT[store.get('pjSortBy', 'manual')] ? store.get('pjSortBy', 'manual') : 'manual';
+  const sorted = (st) => ws.projects.filter(p => p.status === st).sort(PJ_SORT[sortBy][1]);
   const cols = ['idea', 'planned', 'active', 'blocked', ...(showDone ? ['done'] : [])];
   const open = ws.projects.filter(p => p.status !== 'done');
   const count = (...st) => ws.projects.filter(p => st.includes(p.status)).length;
@@ -3678,9 +3834,10 @@ function renderProjects(el, t) {
       <div class="stat total"><b>${fmtMoney(spentOn(ws.projects))}</b><span>total spent on projects</span>${spentSplit(ws.projects.flatMap(p => ws.projectStats(p.id).spentBy))}</div>
     </div>
     <form class="filters" id="pjadd" autocomplete="off"><input class="field" name="title" placeholder="New project, e.g. “Replace brake lines”, then Enter" style="max-width:340px"><button class="btn sm primary">+ Add project</button>
-      <span class="spacer"></span><label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label></form>
+      <span class="spacer"></span><label class="row small">Sort <select class="field" id="pjsort" style="width:auto">${Object.entries(PJ_SORT).map(([k, [v]]) => `<option value="${k}" ${k === sortBy ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label></form>
     <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(PSTATUS[st])}<span class="faint">${count(st)}</span>${colSpent(spentOn(ws.projects.filter(p => p.status === st)))}</div><div class="pj-cards"></div></div>`).join('')}</div>
-    <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Open a project to hang checklists, parts to get, notes and logged work on it.</p>
+    <p class="small" style="margin-top:10px">Drag a card to another column to change its status, or up and down in a column to put them in your own order (Sort: My order). Open a project to hang checklists, parts to get, notes and logged work on it.</p>
   </div>`;
   $('#pjadd', el).onsubmit = (e) => {
     e.preventDefault();
@@ -3692,24 +3849,28 @@ function renderProjects(el, t) {
     $('#pjadd [name=title]', el).focus();
   };
   $('#pjdone', el).onchange = (e) => { t.showDone = e.target.checked; renderProjects(el, t); };
-  for (const col of $$('.pj-col', el)) {
-    const st = col.dataset.col;
-    const box = $('.pj-cards', col);
-    ws.projects.filter(p => p.status === st).sort(pjSort).forEach(p => box.append(projectCard(p)));
-    col.ondragover = (e) => { e.preventDefault(); col.classList.add('over'); };
-    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); };
-    col.ondrop = (e) => {
-      e.preventDefault();
-      col.classList.remove('over');
-      const p = ws.project(e.dataTransfer.getData('text/x-project'));
-      if (p) { setProjectStatus(p, st); renderProjects(el, t); }
-    };
-  }
+  $('#pjsort', el).onchange = (e) => { store.set('pjSortBy', e.target.value); renderProjects(el, t); };
+  for (const col of $$('.pj-col', el)) $('.pj-cards', col).append(...sorted(col.dataset.col).map(projectCard));
+  boardDrag(el, 'text/x-project', (id, st, before) => {
+    const p = ws.project(id);
+    if (!p || !canEdit()) return;
+    // dragging while sorted some other way: keep what's on screen as your own order first, then move the card
+    if (sortBy !== 'manual') {
+      for (const s of Object.keys(PSTATUS)) sorted(s).forEach((x, n) => { if (x.rank !== n) touch(x, { rank: n }); });
+      store.set('pjSortBy', 'manual');
+      toast('Sort is now My order: the board keeps the order you drag');
+    }
+    const into = ws.projects.filter(x => x.status === st).sort(pjOrder);
+    setProjectStatus(p, st);
+    rankInto(into, id, before, (x, f) => touch(ws.project(x), f));
+    ws.updateProject(id, {});   // one change event (and save) for all the ranks
+    renderProjects(el, t);
+  });
 }
 function projectCard(p) {
   const s = ws.projectStats(p.id);
   const when = p.status === 'done' && p.finished ? `<span>done ${esc(fmtDate(p.finished))}</span>` : p.target ? `<span class="${overdue(p) ? 'overdue' : ''}">due ${esc(fmtDate(p.target))}</span>` : '';
-  const c = h(`<div class="pj-card prio-${esc(p.priority || 'normal')}" draggable="true">
+  const c = h(`<div class="pj-card prio-${esc(p.priority || 'normal')}" draggable="${canEdit()}" data-id="${esc(p.id)}">
     <div class="t">${esc(p.title || '(untitled)')}</div>
     ${p.goal ? `<div class="g">${esc(p.goal.split('\n')[0].slice(0, 140))}</div>` : ''}
     <div class="progress"><div style="width:${s.pct * 100}%"></div></div>

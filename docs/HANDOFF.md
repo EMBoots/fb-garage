@@ -139,6 +139,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     the UI is now a line icon from `I` (§7 Styling); AGENTS.md says so too.
 34. **Parts on an action too**, "not just only causes" → actions get the same `shop` / `part` and panel section ("Parts & tools for it",
     with a Part / Tool / Supply type when adding) (§5, §7).
+35. **Reorder / sort projects within each board column**, and **a checklist / troubleshooting board like the project board ("effectively a
+    catalog")** → `rank` on projects and checklists, a Sort menu, drag up / down a column; tab `ckboard` grouped by status (from the
+    ticks / answers), type, project or car part (§5, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -162,6 +165,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Checklists (per part, progress, reorder, paste many lines) | done |
 | **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts / tools per cause and per action (link from the shopping list or add there; cart badge with total); in Checklists, project pages, the Part tab and post-its | done |
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
+| **Checklist board** (tab `ckboard`): every checklist / troubleshooting chart as cards; columns by status (derived), type, project or car part; drag to another project / part, up and down for your own order; sort, find, show done | done |
+| Project board: drag up / down a column for your own order (`rank`), Sort menu (My order / priority / target / progress / changed / name) | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
 | **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
@@ -408,7 +413,7 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
 ```json
 { "version": 1, "seeded": true, "rev": 42, "deleted": { "<recordId>": ISO time },
   "notes": [{ "id", "title", "body" (markdown), "tags": [], "parts": [partId], "pinned": bool, "created", "updated" }],
-  "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "created", "updated" }],
+  "checklists": [{ "id", "title", "part": partId|null, "items": [{ "id", "text", "done" }], "src": { "m", "p" }?, "rank"?: n, "created", "updated" }],
      troubleshooting checklist: + "kind": "diag", "symptom", "root": nodeId, "items": [] and
      "nodes": [{ "id", "type": "test"|"action"|"group"|"cause", "text", "notes", "parent": nodeId|null, "label": text on the line from
                  the parent, "pick": the child picked as the answer (test), "done": bool (action),
@@ -424,8 +429,11 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
                  "buyer"?: user }],
   "projects": [{ "id", "title", "goal", "status": "idea|planned|active|blocked|done", "priority": "high|normal|low", "target": "YYYY-MM-DD"|"",
                  "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
-                 "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }] }] }
+                 "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }], "rank"?: n }] }
 ```
+**Board order:** `rank` (0, 1, 2… within the board column it was last dragged in) on projects and checklists. Records without one (never
+dragged) sort after the ranked ones in the default order (`rk(x)` = rank ?? 1e9). Checklists share one `rank` across the board's groupings,
+so a card dragged under Project columns keeps that number under Status columns too.
 **Troubleshooting** (`app/js/diag.js`, pure helpers; drawn by `renderDiag` in main.js): a tree kept as a flat `nodes` list with `parent`
 pointers. A cause with `parent: null` (not the root) is a suspect not placed in the chart yet; placing it = setting `parent` + `label`.
 `edge(c, parent, child)` = on / off / open: test → its `pick`; action → `done` (open otherwise); group → a `via` child follows that check
@@ -710,7 +718,16 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   (tab `pj:<id>`, type `project`: `renderProject`), `leftProjects`, `newProject`, `setProjectStatus` (logs the change), `finishProject`
   (Mark done → `openHistory` draft with `project` + `refs.projectSummary`). Workspace: `projects`, `addProject`, `updateProject`,
   `addProjectLog`, `deleteProject`, `setProject(kind, itemId, pid)`, `linked(pid)`, `projectStats(pid)`. History drafts may carry `project`.
-  Board: drag type `text/x-project`; stat "total spent on projects" + `colSpent()` in each column header. Project page: checklist and note rows have
+  Board: drag type `text/x-project`; stat "total spent on projects" + `colSpent()` in each column header. Sort: `PJ_SORT` (localStorage
+  `pjSortBy`; `manual` = `pjOrder` = rank, then `pjSort`; the left Projects list uses `pjOrder` too). Drag and drop on both boards goes
+  through `boardDrag(el, type, drop(id, column, beforeId))` (`.pj-card.drop-above / .drop-below` marks; a card dropped on itself does
+  nothing) and `rankInto(items, id, before, update)` (renumbers the column). Ranks are written with `touch()` (no change event each) and saved
+  with one `ws.update…(id, {})`. Dragging while another sort is picked first ranks every column as shown, then switches the sort to manual.
+  **Checklist board**: `openCkBoard()` → tab `ckboard`, `renderCkBoard`, `ckCard`. `ckStatus(c)` = todo / active / done (checklist: ticks;
+  diag: done when a cause is found, active once anything is answered / ticked / set). Columns (`CK_GROUP`, localStorage `ckGroup`): status,
+  kind, project (projects not done or with checklists, board order, + No project), part (parts in use + No car part); dropping into another
+  project / part column sets `project` / `part`, status / type columns only reorder. Sort `CK_SORT` (`ckSortBy`). Tab state: `q` (find),
+  `showDone`. The left Checklists list is in rank order and has **Open checklist board**. Project page: checklist and note rows have
   a ▸ (`expBtn` / `expBody`) that opens the checklist (tickable steps) or the rendered note under the row; open ones are kept in `store` key
   `pjExp`. Note `- [ ]` task boxes are tickable everywhere (enabled unless the car is view-only) and update the note's markdown.
 - Service history: `openHistory({draft, focus})`, `leftHistory`, `renderHistory` (timeline or board – `store` key `histView` –, stats, filters, copy as text),
@@ -1087,6 +1104,10 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   Co-owners: a second account on `127.0.0.1:<port>` (cookies are per host, so the `localhost` tab stays signed in) sees the tool under
   Co-owned with others, edits it, Leave. Reset `car.mileage` afterwards (scanned mileage raises it).
 - Projects: board total spent = sum of the cards' spent, plus per-column totals; on a project page ▸ expands a checklist/note; tick a step there.
+  Board order: a real mouse drag of a card up its column (yellow line), Sort → Name, drag a card into another column below a card → status
+  changes (logged), sort goes back to My order with a toast, the left list follows.
+- Checklist board: Columns Status / Type / Project / Car part; drag a card into another project (its Project changes), up a column, onto a
+  Done column under Status (refused with a toast); Find…; + Checklist with a typed name opens it; 375 px: nothing sticks out.
 - Troubleshooting: Checklists › + Troubleshoot → type the first check, add answers (one to a cause, one to a check, Yes / No), add a suspect in
   the list and hang it under a check (answer form's "→ <suspect>"), click answers on the chart (path yellow, causes on other branches "Ruled
   out (auto)"), set a cause Found → summary / left list / post-it / project row say "Found"; Log in history notes; delete a box with children;
