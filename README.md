@@ -89,7 +89,7 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Progress** = checklist steps done + parts in hand. It also shows what's still to buy, what's spent and whether it's heading over budget.
 - **Mark done** offers to add the whole project to the service history in one go. Parts in an open project list it in their Part tab.
 - **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
-  lists them under **Manual pages**; the button then reads "⚑ In N projects".
+  lists them under **Manual pages**; the button then reads "In N projects" (with the flag icon).
 - On the project page, the **▸** arrow on a checklist or note opens it in place: tick steps there, or read the note.
 
 ## Troubleshooting
@@ -111,7 +111,7 @@ project page or under a part's Notes & lists makes a troubleshooting checklist: 
 - **Parts for a cause**: in a possible cause's panel, **Parts to get** links parts to it. Pick one that's already on the shopping list, or
   add one right there (a name and price, or paste a product link to fill it in; Add with the box empty uses the cause's name). Added parts go
   on the shopping list too. Change their status (To buy / Ordered / Have it) from the cause, or ✕ to unlink (it stays on the list). The cause's
-  box and its row in the list show 🛒 with the parts and their total. **Car part** says which part of the car the cause is in; new parts get it.
+  box and its row in the list show a cart icon with the parts and their total. **Car part** says which part of the car the cause is in; new parts get it.
 - **Log in history** writes the symptom, the checks you answered, what you found (with its linked parts) and what you ruled out into a
   service history job.
 
@@ -119,15 +119,15 @@ project page or under a part's Notes & lists makes a troubleshooting checklist: 
 Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
 - **Timeline** (newest first) or **Board** (Planned / In progress / Done; drag a card to change its status, click it for details).
 - **Total spent** counts done and in-progress jobs; costs on planned jobs show separately as an estimate.
-- **📄 Scan a report**: pick photos or PDFs of an invoice, receipt or inspection sheet (on a phone you can take the photo right there).
+- **Scan a report**: pick photos or PDFs of an invoice, receipt or inspection sheet (on a phone you can take the photo right there).
   The text is read in your browser (PDFs with real text instantly; photos and scanned pages by OCR, a few seconds a page) and a new
   entry is filled in: what was done, date and drop-off time, finished date, mileage, the shop (and whether it is a dealer), the grand
   total, and as notes the invoice # and service advisor, the jobs with their labor / part lines and prices, and subtotal · tax · total
   (· Paid). Warranty terms and other small print are left out. The car parts are picked from the work itself. Check the fields and save.
   Photos are cleaned up before reading (shadows, folds, stains); for the best result take the photo straight on, in good light, with
   the page filling the picture. Several files picked together count as one report (e.g. a 2-page invoice).
-- **Reports & photos** in the job form has two buttons: **📄 Scan a report** reads another invoice / receipt into the entry (only empty
-  fields get filled in), **📷 Add photos** just attaches pictures of the job or the parts (nothing is read, nothing changes). The originals are kept on the
+- **Reports & photos** in the job form has two buttons: **Scan a report** reads another invoice / receipt into the entry (only empty
+  fields get filled in), **Add photos** just attaches pictures of the job or the parts (nothing is read, nothing changes). The originals are kept on the
   server (NAS); entries show a preview, click it to open the full file. iPhone **HEIC** photos work too: they're converted in the
   browser and a JPEG copy is kept next to the original so they open in any browser (*original HEIC* link under the text). The read text is under *Text of …* on the entry; fix OCR mistakes
   in the form. Removing a file or deleting the entry deletes the stored file.
@@ -140,7 +140,7 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   part number, price, picture, specs and part type, and suggests which part of the car it's for. A RockAuto or PartsGeek catalog page lets
   you pick one of its listings. Other stores fill in what their page shares. A link pasted on an existing row fills in its blanks.
 - **Projects** row under the filters: click one or more projects (or **No project**) to see only their items. The totals and
-  **Copy "to buy" list** follow it, and items you add while a single project is picked go on that project. Each item on a project shows it (⚑, click to open).
+  **Copy "to buy" list** follow it, and items you add while a single project is picked go on that project. Each item on a project shows it (flag icon, click to open).
 - **For part**: click the field and type to search (e.g. "pads", "strut", "water"); suggestions from the link come first. Change it on any row.
 - **Amazon** and **Harbor Freight** block automated lookups, so their searches open on their own sites. Bring items back one of two ways:
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
@@ -166,10 +166,10 @@ Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Too
   with **Share tools into it…** on the group (pick tools, or *All my tools* including later ones), with **Share…** on a tool, or with
   **Share toolbox…**. Each group gets its own section on the Toolbox page listing everyone's tools in it, with whose they are. Anyone in a
   group can add people; whoever made it can take people out or delete it; anyone can **Leave**.
-- **Parts owned together**: on a shopping list, the **👥** button on an item says who owns it with the buyer (tick people, or a whole group)
+- **Parts owned together**: on a shopping list, the **people** button (two heads) on an item says who owns it with the buyer (tick people, or a whole group)
   and where it's **kept** (someone's place, or *floats between you*). Once it's **Ordered** or **Have it** it shows up in each owner's
   Toolbox under **Parts owned together**, even if the car isn't shared with them. Anyone who owns it can change where it's kept there.
-  Works for tools too: a tool marked 👥 becomes co-owned.
+  Works for tools too: a tool marked that way becomes co-owned.
 
 ## Shared cars: who bought what
 When a car is shared (Car tab › Sharing), money is tracked per person:

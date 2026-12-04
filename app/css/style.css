@@ -448,7 +448,14 @@ select.field { padding: 0 3px; }
 .dg-s.st-found .dg-dot { background: var(--green); border-color: var(--green); }
 .dg-s.st-ruled-out .grow { color: var(--text3); text-decoration: line-through; }
 .dg-s.st-ruled-out small { text-decoration: none; }
-.dg-tag { color: var(--blue-h); }
+/* line icon inline with text (ic() in main.js) */
+.li-ic { display: inline-flex; vertical-align: -2px; margin-right: 5px; color: var(--text2); }
+.li-ic svg { width: 13px; height: 13px; }
+.hbtn svg { width: 13px; height: 13px; vertical-align: -2px; }
+.mini svg { width: 9px; height: 9px; vertical-align: -1px; margin-right: 1px; stroke-width: 2.4; }
+.tb-note .li-ic, .tb-note.warn .li-ic, .dg-buy .li-ic, .tb-gh .li-ic, .sticky .li-ic { color: inherit; }
+.dg-buy .li-ic { margin-right: 3px; vertical-align: -3px; }
+.dg-buy .li-ic svg { width: 11px; height: 11px; }
 /* parts linked to a possible cause: badge in the box / suspect row, rows in the panel */
 .dg-buy { display: block; font-size: 10px; margin-top: 3px; color: var(--text2); overflow-wrap: anywhere; }
 .dg-buy.b-ordered { color: var(--blue-h); }
@@ -533,6 +540,7 @@ select.field { padding: 0 3px; }
 .stable tr.have td { opacity: .55; }
 .stable td.name { min-width: 200px; white-space: normal; }
 .stable td.name > div { display: flex; gap: 6px; align-items: center; }
+.stable td.name > div.small { display: block; }   /* text lines under the name (part #, notes, toolbox / owners, project): icon + text flow */
 .stable td.name img { width: 30px; height: 30px; object-fit: contain; background: #fff; border-radius: 3px; flex: none; }
 .stable td.name input { border-color: transparent; background: none; font-weight: 500; }
 .stable td.name input:hover, .stable td.name input:focus { border-color: var(--field-b); background: var(--field); }
