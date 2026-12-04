@@ -205,8 +205,9 @@ export function moveNode(c, id, to) {
   return sane(c) ? true : undo();
 }
 
-/** what was done, the checks answered (down the path taken) and the causes, for the service history's notes */
-export function asText(c) {
+/** what was done, the checks answered (down the path taken) and the causes, for the service history's notes;
+ *  parts(n) = names of the parts linked to a cause (shopping items), listed after the found ones */
+export function asText(c, parts = () => []) {
   const lines = [], seen = new Set();
   for (let n = rootOf(c); n && !seen.has(n.id); ) {
     seen.add(n.id);
@@ -227,9 +228,10 @@ export function asText(c) {
   }
   const S = suspects(c), name = (s) => s.n.text + (s.n.notes ? ` (${s.n.notes})` : '');
   const found = S.filter(s => s.st === 'found'), out = S.filter(s => s.st === 'ruled-out');
+  const fix = found.flatMap(s => parts(s.n));
   return [
     lines.length ? 'Checks:\n' + lines.join('\n') : '',
-    found.length ? 'Found: ' + found.map(name).join(', ') : '',
+    found.length ? 'Found: ' + found.map(name).join(', ') + (fix.length ? '\nParts: ' + fix.join(', ') : '') : '',
     out.length ? 'Ruled out: ' + out.map(name).join(', ') : '',
   ].filter(Boolean).join('\n\n');
 }

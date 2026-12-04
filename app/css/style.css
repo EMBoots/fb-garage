@@ -449,6 +449,18 @@ select.field { padding: 0 3px; }
 .dg-s.st-ruled-out .grow { color: var(--text3); text-decoration: line-through; }
 .dg-s.st-ruled-out small { text-decoration: none; }
 .dg-tag { color: var(--blue-h); }
+/* parts linked to a possible cause: badge in the box / suspect row, rows in the panel */
+.dg-buy { display: block; font-size: 10px; margin-top: 3px; color: var(--text2); overflow-wrap: anywhere; }
+.dg-buy.b-ordered { color: var(--blue-h); }
+.dg-buy.b-have { color: var(--green); }
+.dg-s.sel .dg-buy { color: inherit; }
+.dg-shop { display: flex; gap: 6px; align-items: center; font-size: 12px; padding: 2px 0; }
+.dg-shop .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.dg-shop .grow:hover { color: var(--blue-h); }
+.dg-shop small { display: block; font-size: 10.5px; color: var(--text3); }
+.dg-shop select { width: 92px; flex: none; }
+.dg-addshop { display: flex; gap: 4px; }
+.dg-addshop input[name=name] { flex: 1; min-width: 0; }
 /* box kinds: check = blue edge, action = grey "do this" bar, group = a box of OK / Bad rows, cause = rounded dashed */
 .dg-n.action { border-left: 3px solid var(--text3); background: var(--panel-h); }
 .dg-n.action.done { border-left-color: var(--green); }

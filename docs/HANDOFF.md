@@ -133,6 +133,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     harness and caps I have to take the cluster out of the dash"), **groups** of checks done in one place ("the relays are right next to the
     fuses, so one group of checks but technically one thing"), and **dragging boxes around the chart** ("steps move in the real timeline");
     also drag the steps of a normal checklist → node types `action` / `group`, `moveNode`, drag and drop + Move menu (§5, §7).
+32. **Link a part to a possible cause**, "as I may already have the part in the shopping list or I want to add it directly to the cause" →
+    a cause's `shop` (shopping item ids: link one from the list or add one in the cause's panel) and `part` (car part) (§5, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -154,7 +156,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
 | Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
 | Checklists (per part, progress, reorder, paste many lines) | done |
-| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, + shopping list; in Checklists, project pages, the Part tab and post-its | done |
+| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts to get per cause (link from the shopping list or add there; 🛒 badge with total); in Checklists, project pages, the Part tab and post-its | done |
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
@@ -407,7 +409,8 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
      "nodes": [{ "id", "type": "test"|"action"|"group"|"cause", "text", "notes", "parent": nodeId|null, "label": text on the line from
                  the parent, "pick": the child picked as the answer (test), "done": bool (action),
                  "checks": [{ "id", "text", "res": ""|"ok"|"bad" }] (group), "via": a check id of the parent group (this box is what that
-                 check being bad points to; no via = the group's way on when all are OK), "status": ""|"likely"|"ruled-out"|"found" (cause; "" = auto) }],
+                 check being bad points to; no via = the group's way on when all are OK), "status": ""|"likely"|"ruled-out"|"found" (cause; "" = auto),
+                 "shop": [shoppingItemId] (cause: parts to get; ids no longer on the list are skipped), "part": partId|null (cause: car part) }],
   "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
                 "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
@@ -430,7 +433,7 @@ result isn't a tree that reaches the root): `under` (hang the box and its subtre
 out first), `line` (into parent → child: the box goes alone when it has ≤ 1 way on, `liftOut` closing the gap behind it; with several ways
 on it brings them; causes can't go into a line), `start` (same, above the root; `c.root` changes). `wayOn(c, n)` = children that aren't
 causes and have no `via`. `summary(c)` feeds the lists / progress bars (found → 100 %, else ruled out /
-causes); `asText(c)` is the history note. Diag checklists add nothing to `projectStats` (no `items`); Mark done lists their found causes.
+causes); `asText(c, parts)` is the history note (`parts(n)` = names of a found cause's linked shopping items, a "Parts:" line). Diag checklists add nothing to `projectStats` (no `items`); Mark done lists their found causes.
 `newDiag()` gives the fields for `ws.addChecklist`; main.js `newTroubleshooting(fields)` opens it, `ckSum(c)` = progress of either kind.
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
@@ -674,6 +677,10 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `.dg-n` → under) and only highlights it (`.drop-ok`) when a dry run of `moveNode` on a copy succeeds (cached per drag). Text fields update the chart
   live and redraw when focus leaves the panel (not while you're typing in another field). `t.dgScroll` keeps the chart's scroll per tab; the
   first time it's centred on the root. Side panel goes under the chart below 1000 px of page width (container query on `.ck.dg`).
+  A cause's panel: Car part (`#dg-cpart` → `partPicker`, `n.part`), Parts to get (`.dg-shop` rows: status `[data-shst]` → `ws.updateShop`,
+  ✕ `[data-unshop]`), `select[data-a=linkshop]` (`shopAvail(n)`), `.dg-addshop` (name + price or a pasted link via `lookupLink` /
+  `linkFields`; empty = the cause's text; `ws.addShop` with kind part, the cause's / checklist's part, project, notes "<title>: <cause>").
+  `causeShop(n)` = the linked items; `shopBadge(n)` = the 🛒 line on cause boxes and suspect rows (`.dg-buy.b-need|ordered|have`).
   Made from Checklists (`#nd`), the project page (`newdg`, its goal becomes the symptom) and the Part tab's Notes & lists.
 - Checklist steps: drag by `.ck-grip` (the row is `draggable` only while the grip is held, so text in the contenteditable step can still be
   selected); `drop-above` / `drop-below` show where it lands.
@@ -1074,6 +1081,9 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   out (auto)"), set a cause Found → summary / left list / post-it / project row say "Found"; Log in history notes; delete a box with children;
   type in a box's text then click straight into the Symptom field (the typing must stay). At ~1600 px with both side panels open the side panel
   goes under the chart; at 375 px nothing sticks out sideways. Drag a Goal / Notes box taller, switch tabs and back → same height.
+  Parts for a cause: link a shopping item from the cause's panel, add one by name + price, one with the box empty (cause's name) and one by
+  a pasted Amazon link (blocked → url / source / ASIN kept, toast); the box and suspect row show 🛒 + total; status from the cause shows on
+  the list; ✕ unlinks; a car part saves on the node; Found + Log in history → "Parts: …" under Found.
   Part 2: first box → Action, add a Group (two checks, + cause on each), an action and a second group under it; tick Done, mark checks OK /
   Bad in the boxes (way on / causes light up or fade); drag an action onto the line above another box (real mouse drags work in the browser
   pane; drops can also be simulated with `DragEvent`s sharing one `DataTransfer`), a suspect row onto a group's check row, a box onto Start;
