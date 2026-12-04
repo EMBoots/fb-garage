@@ -752,7 +752,7 @@ function bjCard(c, cls = '', delay = 0) {
 }
 const BJ_RES = { blackjack: 'Blackjack', win: 'Win', push: 'Push', lose: 'Lose', bust: 'Bust' };
 async function renderFun(el, t) {
-  const head = '<h1>Fun stuff</h1><p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can\'t be bought, cashed out or swapped for anything; they only follow your account around.</p>';
+  const head = '<h1>Fun stuff</h1><p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can\'t be bought, cashed out or swapped for anything.</p>';
   if (!canBlackjack()) {
     el.innerHTML = `<div class="hist fun">${head}<p>Bot blackjack needs the <b>Blackjack</b> role. Ask an admin to give it to you (Manage accounts › Roles or Accounts).</p></div>`;
     return;
@@ -802,7 +802,7 @@ function drawFun(el, t, quiet) {
   const result = g?.over ? (g.net > 0 ? `You win ${fb(g.net)} funnybucks` : g.net < 0 ? `Dealer bot takes ${fb(-g.net)}` : 'Push: your bet comes back') : '';
   el.innerHTML = `<div class="hist fun">
     <h1>Fun stuff</h1>
-    <p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can't be bought, cashed out or swapped for anything; they only follow your account around.</p>
+    <p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can't be bought, cashed out or swapped for anything.</p>
     <div class="shop-summary">
       <div class="stat total"><b>${fb(d.balance)}</b><span>funnybucks</span></div>
       <div class="stat"><b>${fb(st.hands)}</b><span>hands played</span></div>
@@ -834,6 +834,11 @@ function drawFun(el, t, quiet) {
            <button class="btn sm" data-chip="half">½</button><button class="btn sm" data-chip="all">All in</button>
            <button class="btn primary" id="bj-deal">${g ? 'Deal again' : 'Deal'}</button>`
         : `<span class="faint">Out of funnybucks. Claim ${d.claim} more when the timer runs out.</span>`}</div>
+    ${(d.board || []).length ? `<div class="pj-sec-h" style="margin-top:18px">${ic('target')}Leaderboard</div>
+    <table class="oem bj-board"><tr class="bj-bh"><td>#</td><td>Player</td><td class="pr">Funnybucks</td><td class="pr">Hands</td><td class="pr">Win %</td></tr>
+      ${d.board.map((r, i) => `<tr class="${r.user === me.user ? 'me' : ''}"><td class="pr">${i + 1}</td><td>${esc(r.display || r.user)}${r.user === me.user ? ' <span class="faint">(you)</span>' : ''}</td>
+        <td class="pr">${fb(r.balance)}</td><td class="pr">${fb(r.hands)}</td><td class="pr">${r.winPct == null ? '–' : esc(r.winPct.toFixed(1)) + '%'}</td></tr>`).join('')}</table>
+    <p class="small faint" style="margin:4px 0 0">Everyone with the Blackjack role, richest first. Win % = hands won (blackjacks count) out of hands played; pushes count as played.</p>` : ''}
     <p class="small faint" style="margin-top:14px">Six decks, reshuffled when the shoe runs low. Dealer bot stands on soft 17 and checks for blackjack with an ace or a ten showing.
       Blackjack pays 3:2. Double on any first two cards, split a pair once (split aces get one card each). No insurance.</p>
   </div>`;

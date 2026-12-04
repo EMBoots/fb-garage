@@ -212,6 +212,8 @@ server with your account, so they're the same on every device. Type a bet or pic
 Hit / Stand / Double / Split. Rules: six decks, dealer stands on soft 17 and checks for blackjack with an ace or a ten showing, blackjack pays
 3:2, double on any first two cards (also after a split), split a pair once (split aces get one card each), no insurance. The server deals and
 keeps the dealer's hidden card, so reloading the page doesn't change a hand.
+The **Leaderboard** under the table lists everyone who can play (the Blackjack role, a group with it, or admin), richest first, with
+hands played and **win %** (hands won, blackjacks included, out of hands played; pushes count as played; "–" before the first hand).
 
 ## Data
 ```

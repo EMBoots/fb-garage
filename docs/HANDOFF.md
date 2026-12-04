@@ -144,7 +144,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     ticks / answers), type, project or car part (§5, §7).
 36. **"Fun stuff" at the bottom of Help with bot blackjack**: every user gets 1000 play-money **funnybucks**, can claim 100 once an hour,
     the balance travels with the account, and **a role for access to blackjack** → `fun.py`, `/api/fun*`, permission `fun.blackjack`,
-    ready-made role Blackjack, doc tab `fun` (§5 Fun stuff, §7).
+    ready-made role Blackjack, doc tab `fun` (§5 Fun stuff, §7). Then: **a leaderboard of funnybucks with a win %, only for people with
+    the Blackjack role** → `fun.board()` (accounts with the `fun.blackjack` permission, which includes admins and group roles).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -518,6 +519,9 @@ one card), `split` (one pair by rank, tens count as one rank, once; split aces g
 `_can()` lists the allowed actions for the current hand; anything else → 403. `_finish()`: the dealer draws to 17 and stands on soft 17
 (skipped when every hand is bust or a blackjack settled it); blackjack pays 3:2 (rounded down), win 1:1, push returns the bet. Stats count
 each hand; `best` = best round net.
+**Leaderboard** `board()`: every account with `fun.blackjack` (`store.permissions`: own roles, group roles, admins), each as `{ user,
+display, balance, hands, wins, winPct }` (`winPct` = wins / hands × 100, one decimal, null with no hands; a file that doesn't exist yet
+reads as 1000 and nothing played), sorted by balance, then win %, then name. Sent as `board` with every `/api/fun*` answer.
 
 ### Groups: `data/groups.json`
 `{ "groups": { id (10 hex): { id, name, owner, members: [user], created, roles?: [roleId] } } }` (store.py: `groups_for`, `create_group`,
@@ -666,7 +670,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | GET / DELETE | `/api/cars/<id>/files/<fileId>` | view+: the file (`Cache-Control: private, immutable`, inline) / edit+: delete it |
 | PUT | `/api/toolbox/co/<owner>/<toolId>` | co-owner: `{ fields }` → the updated tool, or `{ leave: true }` |
 | GET / POST | `/api/groups` | groups you're in / `{ name, members }` → new group (you're its owner) |
-| GET | `/api/fun` | `fun.blackjack`: `{ balance, claimIn, claim, stats, game }` (game: `dealer` with `"??"` for the hole card while live, `hands` with `value`, `soft`, `bet`, `result`, `win`, `can` [actions], `cur`, `over`, `net`, `left`) |
+| GET | `/api/fun` | `fun.blackjack`: `{ balance, claimIn, claim, stats, game, board }` (game: `dealer` with `"??"` for the hole card while live, `hands` with `value`, `soft`, `bet`, `result`, `win`, `can` [actions], `cur`, `over`, `net`, `left`) |
 | POST | `/api/fun/claim` | `fun.blackjack`: +100 once an hour → same as GET; 403 with the time left otherwise |
 | POST | `/api/fun/blackjack` | `fun.blackjack`: `{ action: deal \| hit \| stand \| double \| split, bet? }` → same as GET; 403 for an action that isn't allowed now, 400 for a bad bet |
 | PUT / DELETE | `/api/groups/<id>` | member: `{ name?, members? }` (only the owner/admin can remove people) or `{ leave: true }` → `{ group }` (null once empty) / owner or admin: delete |
@@ -728,7 +732,7 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `"??"` = the back, in the Peeg purple → green). `FUN.shown` = the `position:card` keys on the table last time; new ones get `.deal`
   (slide in, staggered in the order they came off the shoe; the result fades in after them). Bet in localStorage `bjBet`; chips 5 / 25 /
   100 / 500 / ½ / All in. The claim button counts down every second (`drawFun.timer`). CSS `.bj-*` (felt, cards and paper are fixed
-  colours like the post-its) and `.fun`; phone sizes in the 760 px media query; `prefers-reduced-motion` turns the animations off.
+  colours like the post-its) and `.fun`; the Leaderboard table `.bj-board` (your row `.me`) under the controls; phone sizes in the 760 px media query; `prefers-reduced-motion` turns the animations off.
 - Text box sizes: `bindTextSizes()` (boot): a `textarea[data-size=<key>]` keeps the height you drag it to (localStorage `taSize`, per key:
   `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
   (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
@@ -1159,7 +1163,8 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   reload the page with the tab open (it must draw, not stay blank); 375 px: nothing sticks out. An account without the Blackjack role:
   no Help item, every `/api/fun*` → 403; tick Blackjack for it in Manage accounts → it starts at 1000. Rules check without a browser:
   import `store` + `fun`, `store.init(<scratch dir>)`, play a few thousand rounds with `fun.act` and assert each round's balance change
-  equals `game.net`.
+  equals `game.net`. Leaderboard: a second account with the role plays a few hands through the API → listed first with its win %;
+  a third without the role → not listed (and 403).
 - Toolbox: add a tool by hand; a shopping item of kind Tool set to Ordered/Have appears in the toolbox (with its car/project); adding a toolbox
   tool to another project doesn't change that project's spent; adding a tool you own to a shopping list shows "you already have …".
 - Sharing (two accounts on a scratch copy; the second account can be driven with urllib + a cookie jar): share a tool and the whole toolbox →
