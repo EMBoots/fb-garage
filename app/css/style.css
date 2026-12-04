@@ -496,8 +496,9 @@ table.cmp td { vertical-align: top; }
 .hgrid { display: grid; grid-template-columns: 2fr 130px 90px 100px 130px 1.2fr; gap: 6px; }
 .hgrid label:first-child { grid-column: span 6; }
 .hgrid label:nth-child(7), .hgrid label:nth-child(8), .hgrid label:nth-child(9), .hgrid label:nth-child(10) { grid-column: span 1; }
-.hform label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); }
-.hform label.hfull { width: 100%; }
+/* .hlab: looks like a label but isn't one (a <label> around the parts chips "clicks" the first chip's ✕ when you click beside them) */
+.hform label, .hform .hlab { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); }
+.hform label.hfull, .hform .hlab.hfull { width: 100%; }
 .hform textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; }
 .timeline { position: relative; padding-left: 18px; }
 .timeline::before { content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--line); }
