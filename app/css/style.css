@@ -449,6 +449,39 @@ select.field { padding: 0 3px; }
 .dg-s.st-ruled-out .grow { color: var(--text3); text-decoration: line-through; }
 .dg-s.st-ruled-out small { text-decoration: none; }
 .dg-tag { color: var(--blue-h); }
+/* box kinds: check = blue edge, action = grey "do this" bar, group = a box of OK / Bad rows, cause = rounded dashed */
+.dg-n.action { border-left: 3px solid var(--text3); background: var(--panel-h); }
+.dg-n.action.done { border-left-color: var(--green); }
+.dg-n.group { width: 210px; border-left: 3px solid var(--blue); border-style: solid double solid solid; }
+.dg-done { margin-top: 4px; font: inherit; font-size: 11px; padding: 1px 7px; border-radius: 3px; border: 1px solid var(--widget-b); background: var(--widget); color: var(--text); cursor: pointer; }
+.dg-done.on { background: var(--green); border-color: var(--green); color: #10210a; font-weight: 600; }
+.dg-subs { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+.dg-subrow { display: flex; align-items: center; gap: 3px; font-size: 11px; padding: 1px 2px 1px 4px; border-radius: 3px; background: var(--sub); border: 1px solid transparent; }
+.dg-subrow .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dg-subrow button { font: inherit; font-size: 10px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--widget-b); background: var(--widget); color: var(--text2); cursor: pointer; }
+.dg-subrow.r-ok [data-res=ok] { background: var(--green); border-color: var(--green); color: #10210a; }
+.dg-subrow.r-bad [data-res=bad] { background: var(--red); border-color: var(--red); color: #fff; }
+.dg-subrow.r-ok .grow { color: var(--text3); }
+.dg-subrow.r-bad .grow { color: var(--red); font-weight: 600; }
+.dg-a.auto { cursor: default; }
+.dg-gc { display: flex; gap: 4px; align-items: center; }
+.dg-gc input { flex: 1; min-width: 0; }
+.dg-insp .btn.on.bad { background: var(--red); border-color: var(--red); }
+.dg-chk { flex-direction: row !important; align-items: center; gap: 6px !important; font-size: 12px !important; color: var(--text) !important; }
+.dg-insp select[data-a=move] { width: auto; max-width: 200px; }
+/* dragging */
+.dg-start { width: max-content; margin: 0 auto 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); padding: 1px 10px; border: 1px dashed transparent; border-radius: 9px; }
+.dg-flow.dragging-on .dg-start { border-color: var(--text3); }
+.dg-n[draggable=true], .dg-s[draggable=true] { cursor: grab; }
+.dg-n.dragging, .dg-s.dragging { opacity: .35; }
+.dg-flow.dragging-on .dg-a { border-style: dashed; }
+.dg-flow .drop-ok { outline: 2px dashed var(--orange); outline-offset: 2px; }
+.dg-flow .dg-a.drop-ok, .dg-flow .dg-start.drop-ok { background: var(--orange); color: #1b1b1b; border-color: var(--orange); }
+.ck-grip { color: var(--text3); cursor: grab; user-select: none; font-size: 12px; line-height: 18px; opacity: .5; }
+.ck-item:hover .ck-grip { opacity: 1; }
+.ck-item.dragging { opacity: .35; }
+.ck-item.drop-above { box-shadow: inset 0 2px 0 var(--orange); }
+.ck-item.drop-below { box-shadow: inset 0 -2px 0 var(--orange); }
 .sticky li.found span { font-weight: 600; }
 /* the side panel goes under the chart when the page area is narrow (side panels open, small window, phone) */
 .ck.dg { container-type: inline-size; }
