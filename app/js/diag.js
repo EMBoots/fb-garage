@@ -206,7 +206,7 @@ export function moveNode(c, id, to) {
 }
 
 /** what was done, the checks answered (down the path taken) and the causes, for the service history's notes;
- *  parts(n) = names of the parts linked to a cause (shopping items), listed after the found ones */
+ *  parts(n) = names of the parts linked to a box (shopping items): after a done action and after the found causes */
 export function asText(c, parts = () => []) {
   const lines = [], seen = new Set();
   for (let n = rootOf(c); n && !seen.has(n.id); ) {
@@ -217,7 +217,7 @@ export function asText(c, parts = () => []) {
       lines.push(`- ${n.text} → ${edgeLabel(c, n, a)}${n.notes ? ` (${n.notes})` : ''}`);
       n = a;
     } else if (n.type === 'action') {
-      if (n.done) lines.push(`- Did: ${n.text}`);   // not ticked: carry on (answers below show it was done anyway)
+      if (n.done) { const p = parts(n); lines.push(`- Did: ${n.text}${p.length ? ` (used: ${p.join(', ')})` : ''}`); }   // not ticked: carry on (answers below show it was done anyway)
       n = wayOn(c, n)[0];
     } else if (n.type === 'group') {
       const cs = (n.checks || []).filter(s => s.res);

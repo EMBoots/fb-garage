@@ -137,6 +137,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     a cause's `shop` (shopping item ids: link one from the list or add one in the cause's panel) and `part` (car part) (§5, §7).
 33. Design cleanup: **"get rid of the emojis and use line icons"** like the ones beside the project page's section titles → every emoji in
     the UI is now a line icon from `I` (§7 Styling); AGENTS.md says so too.
+34. **Parts on an action too**, "not just only causes" → actions get the same `shop` / `part` and panel section ("Parts & tools for it",
+    with a Part / Tool / Supply type when adding) (§5, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -158,7 +160,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
 | Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
 | Checklists (per part, progress, reorder, paste many lines) | done |
-| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts to get per cause (link from the shopping list or add there; cart badge with total); in Checklists, project pages, the Part tab and post-its | done |
+| **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts / tools per cause and per action (link from the shopping list or add there; cart badge with total); in Checklists, project pages, the Part tab and post-its | done |
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
@@ -412,7 +414,7 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
                  the parent, "pick": the child picked as the answer (test), "done": bool (action),
                  "checks": [{ "id", "text", "res": ""|"ok"|"bad" }] (group), "via": a check id of the parent group (this box is what that
                  check being bad points to; no via = the group's way on when all are OK), "status": ""|"likely"|"ruled-out"|"found" (cause; "" = auto),
-                 "shop": [shoppingItemId] (cause: parts to get; ids no longer on the list are skipped), "part": partId|null (cause: car part) }],
+                 "shop": [shoppingItemId] (cause / action: parts and tools; ids no longer on the list are skipped), "part": partId|null (cause / action: car part) }],
   "history": [{ "id", "date": "YYYY-MM-DD", "time": "HH:MM"|"", "end": "YYYY-MM-DD"|"", "mileage": "142310"|"", "title",
                 "by": "me|shop|dealer|previous-owner|other", "who": "shop or person name", "kind": "maintenance|repair|upgrade|inspection|project|other",
                 "status": "done|in-progress|planned", "cost": "$186.40", "parts": [partId], "notes",
@@ -435,7 +437,7 @@ result isn't a tree that reaches the root): `under` (hang the box and its subtre
 out first), `line` (into parent → child: the box goes alone when it has ≤ 1 way on, `liftOut` closing the gap behind it; with several ways
 on it brings them; causes can't go into a line), `start` (same, above the root; `c.root` changes). `wayOn(c, n)` = children that aren't
 causes and have no `via`. `summary(c)` feeds the lists / progress bars (found → 100 %, else ruled out /
-causes); `asText(c, parts)` is the history note (`parts(n)` = names of a found cause's linked shopping items, a "Parts:" line). Diag checklists add nothing to `projectStats` (no `items`); Mark done lists their found causes.
+causes); `asText(c, parts)` is the history note (`parts(n)` = names of a box's linked shopping items: "(used: …)" after a done action, a "Parts:" line under Found). Diag checklists add nothing to `projectStats` (no `items`); Mark done lists their found causes.
 `newDiag()` gives the fields for `ws.addChecklist`; main.js `newTroubleshooting(fields)` opens it, `ckSum(c)` = progress of either kind.
 **Projects** don't list their items; checklists, shopping items, notes and history entries carry `"project": projectId` (or null).
 Manual pages are the exception: the project keeps them in `manuals` (`toggleProjectManual(pid, {m, p, title})`, `projectsWithPage(m, p)`).
@@ -679,10 +681,11 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
   `.dg-n` → under) and only highlights it (`.drop-ok`) when a dry run of `moveNode` on a copy succeeds (cached per drag). Text fields update the chart
   live and redraw when focus leaves the panel (not while you're typing in another field). `t.dgScroll` keeps the chart's scroll per tab; the
   first time it's centred on the root. Side panel goes under the chart below 1000 px of page width (container query on `.ck.dg`).
-  A cause's panel: Car part (`#dg-cpart` → `partPicker`, `n.part`), Parts to get (`.dg-shop` rows: status `[data-shst]` → `ws.updateShop`,
-  ✕ `[data-unshop]`), `select[data-a=linkshop]` (`shopAvail(n)`), `.dg-addshop` (name + price or a pasted link via `lookupLink` /
-  `linkFields`; empty = the cause's text; `ws.addShop` with kind part, the cause's / checklist's part, project, notes "<title>: <cause>").
-  `causeShop(n)` = the linked items; `shopBadge(n)` = the cart line on cause boxes and suspect rows (`.dg-buy.b-need|ordered|have`).
+  `partsSec()` (cause and action panels): Car part (`#dg-cpart` → `partPicker`, `n.part`), Parts to get / Parts & tools for it (`.dg-shop`
+  rows: status `[data-shst]` → `ws.updateShop`, ✕ `[data-unshop]`), `select[data-a=linkshop]` (`shopAvail(n)`), `.dg-addshop` (name, kind,
+  price or a pasted link via `lookupLink` / `linkFields`; empty = the box's text; `ws.addShop` with that kind, the box's / checklist's part,
+  project, notes "<title>: <box>"). `nodeShop(n)` = the linked items; `shopBadge(n)` = the cart line on cause / action boxes and suspect
+  rows (`.dg-buy.b-need|ordered|have`; "N parts" / "N tools" / "N items").
   Made from Checklists (`#nd`), the project page (`newdg`, its goal becomes the symptom) and the Part tab's Notes & lists.
 - Checklist steps: drag by `.ck-grip` (the row is `draggable` only while the grip is held, so text in the contenteditable step can still be
   selected); `drop-above` / `drop-below` show where it lands.
@@ -1091,7 +1094,8 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   goes under the chart; at 375 px nothing sticks out sideways. Drag a Goal / Notes box taller, switch tabs and back → same height.
   Parts for a cause: link a shopping item from the cause's panel, add one by name + price, one with the box empty (cause's name) and one by
   a pasted Amazon link (blocked → url / source / ASIN kept, toast); the box and suspect row show the cart icon + total; status from the cause shows on
-  the list; ✕ unlinks; a car part saves on the node; Found + Log in history → "Parts: …" under Found.
+  the list; ✕ unlinks; a car part saves on the node; Found + Log in history → "Parts: …" under Found. An action: link a tool from the
+  list, add a Supply, tick Done → badge "2 items $… · 1 have", the history note's "Did: … (used: …)".
   Part 2: first box → Action, add a Group (two checks, + cause on each), an action and a second group under it; tick Done, mark checks OK /
   Bad in the boxes (way on / causes light up or fade); drag an action onto the line above another box (real mouse drags work in the browser
   pane; drops can also be simulated with `DragEvent`s sharing one `DataTransfer`), a suspect row onto a group's check row, a box onto Start;
