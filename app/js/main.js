@@ -2944,7 +2944,7 @@ function renderDiag(el, t, c) {
       ${ty === 'cause' ? `<div class="dg-sub">Status${s?.auto && s.st ? ` <span class="faint">now ${esc(DSTATUS[s.st])} by the answers</span>` : ''}</div>
         <div class="grp">${Object.entries(DSTATUS).map(([k, v]) => `<button class="btn sm${(sel.status || '') === k ? ' on' : ''}" data-cst="${k}">${k ? v : 'Auto'}</button>`).join('')}</div>
         ${partsSec()}` : ''}
-      <div class="row" style="margin-top:8px;flex-wrap:nowrap">${moveMenu()}<span class="spacer"></span>${sel === root ? '' : `<button class="btn sm danger" data-a="delnode">Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
+      <div class="dg-foot">${moveMenu()}${sel === root ? '' : `<button class="btn sm danger" data-a="delnode" ${ks.length ? 'title="Delete this box and everything under it"' : ''}>Delete${ks.length ? ' with what\'s under it' : ''}</button>`}</div>
     </div>`;
   };
   // parts and tools for a cause (what fixes it) or an action (what it takes: a trim tool, new clips…): linked shopping items
