@@ -371,7 +371,7 @@ select.field { padding: 0 3px; }
 .ac { position: fixed; background: var(--pop); border: 1px solid var(--pop-b); border-radius: 4px; box-shadow: 0 8px 24px var(--shadow); width: 300px; max-height: 260px; overflow: auto; z-index: 60; padding: 3px; }
 
 .ck { max-width: 820px; margin: 0 auto; padding: 16px 28px 80px; }
-.ck .title { font-size: 18px; font-weight: 600; background: none; border: 1px solid transparent; outline: none; flex: 1; border-radius: 3px; padding: 1px 4px; }
+.ck .title { font-size: 18px; font-weight: 600; background: none; border: 1px solid transparent; outline: none; flex: 1; min-width: 0; border-radius: 3px; padding: 1px 4px; }
 .ck .title:hover, .ck .title:focus { border-color: var(--field-b); background: var(--field); }
 .progress { height: 5px; background: var(--track); border-radius: 3px; overflow: hidden; margin: 8px 0 12px; }
 .progress > div { height: 100%; background: var(--blue); transition: width .3s; }
@@ -383,6 +383,76 @@ select.field { padding: 0 3px; }
 .ck-item .tools { opacity: 0; display: flex; gap: 2px; }
 .ck-item:hover .tools { opacity: 1; }
 .ck-add { display: flex; gap: 6px; margin-top: 10px; }
+/* troubleshooting (renderDiag): flowchart left, selected box + suspect list right */
+.ck.dg { max-width: 1500px; }
+.dg-sym { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); margin: 10px 0 8px; }
+.dg textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; color: var(--text); }
+.dg-wrap { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; }
+.dg-flow { flex: 1; min-width: 0; overflow: auto; max-height: calc(100vh - 230px); padding: 8px 4px 16px; background: var(--sub); border: 1px solid var(--line); border-radius: 4px; }
+.dg-side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+.dg-flow ul { display: flex; justify-content: center; list-style: none; margin: 0; padding: 14px 0 0; position: relative; }
+.dg-flow ul.dg-root { padding-top: 0; width: max-content; min-width: 100%; }
+.dg-flow li { display: flex; flex-direction: column; align-items: center; position: relative; padding: 14px 6px 0; }
+.dg-flow ul.dg-root > li { padding-top: 0; }
+/* connectors: a line down from the box, a bar across the answers, a line down into each answer */
+.dg-flow li::before, .dg-flow li::after { content: ''; position: absolute; top: 0; right: 50%; width: 50%; height: 14px; border-top: 1px solid var(--text3); }
+.dg-flow li::after { right: auto; left: 50%; border-left: 1px solid var(--text3); }
+.dg-flow li:only-child::before, .dg-flow li:only-child::after { width: 0; border-top: none; }
+.dg-flow li:first-child::before, .dg-flow li:last-child::after { border-top: none; }
+.dg-flow li:last-child::before { border-right: 1px solid var(--text3); border-top: 1px solid var(--text3); border-radius: 0 5px 0 0; }
+.dg-flow li:last-child:only-child::before { border-top: none; border-right: none; }
+.dg-flow li:first-child::after { border-radius: 5px 0 0 0; }
+.dg-flow ul.dg-root > li::before, .dg-flow ul.dg-root > li::after { display: none; }
+.dg-flow ul ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 14px; border-left: 1px solid var(--text3); }
+.dg-flow li.off { opacity: .4; }
+/* the path taken: the line down from the check and the line into the picked answer turn yellow */
+.dg-flow ul:has(> li.on)::before { border-left: 2px solid var(--orange); margin-left: -1px; }
+.dg-flow li.on > .dg-a::before { content: ''; position: absolute; left: 50%; top: -15px; height: 14px; margin-left: -1px; border-left: 2px solid var(--orange); }
+.dg-a { position: relative; z-index: 1; margin-bottom: 6px; font: inherit; font-size: 11px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--chip-b); background: var(--chip); color: var(--text2); cursor: pointer; white-space: nowrap; }
+.dg-a:hover:not(:disabled) { border-color: var(--orange); color: var(--text); }
+.dg-a:disabled { cursor: default; }
+.dg-flow li.on > .dg-a { background: var(--orange); border-color: var(--orange); color: #1b1b1b; font-weight: 600; }
+.dg-n { width: 168px; padding: 5px 7px 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--widget-b); cursor: pointer; text-align: left; }
+.dg-n:hover { border-color: var(--text3); }
+.dg-n.sel { outline: 2px solid var(--blue); outline-offset: 1px; }
+.dg-n.test { border-left: 3px solid var(--blue); }
+.dg-n.cause { border-radius: 12px; border-style: dashed; }
+.dg-k { display: block; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); }
+.dg-t { font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.dg-note { font-size: 10.5px; color: var(--text3); margin-top: 2px; overflow-wrap: anywhere; }
+.dg-st { display: block; font-size: 10px; margin-top: 3px; color: var(--text3); }
+.dg-n.st-likely { border-color: var(--orange); border-style: solid; }
+.dg-n.st-likely .dg-st { color: var(--orange-t); }
+.dg-n.st-found { border-color: var(--green); border-style: solid; box-shadow: 0 0 0 1px var(--green); }
+.dg-n.st-found .dg-st { color: var(--green); font-weight: 600; }
+.dg-n.st-ruled-out .dg-t { text-decoration: line-through; color: var(--text3); }
+.dg-insp { background: var(--panel); border: 1px solid var(--widget-b); border-radius: 4px; padding: 8px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.dg-insp label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); }
+.dg-sub { font-size: 10.5px; color: var(--text3); text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; display: flex; gap: 6px; align-items: baseline; }
+.dg-sub .faint { text-transform: none; letter-spacing: 0; }
+.dg-ans { display: flex; gap: 6px; align-items: center; padding: 3px 5px; border-radius: 3px; cursor: pointer; font-size: 12px; }
+.dg-ans:hover { background: var(--hover); }
+.dg-radio { width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--text3); flex: none; }
+.dg-ans.on .dg-radio { background: var(--orange); border-color: var(--orange); }
+.dg-addans { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.dg-addans input[name=text] { grid-column: 1 / 2; }
+.dg-insp .btn.on { background: var(--blue); border-color: var(--blue); color: var(--sel-text); }
+.dg-s { display: flex; gap: 6px; align-items: center; padding: 4px 5px; border-radius: 3px; cursor: pointer; font-size: 12px; }
+.dg-s:hover { background: var(--hover); }
+.dg-s.sel { background: var(--sel-row); color: var(--sel-text); }
+.dg-s .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dg-s small { display: block; font-size: 10.5px; color: var(--text3); }
+.dg-s select { width: 104px; flex: none; }
+.dg-dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--text3); flex: none; }
+.dg-s.st-likely .dg-dot { background: var(--orange); border-color: var(--orange); }
+.dg-s.st-found .dg-dot { background: var(--green); border-color: var(--green); }
+.dg-s.st-ruled-out .grow { color: var(--text3); text-decoration: line-through; }
+.dg-s.st-ruled-out small { text-decoration: none; }
+.dg-tag { color: var(--blue-h); }
+.sticky li.found span { font-weight: 600; }
+/* the side panel goes under the chart when the page area is narrow (side panels open, small window, phone) */
+.ck.dg { container-type: inline-size; }
+@container (max-width: 1000px) { .dg-wrap { flex-direction: column; align-items: stretch; } .dg-side { width: auto; } .dg-flow { max-height: 70vh; } }
 
 .shop { padding: 14px 20px 80px; }
 .shop h1 { margin: 0 0 2px; font-size: 18px; font-weight: 600; }
