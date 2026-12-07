@@ -24,7 +24,8 @@ class Image(unittest.TestCase):
         local = {f[:-3] for f in os.listdir(root) if f.endswith(".py")}
         need, todo = {"server"}, ["server"]
         while todo:   # everything server.py imports from the repo root, and what those import
-            tree = ast.parse(open(os.path.join(root, todo.pop() + ".py"), encoding="utf-8").read())
+            with open(os.path.join(root, todo.pop() + ".py"), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
             for n in ast.walk(tree):
                 names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module else []
                 for m in names:
@@ -32,7 +33,8 @@ class Image(unittest.TestCase):
                     if m in local and m not in need:
                         need.add(m)
                         todo.append(m)
-        docker = open(os.path.join(root, "Dockerfile"), encoding="utf-8").read()
+        with open(os.path.join(root, "Dockerfile"), encoding="utf-8") as f:
+            docker = f.read()
         copied = {w[:-3] for line in docker.splitlines() if line.startswith("COPY ") for w in line.split() if w.endswith(".py")}
         self.assertEqual(sorted(need - copied), [], "add these to the Dockerfile's COPY line")
 
@@ -206,6 +208,20 @@ class Smoke(unittest.TestCase):
         self.assertEqual(self.call(c, "PUT", f"/api/locations/{loc['id']}", {"members": ["locuser"]}, header=False)[0], 403)   # X-Garage
         self.assertEqual(self.call(c, "POST", "/api/groups", {"name": "Mine", "members": []})[0], 403)   # groups: admins only now
         self.assertEqual(self.call(c, "DELETE", f"/api/locations/{loc['id']}")[0], 200)
+
+    def test_notify_routes(self):
+        # Discord's button clicks: no session or X-Garage, but nothing gets through without a valid signature
+        st, j, _ = self.call(self.client(), "POST", "/api/discord/interactions", {"type": 1}, header=False)
+        self.assertEqual((st, j.get("error")), (401, "invalid request signature"))
+        admin = self.login()
+        self.call(admin, "POST", "/api/admin/users", {"user": "ntuser", "password": "ntuser-password"})
+        c = self.login("ntuser", "ntuser-password")
+        st, j, _ = self.call(c, "GET", "/api/notify")
+        self.assertEqual((st, j["linked"], j["mode"], j["ready"]["send"]), (200, None, "off", False))
+        self.assertEqual(self.call(c, "GET", "/api/admin/notify")[0], 403)
+        self.assertEqual(self.call(c, "PUT", "/api/notify", {"mode": "dm"})[0], 400)   # link Discord first
+        st, j, _ = self.call(admin, "GET", "/api/admin/notify")
+        self.assertEqual((st, j["urls"]["interactions"]), (200, self.base + "/api/discord/interactions"))
 
 
 if __name__ == "__main__":

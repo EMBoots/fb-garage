@@ -3,6 +3,7 @@
 // panel (Details tab) with their roles, what they can do, a password form, admin rights, recent sign-ins and Delete.
 import { $, $$, I, api, closeModal, esc, h, inspect, inspector, me, openModal, openTab, panel, renderDoc, setGarage, state, toast, toolbox, ws } from '../main.js';
 import { fmtSize } from './manuals.js';
+import { drawDiscord } from './notify.js';
 
 /** forget everything this browser kept for offline use (signing out, another account) */
 function clearOffline() {
@@ -33,7 +34,7 @@ export function changePassword() {
   };
 }
 /** "Mon Dec 2, 14:05" style local time for an ISO stamp */
-const fmtWhen = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' }); };
+export const fmtWhen = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: 'numeric', minute: '2-digit' }); };
 /** "Chrome · Windows" from a user-agent string */
 function uaShort(ua = '') {
   const b = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|urllib/i.test(ua) ? 'script' : '';
@@ -49,7 +50,7 @@ function makePassword() {
 }
 const initial = (u) => esc((u || '?')[0].toUpperCase());
 
-const SECTIONS = [['people', 'People', 'people'], ['roles', 'Roles', 'shield'], ['groups', 'Groups'], ['invites', 'Invites'], ['log', 'Sign-in log'], ['backups', 'Backups'], ['site', 'Site']];
+const SECTIONS = [['people', 'People', 'people'], ['roles', 'Roles', 'shield'], ['groups', 'Groups'], ['invites', 'Invites'], ['log', 'Sign-in log'], ['backups', 'Backups'], ['discord', 'Discord'], ['site', 'Site']];
 /** what the page last loaded (the person panel reads it) */
 const ACC = { users: [], rd: { roles: [], permissions: {} }, groups: [], invites: [] };
 const load = async () => {
@@ -72,7 +73,7 @@ export function renderAccounts(el, t) {
     <div id="acc"><span class="spinner"></span></div></div>`;
   $$('.acc-secs button', el).forEach(b => b.onclick = () => { t.sec = b.dataset.s; renderAccounts(el, t); });
   const box = $('#acc', el);
-  const draw = { people: drawPeople, roles: drawRoles, groups: drawGroups, invites: drawInvites, log: drawLog, backups: drawBackups, site: drawSite }[t.sec] || drawPeople;
+  const draw = { people: drawPeople, roles: drawRoles, groups: drawGroups, invites: drawInvites, log: drawLog, backups: drawBackups, discord: drawDiscord, site: drawSite }[t.sec] || drawPeople;
   draw(box, t, () => renderAccounts(el, t)).catch(e => { box.innerHTML = `<p class="err small">${esc(e.message)}</p>`; });
 }
 

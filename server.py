@@ -41,6 +41,7 @@ import store
 import fun
 import backup
 import locations
+import notify
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -1141,6 +1142,14 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     # ---- helpers
+    def origin(self):
+        """This site's address as the browser sees it (https behind the tunnel), for links Discord sends people back to."""
+        proto = self.headers.get("X-Forwarded-Proto", "").lower()
+        host = self.headers.get("Host", "")
+        if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+            raise ValueError("bad Host header")
+        return f"{proto if proto in ('http', 'https') else 'http'}://{host}"
+
     def client_ip(self):
         # Cloudflare sets CF-Connecting-IP itself (a visitor can't choose it through the tunnel). X-Forwarded-For isn't used:
         # its first entry is whatever the visitor sent, which let anyone dodge the per-address sign-in limit.
@@ -1471,6 +1480,24 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/locations":   # your locations + the spare parts you can see (owner request 40)
             return self.send_json({"locations": locations.list_for(user), "parts": locations.parts_for(user),
                                    "limit": None if store.is_admin(user) else locations.LOC_MAX, "made": locations.made_by(user)})
+        if u.path == "/api/notify":   # your Discord reminder settings (owner request 41)
+            return self.send_json(notify.me(user))
+        if u.path == "/api/discord/link":   # Link Discord: off to Discord's sign-in, back at /api/discord/callback
+            try:
+                return self.redirect(notify.link_url(user, self.origin()))
+            except Exception as e:
+                return self.redirect("/?discord=error&msg=" + urllib.parse.quote(str(e)[:300]))
+        if u.path == "/api/discord/callback":
+            if q.get("error"):
+                return self.redirect("/?discord=cancelled")
+            try:
+                name = notify.link_finish(user, q.get("state"), q.get("code"), self.origin())
+                return self.redirect("/?discord=linked&name=" + urllib.parse.quote(name))
+            except Exception as e:
+                return self.redirect("/?discord=error&msg=" + urllib.parse.quote(notify._explain(e)[:300]))
+        if u.path == "/api/admin/notify":
+            self.need_admin(user)
+            return self.send_json(notify.admin_view(self.origin()))
         if u.path == "/api/fun":   # play-money balance, claim timer and the blackjack round (without the hole card)
             self.need(user, "fun.blackjack")
             return self.send_json(fun.public(user))
@@ -1620,6 +1647,13 @@ class Handler(SimpleHTTPRequestHandler):
             if not user or user == "public":
                 return
             return self.handle_errors(lambda: self.lemon(user, form))
+        if u.path == "/api/discord/interactions":   # Discord: a Mark done / Snooze click; checked by its signature, not a session
+            n = int(self.headers.get("Content-Length", 0))
+            if n < 0 or n > 256 * 1024:
+                return self.send_json({"error": "too large"}, 413)
+            code, answer = notify.interaction(self.rfile.read(n), self.headers.get("X-Signature-Ed25519", ""),
+                                              self.headers.get("X-Signature-Timestamp", ""))
+            return self.send_json(answer, code)
         if not self.csrf_ok():
             return
         if u.path in ("/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/invite"):
@@ -1690,6 +1724,14 @@ class Handler(SimpleHTTPRequestHandler):
             name = dict(urllib.parse.parse_qsl(u.query)).get("name", "")
             return self.send_json(store.save_file(user, m.group(1), name, self.rfile, int(self.headers.get("Content-Length", 0))))
         body = self.body_json()
+        if u.path == "/api/notify/test":   # send yourself a test reminder
+            return self.send_json(notify.test(user))
+        if u.path == "/api/admin/notify/run":   # check everyone's maintenance now (ignores the hours)
+            self.need_admin(user)
+            return self.send_json(notify.run())
+        if u.path == "/api/admin/notify/check":   # is the bot token good, can it see the channel?
+            self.need_admin(user)
+            return self.send_json(notify.admin_check())
         if u.path == "/api/admin/backups":   # back up now (in the background; poll GET for `running`)
             self.need_admin(user)
             if not backup.STATE["running"]:
@@ -1794,6 +1836,11 @@ class Handler(SimpleHTTPRequestHandler):
         if m:
             self.need_admin(user)
             return self.send_json(store.admin_save_group(m.group(1), body if isinstance(body, dict) else {}))
+        if u.path == "/api/notify":   # { mode: off | dm | thread, cars: [carId] | null }
+            return self.send_json(notify.save_me(user, body))
+        if u.path == "/api/admin/notify":   # { channel, base }
+            self.need_admin(user)
+            return self.send_json(notify.admin_save(body, self.origin()))
         if u.path == "/api/admin/site":   # { operator, contact, location, updated }
             self.need_admin(user)
             return self.send_json(store.save_site(body if isinstance(body, dict) else {}))
@@ -1857,6 +1904,9 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.delete_api(u, user))
 
     def delete_api(self, u, user):
+        if u.path == "/api/notify/link":   # unlink your Discord account
+            notify.unlink(user)
+            return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/locations/([0-9a-f]{10})", u.path)
         if m:
             locations.delete(user, m.group(1))
@@ -1902,6 +1952,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not store.is_admin(user):
                 raise store.Denied("admins only")
             store.delete_user(m.group(1), user)
+            notify.forget(m.group(1))
             print(f"[auth] '{user}' deleted account '{m.group(1)}'", flush=True)
             return self.send_json({"ok": True})
         m = FILE_RE.fullmatch(u.path)
@@ -1976,6 +2027,7 @@ def main():
         print(f"Close that window first, or open http://localhost:{PORT}")
         return
     backup.start()
+    notify.start()
     print(f"Garage running at http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}  (data: {DATA})", flush=True)
     try:
         srv.serve_forever()

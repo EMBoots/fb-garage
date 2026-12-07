@@ -15,6 +15,7 @@ atexit.register(shutil.rmtree, TMP, True)
 os.environ["GARAGE_DATA"] = os.path.join(TMP, "data")
 os.environ["GARAGE_MANUALS"] = os.path.join(TMP, "manuals")
 os.environ["GARAGE_BACKUPS"] = "off"   # no background backup thread; tests call backup.make() themselves
+os.environ["GARAGE_REMINDERS"] = "off"   # no reminder thread either (tests call notify.run())
 os.environ.pop("GARAGE_BACKUP_DAYS", None)
 os.makedirs(os.environ["GARAGE_MANUALS"], exist_ok=True)
 

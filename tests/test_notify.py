@@ -1,0 +1,291 @@
+"""Discord reminders (owner request 41, notify.py): the Ed25519 check, when maintenance counts as due, who gets what through a
+stand-in Discord (DM, a thread per person, no repeats, weekly repeat, snooze), the buttons (signature, Snooze, Mark done → history)
+and Link Discord."""
+import json
+import os
+import threading
+import time
+import unittest
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import _env
+import store
+import ed25519
+import notify
+
+SECRET = bytes(range(32))
+PUBLIC = ed25519.public_key(SECRET)
+FRANK = "111111111111111111"
+
+
+class FakeDiscord(BaseHTTPRequestHandler):
+    """Just enough of Discord's API. Every request lands in `calls`; `dead` threads answer 404 Unknown Channel."""
+    calls, dead, n = [], set(), [0]
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, obj, code=200):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_any(self):
+        n = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(n) if n else b""
+        body = json.loads(raw) if raw and self.headers.get("Content-Type", "").startswith("application/json") else raw.decode()
+        path = self.path.replace("/api/v10", "", 1)
+        FakeDiscord.calls.append((self.command, path, self.headers.get("Authorization", ""), body))
+        m, auth = self.command, self.headers.get("Authorization", "")
+        if not auth.startswith(("Bot ", "Bearer ")) and not path.startswith("/oauth2/"):
+            return self.answer({"message": "401: Unauthorized", "code": 0}, 401)
+        if m == "POST" and path == "/users/@me/channels":
+            return self.answer({"id": "900", "type": 1})
+        if m == "POST" and path.endswith("/threads"):
+            FakeDiscord.n[0] += 1
+            return self.answer({"id": f"70{FakeDiscord.n[0]}", "type": 12})
+        if m == "PUT" and "/thread-members/" in path:
+            return self.answer({}, 200)
+        if m == "POST" and path.endswith("/messages"):
+            ch = path.split("/")[2]
+            if ch in FakeDiscord.dead:
+                return self.answer({"message": "Unknown Channel", "code": 10003}, 404)
+            return self.answer({"id": f"m{len(FakeDiscord.calls)}", "channel_id": ch})
+        if m == "GET" and path.startswith("/channels/"):
+            return self.answer({"id": path.split("/")[2], "type": 0, "guild_id": "5", "name": "maintenance-alerts"})
+        if m == "GET" and path == "/users/@me":
+            if auth.startswith("Bearer "):
+                return self.answer({"id": FRANK, "username": "frank", "global_name": "Frank"})
+            return self.answer({"id": "2", "username": "PeegBot"})
+        if m == "POST" and path == "/oauth2/token":
+            return self.answer({"access_token": "at-1", "token_type": "Bearer"})
+        if m == "POST" and path == "/oauth2/token/revoke":
+            return self.answer({})
+        return self.answer({"message": "nope"}, 404)
+
+    do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_any
+
+
+def setUpModule():
+    global SRV
+    SRV = ThreadingHTTPServer(("127.0.0.1", 0), FakeDiscord)
+    threading.Thread(target=SRV.serve_forever, daemon=True).start()
+    os.environ.update({"GARAGE_DISCORD_API": f"http://127.0.0.1:{SRV.server_address[1]}/api/v10", "GARAGE_DISCORD_TOKEN": "bot-token",
+                       "GARAGE_DISCORD_APP_ID": "42", "GARAGE_DISCORD_CLIENT_SECRET": "shh", "GARAGE_DISCORD_PUBLIC_KEY": PUBLIC.hex()})
+
+
+def tearDownModule():
+    SRV.shutdown()
+    for k in ("API", "TOKEN", "APP_ID", "CLIENT_SECRET", "PUBLIC_KEY"):
+        os.environ.pop("GARAGE_DISCORD_" + k, None)
+
+
+def day(n):
+    return (datetime.now() + timedelta(days=n)).date().isoformat()
+
+
+class Crypto(unittest.TestCase):
+    def test_rfc8032_vectors(self):
+        for sk, pk, msg, sig in [
+            ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+             "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+            ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+             "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")]:
+            sk, pk, msg, sig = map(bytes.fromhex, (sk, pk, msg, sig))
+            self.assertEqual(ed25519.public_key(sk), pk)
+            self.assertEqual(ed25519.sign(sk, msg), sig)
+            self.assertTrue(ed25519.verify(pk, msg, sig))
+            self.assertFalse(ed25519.verify(pk, msg + b"x", sig))
+            self.assertFalse(ed25519.verify(pk, msg, sig[:-1] + bytes([sig[-1] ^ 1])))
+
+
+class Due(unittest.TestCase):
+    def st(self, item, history=(), mileage=""):
+        return notify.status(dict({"id": "s1"}, **item), {"history": list(history)}, {"mileage": mileage})
+
+    def test_states(self):
+        self.assertEqual(self.st({"miles": 3000})["st"], "unknown")   # never done
+        self.assertEqual(self.st({"miles": 3000, "start": {"date": "", "mileage": 100000}}, mileage="101000")["st"], "ok")
+        self.assertEqual(self.st({"miles": 3000, "start": {"date": "", "mileage": 100000}}, mileage="102800")["st"], "soon")   # 200 left ≤ 300
+        s = self.st({"miles": 3000, "start": {"date": "", "mileage": 100000}}, mileage="103,412")
+        self.assertEqual((s["st"], s["leftMi"]), ("overdue", -412))
+        self.assertIn("412 mi over", notify.due_text(s))
+        self.assertEqual(self.st({"months": 6, "start": {"date": day(-200), "mileage": ""}})["st"], "overdue")
+        self.assertEqual(self.st({"months": 6, "start": {"date": day(-170), "mileage": ""}})["st"], "soon")
+        # the newest done history entry that counts for it wins over the start
+        h = [{"id": "e1", "status": "done", "sched": ["s1"], "date": day(-10), "mileage": "103000", "created": "a"},
+             {"id": "e0", "status": "done", "sched": ["s1"], "date": day(-400), "mileage": "90000", "created": "b"},
+             {"id": "e2", "status": "planned", "sched": ["s1"], "date": day(-1), "mileage": "103400", "created": "c"}]
+        s = self.st({"miles": 3000, "months": 6, "start": {"date": day(-500), "mileage": 1}}, h, mileage="103412")
+        self.assertEqual((s["st"], s["last"]["entry"]), ("ok", "e1"))
+
+    def test_months_like_javascript(self):
+        from datetime import date
+        self.assertEqual(notify._add_months(date(2026, 1, 31), 1), date(2026, 3, 3))
+        self.assertEqual(notify._add_months(date(2026, 11, 15), 3), date(2027, 2, 15))
+
+
+class Reminders(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+        FakeDiscord.calls.clear()
+        FakeDiscord.dead.clear()
+        store.create_user("frank", "password frank", admin=True)
+        store.create_user("bob", "password bob")
+        self.car = store.create_car("frank", {"year": 1994, "make": "Cadillac", "model": "Fleetwood", "name": "1994 Cadillac Fleetwood", "mileage": "103412"})["id"]
+        ws = store.get_workspace(self.car)
+        ws["schedule"] = [{"id": "oil", "title": "Oil change", "miles": 3000, "months": "", "start": {"date": "", "mileage": 100000}},
+                          {"id": "air", "title": "Air filter", "miles": 15000, "months": "", "start": {"date": "", "mileage": 100000}}]
+        store.put_workspace("frank", self.car, ws, ws["rev"])
+        self.link("frank", "dm")
+
+    def link(self, user, mode, did=FRANK):
+        with store._lock:
+            d = notify._data()
+            d["users"][user] = {"id": did, "name": user, "mode": mode, "cars": None}
+            notify._save(d)
+
+    def sends(self):
+        return [c for c in FakeDiscord.calls if c[0] == "POST" and c[1].endswith("/messages")]
+
+    def test_dm_once_then_weekly(self):
+        self.assertEqual(notify.run()["sent"], 1)   # the oil change is overdue, the air filter isn't due
+        (m, path, auth, body), = self.sends()
+        self.assertEqual((path, auth), ("/channels/900/messages", "Bot bot-token"))
+        self.assertIn("Oil change is overdue on the 1994 Cadillac Fleetwood", body["content"])
+        self.assertEqual(body["allowed_mentions"], {"parse": []})   # no ping in a DM
+        ids = [b["custom_id"] for b in body["components"][0]["components"] if "custom_id" in b]
+        self.assertEqual(ids, [f"pg:d:{self.car}:oil", f"pg:s:{self.car}:oil"])
+        self.assertEqual(notify.run()["sent"], 0)   # nothing new
+        with store._lock:   # a week later it says it again
+            d = notify._data()
+            d["sent"][f"frank|{self.car}|oil"]["at"] -= notify.WEEK + 1
+            notify._save(d)
+        self.assertEqual(notify.run()["sent"], 1)
+
+    def test_thread_per_person_and_remade_when_deleted(self):
+        with store._lock:
+            d = notify._data()
+            d["config"]["channel"] = "555"
+            notify._save(d)
+        self.link("frank", "thread")
+        notify.run()
+        made = [c for c in FakeDiscord.calls if c[1] == "/channels/555/threads"]
+        self.assertEqual(len(made), 1)
+        self.assertEqual(made[0][3]["type"], 12)   # a private thread
+        self.assertTrue(any(c[0] == "PUT" and c[1] == f"/channels/701/thread-members/{FRANK}" for c in FakeDiscord.calls))
+        body = self.sends()[-1][3]
+        self.assertTrue(body["content"].startswith(f"<@{FRANK}> "))
+        self.assertEqual(body["allowed_mentions"], {"users": [FRANK]})
+        self.assertEqual(notify._data()["users"]["frank"]["thread"], "701")
+        FakeDiscord.dead.add("701")   # somebody deleted the thread
+        notify.test("frank")
+        self.assertEqual(notify._data()["users"]["frank"]["thread"], "702")
+
+    def test_only_cars_you_picked_and_can_open(self):
+        self.link("bob", "dm", did="222222222222222222")   # bob can't open frank's car
+        notify.save_me("bob", {"cars": [self.car]})
+        self.assertEqual(notify.me("bob")["cars"], [])
+        FakeDiscord.calls.clear()
+        notify.run()
+        self.assertEqual(len(self.sends()), 1)   # frank's only
+        notify.save_me("frank", {"cars": []})
+        with store._lock:
+            d = notify._data()
+            d["sent"].clear()
+            notify._save(d)
+        FakeDiscord.calls.clear()
+        notify.run()
+        self.assertEqual(self.sends(), [])
+
+    # ---- buttons
+    def click(self, body, key=SECRET, ts=None):
+        raw = json.dumps(body).encode()
+        ts = ts or str(int(time.time()))
+        return notify.interaction(raw, ed25519.sign(key, ts.encode() + raw).hex(), ts)
+
+    def test_signature_required(self):
+        self.assertEqual(self.click({"type": 1}), (200, {"type": 1}))
+        self.assertEqual(self.click({"type": 1}, key=bytes(32))[0], 401)
+        raw = b'{"type":1}'
+        self.assertEqual(notify.interaction(raw, "zz", "1")[0], 401)
+
+    def test_snooze_and_mark_done(self):
+        notify.run()
+        msg = {"content": f"<@{FRANK}> Oil change is overdue", "embeds": [{"title": "Oil change"}],
+               "components": [{"type": 1, "components": [{"type": 2, "style": 3, "custom_id": f"pg:d:{self.car}:oil"},
+                                                         {"type": 2, "style": 5, "url": "https://x.example/"}]}]}
+        who = {"member": {"user": {"id": FRANK}}}
+        # someone whose Discord isn't linked
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:s:{self.car}:oil"}, "user": {"id": "999999999999999999"}, "message": msg})
+        self.assertEqual((a["type"], a["data"]["flags"]), (4, 64))
+        # Snooze: the buttons go, the link stays, no reminder until it's over
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:s:{self.car}:oil"}, "message": msg, **who})
+        self.assertEqual(a["type"], 7)
+        self.assertIn("Snoozed until", a["data"]["content"])
+        self.assertEqual(a["data"]["components"], [{"type": 1, "components": [{"type": 2, "style": 5, "url": "https://x.example/"}]}])
+        FakeDiscord.calls.clear()
+        self.assertEqual(notify.run()["sent"], 0)
+        # Mark done: a pop-up for the odometer, then a history entry that counts for the item
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:d:{self.car}:oil"}, "message": msg, **who})
+        self.assertEqual((a["type"], a["data"]["custom_id"]), (9, f"pg:dm:{self.car}:oil"))
+        code, a = self.click({"type": 5, "data": {"custom_id": f"pg:dm:{self.car}:oil", "components": [
+            {"type": 1, "components": [{"type": 4, "custom_id": "odo", "value": "103,500"}]},
+            {"type": 1, "components": [{"type": 4, "custom_id": "notes", "value": "Mobil 1 5W-30"}]}]}, "message": msg, **who})
+        self.assertEqual(a["type"], 7)
+        self.assertIn("103,500 mi", a["data"]["content"])
+        e = store.get_workspace(self.car)["history"][0]
+        self.assertEqual((e["title"], e["status"], e["kind"], e["sched"], e["mileage"], e["notes"], e["buyer"]),
+                         ("Oil change", "done", "maintenance", ["oil"], "103500", "Mobil 1 5W-30", "frank"))
+        self.assertEqual(store.load_car(self.car)["mileage"], "103500")   # the odometer went up
+        ws = store.get_workspace(self.car)
+        self.assertEqual(notify.status(ws["schedule"][0], ws, store.load_car(self.car))["st"], "ok")
+        # a bad odometer is refused without logging anything
+        code, a = self.click({"type": 5, "data": {"custom_id": f"pg:dm:{self.car}:oil", "components": [
+            {"type": 1, "components": [{"type": 4, "custom_id": "odo", "value": "lots"}]}]}, "message": msg, **who})
+        self.assertEqual(a["type"], 4)
+        self.assertEqual(len(store.get_workspace(self.car)["history"]), 1)
+
+    def test_view_only_cant_mark_done(self):
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "view"}])
+        self.link("bob", "dm", did="222222222222222222")
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:d:{self.car}:oil"}, "user": {"id": "222222222222222222"}})
+        self.assertEqual(a["type"], 4)
+        self.assertIn("only view", a["data"]["content"])
+
+    # ---- linking
+    def test_link_discord(self):
+        notify.unlink("frank")
+        url = notify.link_url("frank", "https://garage.example")
+        self.assertIn("redirect_uri=https%3A%2F%2Fgarage.example%2Fapi%2Fdiscord%2Fcallback", url)
+        state = url.split("state=")[1].split("&")[0]
+        with self.assertRaises(store.Denied):   # someone else's sign-in
+            notify.link_finish("bob", state, "code")
+        url = notify.link_url("frank", "https://garage.example")
+        state = url.split("state=")[1].split("&")[0]
+        self.assertEqual(notify.link_finish("frank", state, "code", "https://garage.example"), "Frank")
+        tok = next(c for c in FakeDiscord.calls if c[1] == "/oauth2/token")
+        self.assertIn("redirect_uri=https%3A%2F%2Fgarage.example%2Fapi%2Fdiscord%2Fcallback", tok[3])
+        me = notify.me("frank")
+        self.assertEqual((me["linked"]["id"], me["mode"]), (FRANK, "dm"))
+        with self.assertRaises(store.Denied):   # the same state can't be used twice
+            notify.link_finish("frank", state, "code")
+        url = notify.link_url("bob", "https://garage.example")   # the same Discord account for another Peeg account
+        with self.assertRaises(store.Denied):
+            notify.link_finish("bob", url.split("state=")[1].split("&")[0], "code")
+
+    def test_admin_channel_and_forget(self):
+        v = notify.admin_save({"channel": "123456789012345678", "base": ""}, "https://garage.example")
+        self.assertEqual((v["config"]["channelName"], v["config"]["base"]), ("maintenance-alerts", "https://garage.example"))
+        with self.assertRaises(ValueError):
+            notify.admin_save({"channel": "general"}, "https://garage.example")
+        notify.forget("frank")
+        self.assertNotIn("frank", notify._data()["users"])
+
+
+if __name__ == "__main__":
+    unittest.main()

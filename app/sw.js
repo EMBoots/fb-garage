@@ -11,7 +11,7 @@ const CACHE = 'peeg-data-v1';
 const MAX_ENTRIES = 600;
 const NET_WAIT = 6000;
 const SKIP = [/^\/api\/auth\//, /^\/api\/admin\//, /^\/api\/cars\/[^/]+\/(rev|inbox|recalls|activity)$/, /^\/api\/fun/, /^\/lemon\//, /^\/api\/manuals\/uploads/,
-  /^\/api\/(link|compare|vehicle|rockauto|partsgeek|invite)/, /^\/api\/health$/, /^\/login\.html/, /^\/sw\.js$/];
+  /^\/api\/(link|compare|vehicle|rockauto|partsgeek|invite|notify|discord)/, /^\/api\/health$/, /^\/login\.html/, /^\/sw\.js$/];
 const CDN = ['https://cdn.jsdelivr.net', 'https://unpkg.com', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 const FOREVER = /^\/api\/cars\/[^/]+\/files\/[0-9a-f]{16}$/;
 

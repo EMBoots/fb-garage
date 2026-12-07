@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 # every .py module server.py imports (tests/test_server.py checks this list)
-COPY server.py store.py fun.py backup.py locations.py ./
+COPY server.py store.py fun.py backup.py locations.py notify.py ed25519.py ./
 COPY tools ./tools
 COPY app ./app
 # defaults copied into an empty /data on first start (manual registry + cached store catalogs)

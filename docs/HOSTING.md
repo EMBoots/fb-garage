@@ -121,7 +121,7 @@ Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Porta
 ## Backups
 Peeg makes its own backup about once a day: a zip of everything people made (accounts, cars, notes, lists, projects, history, photos,
 toolboxes, groups, fun stats) named `peeg-YYYY-MM-DD-HHMMSS.zip`, kept 30 days (always the newest 3). Left out: the search index, store
-catalog caches and sign-ins (rebuilt / everyone signs in again after a restore). Admins see them under **Manage accounts › Backups**, with
+catalog caches and sign-ins (rebuilt / everyone signs in again after a restore). Admins see them under **Accounts › Backups**, with
 **Back up now** and **Download**.
 
 By default they're in `garage/data/backups`, on the same disk as the data. Better: point them at another disk or share in the stack
@@ -139,6 +139,34 @@ rebuilt from the LEMON zips.
 
 **Offline at the car** needs the site over https (garage.frankbrown.it is): browsers only run the offline helper (`sw.js`) on https or
 localhost, so `http://<NAS-IP>:8765` works but not offline.
+
+## Discord reminders (optional)
+Peeg can send maintenance reminders on Discord, by DM or in a private thread per person, with **Mark done** / **Snooze a week** buttons.
+The bot runs inside the `garage` container (no extra container): it only needs four environment variables and a channel.
+
+1. **Discord developer portal** (discord.com/developers/applications) › your app:
+   - **Bot** › Reset Token → copy it. No privileged gateway intents are needed.
+   - **General Information** → copy the **Application ID** and the **Public Key**.
+   - **OAuth2** › Reset Secret → copy the **Client Secret**. Under **Redirects** add `https://garage.frankbrown.it/api/discord/callback`.
+2. **Portainer** › Stacks › garage › Editor: under the `garage` service's `environment:` add (values from step 1; they stay out of the
+   data folder, so backups don't contain them):
+   ```yaml
+      GARAGE_DISCORD_TOKEN: "<bot token>"
+      GARAGE_DISCORD_APP_ID: "<application id>"
+      GARAGE_DISCORD_PUBLIC_KEY: "<public key>"
+      GARAGE_DISCORD_CLIENT_SECRET: "<client secret>"
+   ```
+   Update the stack. (`TZ` in the stack sets the hours reminders go out: 9:00-21:00 by default, `GARAGE_REMINDER_HOURS: "8-20"` to change.)
+3. Back in the portal, **General Information** › **Interactions Endpoint URL**: `https://garage.frankbrown.it/api/discord/interactions`,
+   Save. Discord tests it right away, so Peeg has to be running with the public key from step 2.
+4. In Peeg, **Accounts › Discord**: the four checks should be green. Click **add the bot** to invite it to your server.
+5. In Discord, make a text channel such as `#maintenance-alerts` (private is fine: give the bot's role access to it). Settings › Advanced ›
+   Developer Mode on, right-click the channel › **Copy Channel ID**, paste it in Accounts › Discord, Save, then **Check the bot**.
+6. Everyone (you too): your name › **Notifications…** › **Link Discord**, pick DM or thread, **Send a test**.
+
+Troubleshooting: "won't let the bot DM you" = the person must share a server with the bot and allow DMs from its members; the Interactions
+URL won't save = the public key in the stack doesn't match the portal's, or the site isn't reachable; Link Discord says "Invalid OAuth2
+redirect_uri" = the Redirects entry must be exactly the URL above.
 
 ## Optional extra protection
 - Peeg sends `http://garage.frankbrown.it` to `https://` itself. Cloudflare can do it at the edge too: **SSL/TLS → Edge Certificates →

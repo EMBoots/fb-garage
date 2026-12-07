@@ -56,6 +56,11 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   `place_tool`); keep the client's `can` hints in step. Groups are admin-only role bundles now.
 - **Details inspector:** the Properties panel's Details tab shows whatever a page selects (`inspect(key, draw)` in main.js; the Toolbox and
   the Accounts page use it). Accounts is a doc tab (`accounts`, `ui/accounts.js`), not a dialog; don't use `prompt()` / `alert()` there.
+- **Discord reminders** (owner request 41, `notify.py`, `ed25519.py`, `ui/notify.js`; HANDOFF §5 Discord reminders): the server talks to
+  Discord's REST API with urllib (no library); secrets only from `GARAGE_DISCORD_*` environment variables, never in the data folder.
+  `/api/discord/interactions` is public: it must stay behind `ed25519.verify` of Discord's signature. You can't reach discord.com from the
+  owner's work laptop: test with the stand-in in `tests/test_notify.py` (`GARAGE_DISCORD_API`). Keep `notify.status` in step with
+  `schedStatus` in ui/maint.js.
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.
