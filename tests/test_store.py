@@ -1,0 +1,215 @@
+"""Accounts, roles, cars and sharing, workspace merging / trash, the activity feed and invite links (store.py)."""
+import time
+import unittest
+
+import _env
+import store
+
+
+class Accounts(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+
+    def test_create_and_verify(self):
+        store.create_user("Alice", "correct horse", admin=True)
+        self.assertTrue(store.user_exists("alice"))
+        self.assertTrue(store.verify("ALICE", "correct horse"))
+        self.assertFalse(store.verify("alice", "wrong password"))
+        self.assertFalse(store.verify("nobody", "correct horse"))
+        with self.assertRaises(store.Denied):
+            store.create_user("alice", "another password")
+
+    def test_bad_names_and_passwords(self):
+        for name in ("a", "-x", "has space", "x" * 40):
+            with self.assertRaises(store.Denied):
+                store.create_user(name, "long enough")
+        with self.assertRaises(store.Denied):
+            store.create_user("bob", "short")
+
+    def test_roles_give_permissions(self):
+        store.create_user("admin", "admin pass", admin=True)
+        store.create_user("bob", "bob password")
+        self.assertNotIn("fun.blackjack", store.permissions("bob"))
+        store.set_roles("bob", ["blackjack"])
+        self.assertIn("fun.blackjack", store.permissions("bob"))
+        self.assertEqual(store.permissions("admin"), set(store.PERMISSIONS))
+        with self.assertRaises(store.Denied):
+            store.set_roles("bob", ["no-such-role"])
+
+    def test_last_admin_stays(self):
+        store.create_user("admin", "admin pass", admin=True)
+        with self.assertRaises(store.Denied):
+            store.set_admin("admin", False)
+
+
+class CarsAndSharing(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+        for u in ("owner", "friend", "viewer", "stranger"):
+            store.create_user(u, "password " + u)
+        self.car = store.create_car("owner", {"name": "Test car", "year": 1994, "make": "Cadillac", "model": "Fleetwood"})
+        store.set_shares("owner", self.car["id"], [{"user": "friend", "role": "edit"}, {"user": "viewer", "role": "view"}])
+
+    def test_access(self):
+        cid = self.car["id"]
+        self.assertEqual(store.require("owner", cid, "owner")[1], "owner")
+        self.assertEqual(store.require("friend", cid, "edit")[1], "edit")
+        self.assertEqual(store.require("viewer", cid, "view")[1], "view")
+        with self.assertRaises(store.Denied):
+            store.require("viewer", cid, "edit")
+        with self.assertRaises(store.Denied):
+            store.require("stranger", cid, "view")
+        with self.assertRaises(store.Denied):
+            store.set_shares("friend", cid, [])
+
+    def test_share_with_unknown_user(self):
+        with self.assertRaises(store.Denied):
+            store.set_shares("owner", self.car["id"], [{"user": "ghost", "role": "edit"}])
+
+    def test_view_only_cannot_save(self):
+        with self.assertRaises(store.Denied):
+            store.put_workspace("viewer", self.car["id"], {"notes": []}, 0)
+
+
+def note(i, title, sec=0, **kw):
+    return {"id": i, "title": title, "body": "", "created": _env.stamp(-3600), "updated": _env.stamp(sec), **kw}
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+        store.create_user("owner", "password 1")
+        store.create_user("friend", "password 2")
+        self.cid = store.create_car("owner", {"name": "Car"})["id"]
+        store.set_shares("owner", self.cid, [{"user": "friend", "role": "edit"}])
+
+    def ws(self):
+        return store.get_workspace(self.cid)
+
+    def test_fast_path_and_merge(self):
+        rev, merged = store.put_workspace("owner", self.cid, {"notes": [note("a", "A")]}, 0)
+        self.assertEqual(rev, 1)
+        self.assertIsNone(merged)
+        # the friend saves from the old revision: both notes survive
+        rev, merged = store.put_workspace("friend", self.cid, {"notes": [note("b", "B")]}, 0)
+        self.assertEqual(rev, 2)
+        self.assertEqual(sorted(n["id"] for n in merged["notes"]), ["a", "b"])
+
+    def test_newest_edit_wins(self):
+        store.put_workspace("owner", self.cid, {"notes": [note("a", "new", 5)]}, 0)
+        _, merged = store.put_workspace("friend", self.cid, {"notes": [note("a", "old", -5)]}, 0)
+        self.assertEqual(merged["notes"][0]["title"], "new")
+
+    def test_tombstone_removes_and_newer_save_restores(self):
+        store.put_workspace("owner", self.cid, {"notes": [note("a", "A", -10)]}, 0)
+        store.put_workspace("owner", self.cid, {"notes": [], "deleted": {"a": _env.stamp(-5)}}, 1)
+        # a stale copy of the note (older than its tombstone) doesn't bring it back
+        _, merged = store.put_workspace("friend", self.cid, {"notes": [note("a", "A", -10)]}, 1)
+        self.assertEqual(merged["notes"], [])
+        # restored from the trash (saved after the tombstone): it's back and the tombstone is gone
+        _, merged = store.put_workspace("friend", self.cid, {"notes": [note("a", "A", 0)]}, 1)
+        self.assertEqual([n["id"] for n in merged["notes"]], ["a"])
+        self.assertNotIn("a", merged["deleted"])
+
+    def test_undelete_on_fast_path(self):
+        store.put_workspace("owner", self.cid, {"notes": [], "deleted": {"a": _env.stamp(-5)}}, 0)
+        store.put_workspace("owner", self.cid, {"notes": [note("a", "A", 0)], "deleted": {"a": _env.stamp(-5)}}, 1)
+        self.assertNotIn("a", self.ws()["deleted"])
+
+
+class Activity(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+        store.create_user("owner", "password 1")
+        store.create_user("friend", "password 2")
+        self.cid = store.create_car("owner", {"name": "Car"})["id"]
+        store.set_shares("owner", self.cid, [{"user": "friend", "role": "edit"}])
+        self.rev = 0
+
+    def save(self, user, doc):
+        self.rev, _ = store.put_workspace(user, self.cid, doc, self.rev)
+
+    def test_feed(self):
+        ck = {"id": "c1", "title": "Brake job", "items": [{"id": "s1", "text": "Jack up", "done": False}], "updated": _env.stamp(-30)}
+        self.save("owner", {"notes": [note("a", "Oil")], "checklists": [ck]})
+        self.save("owner", {"notes": [note("a", "Oil type", 1)], "checklists": [ck]})   # quick second edit: merged into "added"
+        done = dict(ck, items=[{"id": "s1", "text": "Jack up", "done": True}], updated=_env.stamp(2))
+        self.save("friend", {"notes": [note("a", "Oil type", 1)], "checklists": [done]})
+        trash = [{"id": "t-a", "kind": "notes", "rec": note("a", "Oil type", 1), "at": _env.stamp(3)}]
+        self.save("friend", {"notes": [], "checklists": [done], "trash": trash, "deleted": {"a": _env.stamp(3)}})
+        self.save("owner", {"notes": [note("a", "Oil type", 9)], "checklists": [done], "trash": trash})
+        feed = store.get_activity(self.cid)
+        got = [(e["user"], e["kind"], e["action"]) for e in reversed(feed)]
+        self.assertEqual(got, [("owner", "notes", "added"), ("owner", "checklists", "added"), ("friend", "checklists", "changed"),
+                               ("friend", "notes", "deleted"), ("owner", "notes", "restored")])
+        first = feed[-1]
+        self.assertEqual((first["title"], first["n"]), ("Oil type", 2))
+        self.assertEqual(feed[2]["detail"], "1 of 1 steps done")
+        self.assertNotIn("t", first)
+
+    def test_capped(self):
+        old = store.ACTIVITY_MAX
+        store.ACTIVITY_MAX = 5
+        try:
+            for i in range(8):
+                self.save("owner", {"notes": [note(f"n{j}", f"N{j}") for j in range(i + 1)]})
+            self.assertEqual(len(store.get_activity(self.cid)), 5)
+        finally:
+            store.ACTIVITY_MAX = old
+
+    def test_unchanged_save_logs_nothing(self):
+        doc = {"notes": [note("a", "A")]}
+        self.save("owner", doc)
+        self.save("owner", doc)
+        self.assertEqual(len(store.get_activity(self.cid)), 1)
+
+
+class Invites(unittest.TestCase):
+    def setUp(self):
+        _env.fresh_data()
+        store.create_user("admin", "admin password", admin=True)
+
+    def test_invite_makes_one_account(self):
+        token, inv = store.create_invite("admin", ["blackjack"], 7, "for Sam")
+        self.assertEqual(inv["note"], "for Sam")
+        with open(store.p("accounts.json"), encoding="utf-8") as f:
+            self.assertNotIn(token, f.read())   # only the hash is stored
+        self.assertEqual(store.invite_info(token)["by"], "admin")
+        name = store.accept_invite(token, "Sam", "sam password", "Sam S.")
+        self.assertEqual(name, "sam")
+        self.assertTrue(store.verify("sam", "sam password"))
+        self.assertIn("fun.blackjack", store.permissions("sam"))
+        self.assertEqual(store.list_invites()[0]["usedBy"], "sam")
+        with self.assertRaises(store.Denied):
+            store.accept_invite(token, "other", "other password")
+        with self.assertRaises(store.Denied):
+            store.invite_info(token)
+
+    def test_bad_name_keeps_the_link(self):
+        token, _ = store.create_invite("admin")
+        with self.assertRaises(store.Denied):
+            store.accept_invite(token, "admin", "taken name!")   # name taken
+        store.accept_invite(token, "newbie", "newbie password")
+
+    def test_expired_and_withdrawn(self):
+        token, inv = store.create_invite("admin", days=1)
+        acc = store._accounts()
+        next(iter(acc["invites"].values()))["expires"] = time.time() - 1
+        store.write_json(store.p("accounts.json"), acc)
+        with self.assertRaises(store.Denied):
+            store.accept_invite(token, "late", "late password")
+        token2, inv2 = store.create_invite("admin")
+        store.revoke_invite(inv2["id"])
+        with self.assertRaises(store.Denied):
+            store.invite_info(token2)
+        with self.assertRaises(store.Denied):
+            store.create_invite("admin", ["no-such-role"])
+
+    def test_garbage_tokens(self):
+        for t in ("", None, "x" * 500, "../../etc"):
+            with self.assertRaises(store.Denied):
+                store.invite_info(t)
+
+
+if __name__ == "__main__":
+    unittest.main()

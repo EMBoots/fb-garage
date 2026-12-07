@@ -146,6 +146,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     the balance travels with the account, and **a role for access to blackjack** → `fun.py`, `/api/fun*`, permission `fun.blackjack`,
     ready-made role Blackjack, doc tab `fun` (§5 Fun stuff, §7). Then: **a leaderboard of funnybucks with a win %, only for people with
     the Blackjack role** → `fun.board()` (accounts with the `fun.blackjack` permission, which includes admins and group roles).
+37. **"All of those would be great"**: the ten improvements Claude suggested (RockAuto ordering was asked about first and parked: "Not now"):
+    automatic **backups** (`backup.py`, Manage accounts › Backups), a **maintenance schedule** with due soon / overdue (`ws.schedule`, tab
+    `maint`), **safety recalls** from NHTSA (`/api/cars/<id>/recalls`, tab `recalls`, `car.recalls`), a printable **job sheet** (projects,
+    checklists), **photos** on parts, notes and checklist steps (`ws.photos`), a **trash** with Undo (30 days, `ws.trash`), **offline at
+    the car** (`app/sw.js` + edits kept in localStorage), an **activity feed** per car (`activity.json`), **invite links** (Manage accounts
+    › Invites, `login.html?invite=`) and **automated tests** (`tests/`, run by CI before the image build) (§2, §5, §6, §7, §13).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -214,7 +220,16 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
 | **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
 | **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs. Mid-engine cars (R8, C8) have the engine behind the seats (`engineMount: 'mid'`), the body is still a normal coupe shape |
-| Automated tests | none (manual browser testing only) |
+| **Backups**: a zip of the data folder about once a day (`backup.py`; not the search index, store caches or sessions), kept `GARAGE_BACKUP_DAYS` (30, newest 3 always), Manage accounts › Backups (Back up now, Download) | done (unit tests; Back up now in the browser) |
+| **Maintenance schedule** (tab `maint`): items with miles / months intervals, presets for the car's parts, Log done → history entry that "counts as" the item, due soon / overdue on the page, the history page and the part's post-it | done |
+| **Safety recalls** (tab `recalls`, Car settings panel): NHTSA recalls by year / make / model, part match, Fixed / Doesn't apply / Log the fix | done (with stubbed NHTSA answers: api.nhtsa.gov is blocked on the work laptop's network, so the live call is untested) |
+| **Job sheet**: printable sheet from a project (Job sheet) or a checklist (Print), optional full manual pages | done |
+| **Photos** on parts (Part tab › Photos), notes and checklist steps, viewer with caption / delete | done (canvas-made JPEGs; not yet real phone photos) |
+| **Trash**: deletes go to `ws.trash` for 30 days, Undo in the message, Garage › Trash… (restore / delete forever / empty); files go when the entry leaves | done |
+| **Offline at the car**: `sw.js` network-first copies of pages / API reads / files, edits kept in localStorage and sent when back online | done for the app side (failed save → kept → sent on reload, in the browser); `sw.js` tested with a mocked worker in Node, because the app's browser pane can't register service workers. Not yet tried on a phone in a dead zone |
+| **Activity feed** per car (Garage › Activity…, Car settings › Recent activity on shared cars) | done (two accounts) |
+| **Invite links** (Manage accounts › Invites → `login.html?invite=`) with roles | done |
+| Automated tests | `tests/` (35, stdlib unittest, ~15 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -385,6 +400,18 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   shown on `/legal.html` through the public `GET /api/legal`. Both files are git-ignored.
 - **Permissions** = the account's own `roles` + the `roles` of every group it's in (`store.permissions`). Deleting a role removes it
   from accounts and groups.
+- **Invite links** (owner request 37): `accounts.json` › `"invites": { sha256(token): { id (10 hex), by, created, expires (epoch s), roles,
+  note, used, usedBy } }`. `store.create_invite(by, roles, days 1-30, note)` → (token, view); the token is only in the link
+  `/login.html?invite=<token>` (shown once in Manage accounts › Invites). `invite_info(token)` / `accept_invite(token, name, password,
+  display)` (under `_lock`: checks the link, `create_user`, marks it used, sets its roles). A bad name or password leaves the link usable;
+  used / expired / withdrawn → `Denied`. Used and expired links are dropped a month after they expire. Public endpoints throttled per IP
+  (`invite:<ip>`, same doubling as sign-in). login.html reads the token, then `history.replaceState`s it out of the address bar.
+- **Backups** (`backup.py`, owner request 37): `make()` zips `store.DATA` (JSON files first, under `store._lock`, so they're one consistent
+  set; then the files folders) into `GARAGE_BACKUPS` (default `<data>/backups`) as `peeg-YYYY-MM-DD-HHMMSS.zip` (+ `BACKUP.txt`), writing
+  `.part` then renaming. Left out: `SKIP_TOP` (backups, uploads, rockauto, partsgeek, removed-cars), `SKIP_FILES` (manual.db*, tree.json,
+  sessions.json), `*.tmp/.bak/.part`. `prune()` deletes ones older than `GARAGE_BACKUP_DAYS` (30) but keeps the newest `KEEP_MIN` (3).
+  `start()` = daemon thread: 20 s after start, then every 30 min, a backup when the newest is ≥ 23 h 50 min old and accounts exist.
+  `GARAGE_BACKUPS=off` disables the thread. `path_of(name)` only accepts `NAME_RE` names (no paths).
 
 ### Cars (current layout – one folder per car, shared between accounts)
 - `data/cars/<carId>/car.json`: the car fields below **plus** `"owner": "<user>"`, `"shares": [{ "user", "role": "edit"|"view" }]`, `"created"`.
@@ -468,6 +495,34 @@ Progress = checklist steps done + shopping items `have`, over the total; spent =
 wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
 A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
+**Owner request 37 additions** to the workspace (all merged like the others: `COLLECTIONS` in store.py and workspace.js):
+```json
+  "schedule": [{ "id", "title", "miles": n|"", "months": n|"", "part": partId|null, "notes", "start": { "date", "mileage" }|null, "created", "updated" }],
+  "photos":   [{ "id", "file", "thumb", "view" (file ids in files/), "name", "caption", "by", "created", "updated",
+                 one of: "part": partId | "note": noteId | "checklist": id + "step": stepId }],
+  "trash":    [{ "id": "t-<record id>", "kind": collection, "rec": {copy of the record}, "at", "by", "updated", "links"? (projects: the
+                 item ids per PROJECT_LINKS, relinked on restore) }]
+  history entries: + "sched": [scheduleId] (counts as done for those items), "recall"?: campaign id
+```
+**Maintenance** (main.js `schedStatus(x)`): last done = the newest *done* history entry with the id in `sched` (date + mileage), else
+`start`; next due = last + miles / months; **overdue** when past either, **soon** within max(300 mi, 10 % of miles) or 30 days, **unknown**
+before anything is logged. Odometer = `car.mileage`.
+**Trash** (workspace.js): `delete*()` first `_trash(kind, rec)`; `restore(tid)` puts a copy back with a fresh `updated` (newer than its
+tombstone, so `store._undelete` lifts the tombstone on save), deletes `deleted[rec.id]` and tombstones the trash entry; `forget(tid)` /
+`purgeTrash()` (entries older than `TRASH_DAYS`, run when a car is opened, not for view-only) take entries out; main.js `dropTrashFiles`
+then deletes their files (history `docs`, a photo's files, photos of a note / checklist via `ws.dropPhotos`). Until then nothing is deleted
+from `files/`, so Undo / Restore get everything back.
+**Recalls** on the car record: `car.recalls = { <NHTSA campaign>: { st: "done"|"na", at, by, entry?: historyId } }` (no entry = open).
+**Activity** (`data/cars/<carId>/activity.json`, store.py): `[{ at, t (epoch, internal), user, kind, action: added|changed|deleted|restored,
+id, title, detail, n }]`, oldest first, last `ACTIVITY_MAX` (500). `put_workspace` diffs the saved document against the one before
+(`workspace_changes`: by id + `updated`, for `ACTIVITY_KINDS`; "restored" = it was in the old trash; `detail` = "3 of 7 steps done" /
+the new status) and `log_activity` appends, folding a "changed" into the same person's entry for the same record within
+`ACTIVITY_MERGE` (30 min; `n` counts the saves). Never fails a save.
+**Offline** (owner request 37): workspace.js keeps the document in localStorage `peeg:pending:<carId>` (`{ rev, doc, at, by }`) from every
+`changed()` until a save gets through. A save that can't reach the server → status `offline` (kept); `load()` with a pending copy from
+the same account adopts it and saves it (from its old `rev`, so the server merges); the poll and the `online` event retry. A workspace
+answer with `X-Peeg-Cache: 1` (from sw.js) → status `offline`. Car details (`saveCar`) likewise in `peeg:pending:car:<id>`
+(`flushCarPending`). `clearOffline()` (sign-out; login.html clears the caches too) removes both and the sw cache.
 
 ### Toolbox: `data/users/<user>/toolbox.json` (per account, shared by all of that person's cars)
 ```json
@@ -579,6 +634,9 @@ then `DELETE /api/cars/<id>/inbox?ids=a,b`. (Separate file so the app's whole-do
 
 ---
 
+### `…/<carId>/activity.json`
+Who changed what (above, under the workspace).
+
 ## 6. HTTP API (`server.py`)
 
 | Method | Path | Notes |
@@ -651,6 +709,14 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | GET/POST | `/api/admin/groups` | admin: every group (with `roles`) / create `{ name, members, roles, owner? }` |
 | PUT | `/api/admin/groups/<id>` | admin: `{ name?, members?, roles?, owner? }` → the group |
 | PUT | `/api/admin/site` | admin: `{ operator, contact, location, updated }` |
+| GET/POST | `/api/admin/backups` | admin: `{ folder, keepDays, backups: [{ name, size, made }], running, error, off }` / back up now (background thread; poll for `running`) |
+| GET | `/api/admin/backups/<peeg-….zip>` | admin: download one (attachment) |
+| GET/POST | `/api/admin/invites` | admin: list (no tokens) / make one `{ roles, days, note }` → `{ invite, link }` (the link is only in this answer) |
+| DELETE | `/api/admin/invites/<id>` | admin: withdraw / take off the list |
+| GET | `/api/auth/invite?t=` | public, throttled: `{ ok, by, expires }` or 404 |
+| POST | `/api/auth/invite` | public, throttled: `{ token, user, password, display }` → makes the account, signs it in |
+| GET | `/api/cars/<id>/activity?limit=` | view: newest first (default 100, max 500) |
+| GET | `/api/cars/<id>/recalls` | view: `{ recalls: [{ id, date, component, summary, consequence, remedy, notes, maker, parkIt, parkOutside }], query: { year, make, model } }` from `api.nhtsa.gov/recalls/recallsByVehicle` (cached a day; a model with a space that finds nothing is retried with its first word); 400 without year / make / model, 502 when NHTSA fails |
 | GET | `/api/legal` | public: the site details for the privacy page |
 | GET/POST | `/api/manuals/uploads` | `manuals.upload`: list upload jobs / start one `{ name, size, auto? }` → job (`auto`: install with the suggested name as soon as it's checked, or `skipped`) |
 | PUT | `/api/manuals/uploads/<id>?offset=N` | raw bytes of the next chunk (≤ 64 MB; client sends 8 MB); 409 + `received` if out of order; after the last byte the zip is checked → state `ready` with `info` + `suggest` |
@@ -807,6 +873,19 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 - `app/clip.html`: module page. `#<json>` from the bookmarklet, or `?url=&title=&text=` from the share target / iOS Shortcut (Android often
   puts the link inside `text`); a shared link is read with `/api/link` (catalog pages → pick a listing), part suggested with `rankParts`.
   Signed out → `/login.html?next=` keeps the query. Without `window.opener` it shows "✓ Added" + Open the Garage instead of closing.
+
+**Owner request 37 (main.js, search these names):** maintenance `SCHED_PRESETS`, `schedStatus`, `schedList`, `schedDue`, `openMaint`,
+`renderMaint`, `logSched`, `editSched`; recalls `RECALLS` (module state), `loadRecalls`, `openRecalls`, `renderRecalls`, `setRecall`,
+`recallPart` (`rankParts` on the component + summary); job sheet `jobSheetDialog(spec)`, `jobSheetHtml`, `projectSheet`, `checklistSheet`
+(writes a whole page into a `window.open` window, like the manual page Print); photos `photoStrip(where)`, `photoViewer(list, i)`,
+`pickImages`, `addPhotosTo` (uses `addPhotos` / `uploadFile` of the service-report code); trash `trashed(id, label)` (toast with Undo),
+`openTrash`, `dropTrashFiles`; activity `openActivity`, `actRows`, `actOpen`; Manage accounts `drawBackups`, `drawInvites`; offline
+`clearOffline`, `flushCarPending`. `toast(msg, { label, go })` shows a button. Doc tabs `maint` and `recalls` are wired in `tabInfo`,
+`renderDoc`, `validTab` and the `refreshAfterChange` list (do the same for any new doc tab).
+**sw.js** (network first): GETs on this origin except `SKIP` (auth, admin, LEMON, store lookups, `rev` / `inbox` / `recalls` / `activity`
+polling, login page) and the CDNs go to the network; a 200, non-redirected answer is stored in cache `peeg-data-v1` (≤ 600 entries). With
+no connection, or no answer within `NET_WAIT` (6 s) while a copy exists, the copy is returned with `X-Peeg-Cache: 1`. Stored files
+(`/api/cars/<id>/files/<16 hex>`) are cache-first. A navigation with nothing stored → a small offline page. Message `'clear'` drops the cache.
 
 ### viewer.js
 - `new Viewer(el, { onSelect, onHover(id, event, point), onFrame, onView })`; `loadCar(car)` rebuilds the model.
@@ -1086,6 +1165,14 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 
 ---
 
+- **The Claude desktop app's browser pane can't register service workers** ("An unknown error occurred when fetching the script", also
+  with the old sw.js). Test `app/sw.js` with a mocked worker in Node (vm context with fake `caches` / `fetch`; mocked Responses must keep
+  `type` / `redirected` through `clone()`), or in a real Chrome over https / localhost.
+- **api.nhtsa.gov is blocked on the owner's work laptop network** (an Akamai error page; vpic.nhtsa.dot.gov works). Test recalls with a
+  stubbed `http_get` or by overriding `fetch` for `/recalls` in the page.
+- Patch scripts that convert `\n` to the file's CRLF must do it once: converting a block that already has CRLF gives `\r\r\n` (git then
+  shows the whole file changed). Check with a `\r\r` count of 0.
+
 ## 12. Roadmap / ideas (not started unless noted)
 0. **Hosting it as a website** – done: deployed on the owner's NAS (Portainer stack, GHCR image, Cloudflare Tunnel → garage.frankbrown.it;
    `docs/HOSTING.md`). After each push the owner re-pulls the image in Portainer. Remaining considerations:
@@ -1119,7 +1206,14 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 
 ---
 
-## 13. How to test (manual – there are no automated tests)
+## 13. How to test
+**Automated** (owner request 37): `python -m unittest discover -s tests -v` (~15 s, stdlib only). `tests/_env.py` sets `GARAGE_DATA` /
+`GARAGE_MANUALS` to a temp folder and `GARAGE_BACKUPS=off` before importing anything; `fresh_data()` gives each test an empty data folder.
+`test_store.py` (accounts, roles, sharing, merge / tombstones / undelete, activity, invites), `test_fun.py` (hand values, claim, bets, 600
+random rounds where the balance change must equal `net`), `test_backup.py`, `test_server.py` (recall parser + fallback, fetch allow-list,
+and `Smoke`: a real `server.py` on a free port with `GARAGE_ADMIN_USER`: signed-out 401s, X-Garage check, CSP header, car + save +
+activity, invite flow). `.github/workflows/docker.yml` runs them first (job `test`, also on pull requests); `build` needs it.
+**By hand** (the UI):
 Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://localhost:8766, widen the window to ~1600 px.
 - Outliner: expand Brakes → click "Rear drum brakes": X-ray turns on, tires ghost, Part tab fills, post-its show the linked note/checklist with leader lines.
 - Part tab: manual sections list (chips open pages/sections), labor table ("Replace · Front · One Side 1.0 h" for calipers), OEM numbers (RA / + buttons).

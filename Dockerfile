@@ -10,7 +10,7 @@ ENV PYTHONUNBUFFERED=1 \
     GARAGE_MANUALS=/manuals
 
 WORKDIR /app
-COPY server.py store.py fun.py ./
+COPY server.py store.py fun.py backup.py ./
 COPY tools ./tools
 COPY app ./app
 # defaults copied into an empty /data on first start (manual registry + cached store catalogs)

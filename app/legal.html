@@ -51,11 +51,19 @@
       user-agent text. Admins see it to spot break-in attempts. Entries are deleted after 90 days. Failed sign-ins are also written to the
       server's log with the IP address.</li>
     <li><b>What you put in:</b> your cars (including details such as the VIN, mileage and paint), notes, checklists, projects, shopping
-      lists, service history, toolbox, groups, who you share things with, and your Fun stuff play-money balance and game stats.</li>
-    <li><b>Files you upload:</b> photos and PDFs attached to service history entries, and the text read from them. Invoices and receipts
+      lists, service history, maintenance schedule, which safety recalls are done, toolbox, groups, who you share things with, and your
+      Fun stuff play-money balance and game stats.</li>
+    <li><b>Activity on a car:</b> for each change to a car's notes, lists, history, projects, maintenance items and photos, who made it,
+      when, and the item's title. Everyone the car is shared with can see it. The last 500 changes per car are kept.</li>
+    <li><b>Invite links:</b> who made the link, when, until when it works, the roles it gives, an optional note, and who used it. Only a hash
+      of the link is stored.</li>
+    <li><b>Files you upload:</b> photos and PDFs attached to service history entries, and the text read from them; photos you add to parts,
+      notes and checklist steps. Invoices and receipts
       often contain personal details (names, addresses, phone numbers, the last digits of a card): cover anything you don't want stored before
       you upload it. Manuals uploaded by people with that permission.</li>
-    <li><b>In your browser only:</b> preferences such as the theme, open tabs and panel layout (local storage), not sent to the server.</li>
+    <li><b>In your browser only:</b> preferences such as the theme, open tabs and panel layout (local storage), not sent to the server.
+      So Peeg works at the car without a connection, your browser also keeps copies of the pages, car data and photos you opened, and
+      changes you made offline until they reach the server. Signing out deletes them.</li>
   </ul>
 
   <h3>Why</h3>
@@ -84,14 +92,17 @@
       and any manual you download there (so LEMON sees the server's address, not yours) and installs that manual on this site. Nothing about
       you is sent to LEMON beyond what you type into their pages.</li>
     <li><b>NHTSA</b> (the US government's free vPIC VIN decoder) when you press <i>Look up</i> next to a VIN: the server sends that VIN, and
-      nothing else about you, to NHTSA and keeps the answer for up to 30 days in memory to avoid asking twice.</li>
+      nothing else about you, to NHTSA and keeps the answer for up to 30 days in memory to avoid asking twice. When you open
+      <i>Safety recalls</i>, the server sends NHTSA the car's year, make and model (not the VIN) and keeps the answer for a day.</li>
     <li>Reading text from photos and PDFs (OCR) happens in your browser; only the file and the text you keep are sent to the server.</li>
   </ul>
 
   <h3>How long it's kept</h3>
   <p>Your account and content are kept until they're deleted. A removed car is kept in an archive folder on the server so it can be
-    restored; ask an admin if you want it gone for good. Sign-in records: 30 days after last use. Sign-in log: 90 days. The server also keeps
-    one backup copy of each data file, replaced on every save.</p>
+    restored; ask an admin if you want it gone for good. Deleted notes, lists, history entries, projects and photos stay in the car's trash
+    for 30 days, then they and their files are deleted. Sign-in records: 30 days after last use. Sign-in log: 90 days. The server also keeps
+    one backup copy of each data file, replaced on every save, and a full backup about once a day, each kept for 30 days (the site's admin
+    may keep them longer).</p>
 
   <h3>Your rights</h3>
   <p>You can ask the person who runs this site to show you, correct, export or delete what's stored about you, or to stop using it. Use the

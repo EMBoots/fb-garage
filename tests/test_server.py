@@ -1,0 +1,176 @@
+"""server.py: the recall parser and fetch allow-list, plus a smoke test that starts a real server on a scratch data folder
+and goes through sign-in, a car, a save, the activity feed, an invite link and the security checks over HTTP."""
+import http.cookiejar
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+import _env
+import server
+
+
+class Recalls(unittest.TestCase):
+    def test_parse(self):
+        doc = {"Count": 3, "results": [
+            {"NHTSACampaignNumber": "95V123000", "ReportReceivedDate": "26/03/1995", "Component": "FUEL SYSTEM, GASOLINE",
+             "Summary": "Fuel  can\n leak", "Consequence": "Fire", "Remedy": "Replace the hose", "parkOutSide": True},
+            {"NHTSACampaignNumber": "97V001000", "ReportReceivedDate": "1997-02-03T00:00:00Z", "Component": "BRAKES"},
+            {"NHTSACampaignNumber": "97V001000"}, {"Component": "no campaign number"}, "junk"]}
+        out = server.parse_recalls(doc)
+        self.assertEqual([r["id"] for r in out], ["97V001000", "95V123000"])   # newest first, no repeats
+        self.assertEqual(out[1]["date"], "1995-03-26")
+        self.assertEqual(out[1]["summary"], "Fuel can leak")
+        self.assertTrue(out[1]["parkOutside"])
+        self.assertEqual(server.parse_recalls({}), [])
+        self.assertEqual(server.parse_recalls(None), [])
+
+    def test_model_fallback(self):
+        calls = []
+        real = server.http_get
+        server.http_get = lambda url, timeout=20: (calls.append(url), json.dumps({"results": [] if "XLT" in url else [{"NHTSACampaignNumber": "10V1"}]}))[1]
+        try:
+            r = server.recalls(2010, "Ford", "F-150 XLT")
+        finally:
+            server.http_get = real
+        self.assertEqual(r["query"]["model"], "F-150")
+        self.assertEqual(len(calls), 2)
+        with self.assertRaises(ValueError):
+            server.recalls("", "Ford", "F-150")
+
+    def test_fetch_allow_list(self):
+        server._store_url("https://api.nhtsa.gov/recalls/recallsByVehicle?make=x&model=y&modelYear=2000")
+        for bad in ("http://api.nhtsa.gov/x", "https://api.nhtsa.gov:8443/x", "https://user@api.nhtsa.gov/x", "https://127.0.0.1/x",
+                    "https://evil.example/x", "file:///etc/passwd"):
+            with self.assertRaises(ValueError):
+                server._store_url(bad)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Smoke(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.mkdtemp(dir=_env.TMP)
+        cls.port = free_port()
+        env = dict(os.environ, GARAGE_PORT=str(cls.port), GARAGE_DATA=os.path.join(cls.dir, "data"), GARAGE_MANUALS=os.path.join(cls.dir, "manuals"),
+                   GARAGE_ADMIN_USER="tester", GARAGE_ADMIN_PASSWORD="test-password-1", GARAGE_LEMON_URL="http://127.0.0.1:9", GARAGE_BACKUPS="off",
+                   PYTHONUNBUFFERED="1")
+        os.makedirs(env["GARAGE_MANUALS"], exist_ok=True)
+        cls.log = open(os.path.join(cls.dir, "server.log"), "w")
+        cls.proc = subprocess.Popen([sys.executable, "-u", os.path.join(_env.ROOT, "server.py")], cwd=_env.ROOT, env=env, stdout=cls.log, stderr=subprocess.STDOUT)
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        for _ in range(150):
+            try:
+                urllib.request.urlopen(cls.base + "/api/health", timeout=1).read()
+                break
+            except Exception:
+                if cls.proc.poll() is not None:
+                    break
+                time.sleep(0.2)
+        else:
+            cls.tearDownClass()
+            raise RuntimeError("server didn't start")
+        if cls.proc.poll() is not None:
+            cls.log.close()
+            raise RuntimeError("server exited: " + open(os.path.join(cls.dir, "server.log")).read()[-2000:])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        try:
+            cls.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            cls.proc.kill()
+        cls.log.close()
+
+    def client(self):
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(self, opener, method, path, body=None, header=True):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        req.add_header("Content-Type", "application/json")
+        if header:
+            req.add_header("X-Garage", "1")
+        try:
+            with opener.open(req, timeout=10) as r:
+                raw = r.read()
+                return r.status, (json.loads(raw) if r.headers.get_content_type() == "application/json" else raw), r.headers
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw), e.headers
+            except ValueError:
+                return e.code, raw, e.headers
+
+    def login(self, user="tester", password="test-password-1"):
+        c = self.client()
+        st, j, _ = self.call(c, "POST", "/api/auth/login", {"user": user, "password": password})
+        self.assertEqual(st, 200, j)
+        return c
+
+    def test_signed_out(self):
+        c = self.client()
+        st, _, _ = self.call(c, "GET", "/api/garage")
+        self.assertEqual(st, 401)
+        st, j, _ = self.call(c, "POST", "/api/auth/login", {"user": "tester", "password": "wrong"})
+        self.assertEqual(st, 401)
+        for public in ("/login.html", "/sw.js", "/api/health"):
+            self.assertEqual(self.call(c, "GET", public)[0], 200, public)
+
+    def test_writes_need_the_header(self):
+        c = self.login()
+        st, _, _ = self.call(c, "POST", "/api/cars", {"name": "No header"}, header=False)
+        self.assertEqual(st, 403)
+
+    def test_app_page_has_csp(self):
+        c = self.login()
+        st, _, h = self.call(c, "GET", "/")
+        self.assertEqual(st, 200)
+        self.assertIn("script-src", h.get("Content-Security-Policy", ""))
+
+    def test_car_save_activity(self):
+        c = self.login()
+        st, car, _ = self.call(c, "POST", "/api/cars", {"name": "Smoke car", "year": 1994, "make": "Cadillac", "model": "Fleetwood"})
+        self.assertEqual(st, 200, car)
+        cid = car["id"]
+        st, ws, _ = self.call(c, "GET", f"/api/cars/{cid}/workspace")
+        self.assertEqual(st, 200)
+        n = {"id": "n1", "title": "Smoke note", "body": "", "created": _env.stamp(0), "updated": _env.stamp(0)}
+        st, j, _ = self.call(c, "PUT", f"/api/cars/{cid}/workspace", {"rev": ws["rev"], "doc": {"notes": [n], "schedule": [], "photos": [], "trash": []}})
+        self.assertEqual(st, 200, j)
+        st, feed, _ = self.call(c, "GET", f"/api/cars/{cid}/activity")
+        self.assertEqual(st, 200)
+        self.assertEqual((feed[0]["user"], feed[0]["action"], feed[0]["title"]), ("tester", "added", "Smoke note"))
+        self.assertEqual(self.call(self.client(), "GET", f"/api/cars/{cid}/activity")[0], 401)
+
+    def test_invite_flow(self):
+        admin = self.login()
+        st, j, _ = self.call(admin, "POST", "/api/admin/invites", {"roles": [], "days": 7, "note": "smoke"})
+        self.assertEqual(st, 200, j)
+        token = j["link"].split("invite=")[1]
+        guest = self.client()
+        st, info, _ = self.call(guest, "GET", "/api/auth/invite?t=" + token)
+        self.assertEqual((st, info["by"]), (200, "tester"))
+        st, j, _ = self.call(guest, "POST", "/api/auth/invite", {"token": token, "user": "guest", "password": "guest-password"})
+        self.assertEqual(st, 200, j)
+        st, me, _ = self.call(guest, "GET", "/api/auth/status")
+        self.assertEqual(me["user"], "guest")
+        st, j, _ = self.call(self.client(), "POST", "/api/auth/invite", {"token": token, "user": "second", "password": "second-password"})
+        self.assertEqual(st, 403)   # used up
+        self.assertEqual(self.call(guest, "GET", "/api/admin/invites")[0], 403)   # not an admin
+
+
+if __name__ == "__main__":
+    unittest.main()

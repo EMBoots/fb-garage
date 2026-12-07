@@ -39,6 +39,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import store
 import fun
+import backup
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -246,13 +247,13 @@ def labor(m, p):
 
 
 # -------------------------------------------------------------- RockAuto ----
-FETCH_HOSTS = ("www.rockauto.com", "www.partsgeek.com", "vpic.nhtsa.dot.gov")   # the only sites http_get reads
+FETCH_HOSTS = ("www.rockauto.com", "www.partsgeek.com", "vpic.nhtsa.dot.gov", "api.nhtsa.gov")   # the only sites http_get reads
 
 
 def _store_url(url):
     u = urllib.parse.urlsplit(url)
     if u.scheme != "https" or u.hostname not in FETCH_HOSTS or u.port not in (None, 443) or u.username or u.password:
-        raise ValueError("only RockAuto, PartsGeek and NHTSA are read here")
+        raise ValueError("only RockAuto, PartsGeek and NHTSA (VIN decoder, recalls) are read here")
     return url
 
 
@@ -383,6 +384,57 @@ def vin_decode(vin):
         "engine": engine, "trans": trans, "bodyClass": g("BodyClass"), "driveType": g("DriveType"),
         "shape": {k: v for k, v in {"body": style, "drive": drive, "engine": engine, "config": config}.items() if v},
     }
+
+
+# ---------------------------------------------------------------- Safety recalls (NHTSA, by year / make / model; owner request 37)
+RECALLS = "https://api.nhtsa.gov/recalls/recallsByVehicle?make={}&model={}&modelYear={}"
+
+
+def _recall_date(s):
+    """NHTSA dates come as DD/MM/YYYY (sometimes ISO) -> YYYY-MM-DD, or '' when unreadable."""
+    s = str(s or "").strip()
+    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)
+    if m:
+        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    m = re.match(r"(\d{4}-\d{2}-\d{2})", s)
+    return m.group(1) if m else ""
+
+
+def parse_recalls(doc):
+    """NHTSA recallsByVehicle JSON -> [{ id, date, component, summary, consequence, remedy, notes, parkIt, parkOutside }], newest first."""
+    out, seen = [], set()
+    for r in (doc or {}).get("results") or (doc or {}).get("Results") or []:
+        if not isinstance(r, dict):
+            continue
+        cid = str(r.get("NHTSACampaignNumber") or "").strip()
+        if not cid or cid in seen:
+            continue
+        seen.add(cid)
+        g = lambda k: " ".join(str(r.get(k) or "").split())
+        out.append({"id": cid, "date": _recall_date(r.get("ReportReceivedDate")), "component": g("Component"), "summary": g("Summary"),
+                    "consequence": g("Consequence") or g("Conequence"), "remedy": g("Remedy"), "notes": g("Notes"),
+                    "maker": g("Manufacturer"), "parkIt": bool(r.get("parkIt")), "parkOutside": bool(r.get("parkOutSide"))})
+    out.sort(key=lambda x: x["date"], reverse=True)
+    return out
+
+
+def recalls(year, make, model):
+    """Recalls NHTSA lists for a year / make / model (cached for a day). A model like "F-150 XLT" that finds nothing is tried
+    again with its first word."""
+    try:
+        year = int(year)
+    except (TypeError, ValueError):
+        raise ValueError("set the car's year, make and model first (Car settings)")
+    make, model = str(make or "").strip(), str(model or "").strip()
+    if not make or not model or not 1900 < year < 2100:
+        raise ValueError("set the car's year, make and model first (Car settings)")
+    tries = [model] + ([model.split()[0]] if " " in model else [])
+    for m in tries:
+        url = RECALLS.format(urllib.parse.quote(make), urllib.parse.quote(m), year)
+        found = ra_cached(url, lambda x: parse_recalls(json.loads(http_get(x, timeout=20))), ttl=86400)
+        if found:
+            return {"recalls": found, "query": {"year": year, "make": make, "model": m}}
+    return {"recalls": [], "query": {"year": year, "make": make, "model": model}}
 
 
 def ra_parse_listing(page):
@@ -1038,8 +1090,8 @@ def setup_code():
 
 # ---------------------------------------------------------------- server ----
 COOKIE = "garage_session"
-PUBLIC = ("/login.html", "/legal.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout")
-CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave))?")
+PUBLIC = ("/login.html", "/legal.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/invite")
+CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave|recalls|activity))?")
 FILE_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/files(?:/([0-9a-f]{16}))?")   # service report photos / PDFs
 
 
@@ -1378,6 +1430,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True})
         if u.path == "/api/legal":   # public: who runs this site (for the privacy / terms page)
             return self.send_json(store.get_site())
+        if u.path == "/api/auth/invite":   # is this invite link still good? (login.html?invite=…)
+            wait = store.throttle_wait(f"invite:{self.client_ip()}")
+            if wait:
+                return self.send_json({"error": f"too many attempts; try again in {wait} s"}, 429)
+            try:
+                return self.send_json(store.invite_info(q.get("t", "")))
+            except store.Denied as e:
+                store.throttle_fail(f"invite:{self.client_ip()}")
+                return self.send_json({"error": str(e)}, 404)
         if u.path == "/api/auth/status":
             me = self.user()
             legacy = store.legacy_garage()
@@ -1415,6 +1476,25 @@ class Handler(SimpleHTTPRequestHandler):
             if not store.is_admin(user):
                 raise store.Denied("admins only")
             return self.send_json(store.list_users(detail=True))
+        if u.path == "/api/admin/backups":   # automatic backups of the data folder
+            self.need_admin(user)
+            return self.send_json(backup.status())
+        m = re.fullmatch(r"/api/admin/backups/(peeg-[0-9-]+\.zip)", u.path)
+        if m:
+            self.need_admin(user)
+            try:
+                path = backup.path_of(m.group(1))
+            except KeyError:
+                return self.send_json({"error": "no such backup"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(os.path.getsize(path)))
+            self.send_header("Content-Disposition", f'attachment; filename="{m.group(1)}"')
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with open(path, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+            return
         if u.path == "/api/admin/logins":   # sign-in log, newest first (?user=&failed=1&limit=)
             self.need_admin(user)
             q = dict(urllib.parse.parse_qsl(u.query))
@@ -1425,6 +1505,9 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/admin/roles":
             self.need_admin(user)
             return self.send_json({"roles": store.list_roles(), "permissions": store.PERMISSIONS})
+        if u.path == "/api/admin/invites":
+            self.need_admin(user)
+            return self.send_json(store.list_invites())
         if u.path == "/api/manuals/uploads":
             self.need(user, "manuals.upload")
             admin = store.is_admin(user)
@@ -1447,6 +1530,15 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(dict(store.get_workspace(cid), role=role))
             if sub == "rev":
                 return self.send_json({"rev": store.workspace_rev(cid)})
+            if sub == "activity":
+                return self.send_json(store.get_activity(cid, q.get("limit") or 100))
+            if sub == "recalls":
+                try:
+                    return self.send_json(recalls(car.get("year"), car.get("make"), car.get("model")))
+                except ValueError as e:
+                    return self.send_json({"error": str(e)}, 400)
+                except Exception as e:   # NHTSA down / blocked
+                    return self.send_json({"error": f"NHTSA recall lookup failed ({e.__class__.__name__})"}, 502)
             if sub == "inbox":
                 store.require(user, cid, "edit")
                 return self.send_json(store.read_json(store.inbox_path(cid), []))
@@ -1526,7 +1618,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.handle_errors(lambda: self.lemon(user, form))
         if not self.csrf_ok():
             return
-        if u.path in ("/api/auth/login", "/api/auth/setup", "/api/auth/logout"):
+        if u.path in ("/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/invite"):
             return self.handle_errors(lambda: self.auth(u.path))
         user = self.guard()
         if not user or user == "public":
@@ -1540,6 +1632,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"ok": True})
         body = self.body_json()
         name, password = store.norm_user(body.get("user")), body.get("password") or ""
+        if path == "/api/auth/invite":   # make the account an invite link is for, and sign it in
+            key = f"invite:{self.client_ip()}"
+            wait = store.throttle_wait(key)
+            if wait:
+                return self.send_json({"error": f"too many attempts; try again in {wait} s"}, 429)
+            try:
+                name = store.accept_invite(body.get("token"), name, password, " ".join(str(body.get("display") or "").split())[:40])
+            except store.Denied as e:
+                if "invite link" in str(e):
+                    store.throttle_fail(key)
+                raise
+            print(f"[auth] account '{name}' created from an invite link", flush=True)
+            store.log_login(name, True, self.client_ip(), self.headers.get("User-Agent", ""), "invite")
+            self.set_cookie(store.new_session(name, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
+            return self.send_json({"ok": True, "user": name})
         if path == "/api/auth/setup":
             if store.has_users():
                 raise store.Denied("setup is already done; sign in instead")
@@ -1579,6 +1686,16 @@ class Handler(SimpleHTTPRequestHandler):
             name = dict(urllib.parse.parse_qsl(u.query)).get("name", "")
             return self.send_json(store.save_file(user, m.group(1), name, self.rfile, int(self.headers.get("Content-Length", 0))))
         body = self.body_json()
+        if u.path == "/api/admin/backups":   # back up now (in the background; poll GET for `running`)
+            self.need_admin(user)
+            if not backup.STATE["running"]:
+                backup.STATE["running"] = True
+                threading.Thread(target=lambda: _quiet(backup.make), daemon=True).start()
+            return self.send_json(dict(backup.status(), running=True))
+        if u.path == "/api/admin/invites":   # { roles, days, note } -> the link (shown once)
+            self.need_admin(user)
+            token, inv = store.create_invite(user, body.get("roles"), body.get("days", store.INVITE_DAYS), body.get("note", ""))
+            return self.send_json({"invite": inv, "link": "/login.html?invite=" + token})
         if u.path == "/api/admin/roles":
             self.need_admin(user)
             rid = store.save_role(None, body.get("name"), body.get("perms"))
@@ -1727,6 +1844,11 @@ class Handler(SimpleHTTPRequestHandler):
         if m:
             store.delete_group(user, m.group(1))
             return self.send_json({"ok": True})
+        m = re.fullmatch(r"/api/admin/invites/([0-9a-f]{10})", u.path)
+        if m:
+            self.need_admin(user)
+            store.revoke_invite(m.group(1))
+            return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
         if m:
             self.need_admin(user)
@@ -1776,6 +1898,13 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
 
+def _quiet(fn):
+    try:
+        fn()
+    except Exception as e:
+        print(f"[backup] failed: {e}", flush=True)
+
+
 def main():
     try:
         os.makedirs(DATA, exist_ok=True)
@@ -1819,6 +1948,7 @@ def main():
         print(f"Port {PORT} is already in use - the Garage is probably already running in another window.")
         print(f"Close that window first, or open http://localhost:{PORT}")
         return
+    backup.start()
     print(f"Garage running at http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}  (data: {DATA})", flush=True)
     try:
         srv.serve_forever()

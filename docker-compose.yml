@@ -16,10 +16,15 @@ services:
       # Remove these two lines again after the first start.
       # GARAGE_ADMIN_USER: frank
       # GARAGE_ADMIN_PASSWORD: change-this-now
+      # Daily backups go to /data/backups unless you point them at another disk / share (and mount it below):
+      # GARAGE_BACKUPS: /backups
+      # GARAGE_BACKUP_DAYS: "30"
     volumes:
       - ${GARAGE_DATA_DIR:-/volume1/docker/garage/data}:/data
       # writable: manuals uploaded in the app (Garage > Manuals…) are unpacked here
       - ${GARAGE_MANUALS_DIR:-/volume1/docker/garage/manuals}:/manuals
+      # optional: backups on another share (with GARAGE_BACKUPS: /backups above)
+      # - /volume2/backups/peeg:/backups
     ports:
       - "${GARAGE_LAN_PORT:-8765}:8765"
     # The app runs as user id 1000 inside the container. If the log says the data or manuals folder isn't

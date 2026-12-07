@@ -47,8 +47,38 @@
     const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) })
       .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.statusText); return j; });
     const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    // an invite link (login.html?invite=…): read the token, then take it out of the address bar and history
+    const invite = new URLSearchParams(location.search).get('invite');
+    if (invite) history.replaceState(null, '', '/login.html');
+    // whoever signs in next may be someone else: drop what the last account's visits kept for offline use (sw.js)
+    try { window.caches?.keys().then(ks => ks.filter(k => k.startsWith('peeg-')).forEach(k => caches.delete(k))); } catch { /* ignore */ }
 
-    fetch('/api/auth/status').then(r => r.json()).then(st => {
+    function inviteForm(info) {
+      const days = Math.max(1, Math.ceil((info.expires * 1000 - Date.now()) / 864e5));
+      f.innerHTML = `<h1>Create your Peeg account</h1>
+        <div class="note"><b>${esc(info.by)}</b> invited you. This link works once and for ${days} more day${days === 1 ? '' : 's'}.</div>
+        <label>User name <span class="faint">2-32 letters, numbers, . _ -</span><input class="field" name="user" required autocomplete="username" pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]{1,31}"></label>
+        <label>Display name <span class="faint">optional</span><input class="field" name="display" maxlength="40" autocomplete="name"></label>
+        <label>Password <span class="faint">at least 8 characters</span><input class="field" name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+        <label>Password again<input class="field" name="password2" type="password" required minlength="8" autocomplete="new-password"></label>
+        <div class="err" id="err"></div>
+        <button class="btn primary">Create account</button>
+        <div class="note">By creating an account you agree to the <a href="/legal.html#terms">terms</a>; see how your data is handled in the <a href="/legal.html#privacy">privacy policy</a>.</div>`;
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (f.password.value !== f.password2.value) return (document.getElementById('err').textContent = "Passwords don't match");
+        try { await post('/api/auth/invite', { token: invite, user: f.user.value, display: f.display.value, password: f.password.value }); location.replace('/'); }
+        catch (er) { document.getElementById('err').textContent = er.message; }
+      };
+      f.querySelector('input').focus();
+    }
+    if (invite) {
+      fetch('/api/auth/invite?t=' + encodeURIComponent(invite)).then(async r => {
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) return inviteForm(j);
+        f.innerHTML = `<h1>Invite link</h1><div class="err">${esc(j.error || "This invite link doesn't work.")}</div><a class="btn" href="/login.html">Sign in instead</a>`;
+      }).catch(() => { f.innerHTML = '<div class="err">Can\'t reach the Peeg server.</div>'; });
+    } else fetch('/api/auth/status').then(r => r.json()).then(st => {
       if (st.user) return location.replace(safeNext);
       if (st.setup) {
         f.innerHTML = `<h1>Set up Peeg</h1>

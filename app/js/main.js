@@ -1,6 +1,6 @@
 import { Viewer, OUTER_LAYERS } from './viewer.js';
 import { Manual, MANUAL_LABEL, MANUAL_SHORT, extractSteps, manualFits } from './manual.js';
-import { Workspace, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl, safeUrl } from './workspace.js';
+import { Workspace, TRASHABLE, TRASH_DAYS, harborFreightUrl, amazonUrl, summitUrl, sourceOf, cleanUrl, safeUrl } from './workspace.js';
 import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName, rankParts } from './parts.js';
 import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_INDEX } from './car.js';
 import { BODY, BRANDS, catalogModels } from './catalog.js';
@@ -31,12 +31,18 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('garage:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('garage:' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-function toast(msg) {
+/** a short message at the bottom; action = { label, go } adds a button (e.g. Undo) and keeps it up longer */
+function toast(msg, action = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = h(`<button class="btn sm toast-act">${esc(action.label)}</button>`);
+    b.onclick = () => { t.classList.add('hidden'); action.go(); };
+    t.append(b);
+  }
   t.classList.remove('hidden');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.add('hidden'), 2600);
+  toast.t = setTimeout(() => t.classList.add('hidden'), action ? 7000 : 2600);
 }
 // light / dark (js/theme.js applies the saved one before the page draws)
 const theme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
@@ -97,6 +103,8 @@ const I = {
   box: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
+  recall: '<svg viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.01"/></svg>',
+  maint: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
   cards: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="11" height="16" rx="1.5"/><path d="M9 6.6 4.7 7.7a1.5 1.5 0 0 0-1.1 1.8l2.8 10.9a1.5 1.5 0 0 0 1.8 1.1L14.5 20"/><path d="m14.5 8 2 3-2 3-2-3z"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>',
 };
@@ -208,8 +216,24 @@ const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: { ac
 const CAR_LOCAL = ['role', 'owner', 'shares', 'id'];
 const saveCar = debounce((c) => {
   const body = Object.fromEntries(Object.entries(c).filter(([k]) => !CAR_LOCAL.includes(k)));
-  api('/api/cars/' + c.id, { method: 'PUT', body }).catch(e => toast('Car save failed: ' + e.message));
+  const key = 'peeg:pending:car:' + c.id;
+  api('/api/cars/' + c.id, { method: 'PUT', body }).then(() => { try { localStorage.removeItem(key); } catch { /* ignore */ } }).catch(e => {
+    if (!(e instanceof TypeError) && navigator.onLine !== false) return toast('Car save failed: ' + e.message);
+    try { localStorage.setItem(key, JSON.stringify(body)); } catch { /* full */ }   // no connection: sent when it's back
+    toast("No connection: the car's details are kept here and saved when it's back");
+  });
 }, 500);
+/** car details changed while offline (saveCar): send them now */
+function flushCarPending() {
+  let keys = [];
+  try { keys = Object.keys(localStorage).filter(k => k.startsWith('peeg:pending:car:')); } catch { return; }
+  for (const k of keys) {
+    let body;
+    try { body = JSON.parse(localStorage.getItem(k)); } catch { localStorage.removeItem(k); continue; }
+    api('/api/cars/' + k.slice('peeg:pending:car:'.length), { method: 'PUT', body }).then(() => localStorage.removeItem(k)).catch(e => { if (!(e instanceof TypeError)) localStorage.removeItem(k); });
+  }
+}
+window.addEventListener('online', flushCarPending);
 const canEdit = () => car && car.role !== 'view';
 const isOwner = () => car && car.role === 'owner';
 const ownerLabel = (c) => c.role === 'owner' ? '' : ` · shared by ${c.owner}${c.role === 'view' ? ' (view only)' : ''}`;
@@ -251,8 +275,9 @@ async function switchCar(id, { initial = false } = {}) {
   ws.addEventListener('status', e => {
     const el = $('#savestate');
     el.className = 'savestate ' + e.detail;
-    el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: 'Server offline', loading: '…', readonly: 'View only' }[e.detail];
-    el.title = e.detail === 'error' ? (ws.lastError || '') : e.detail === 'readonly' ? `${car.owner} shared this car with you as view-only` : '';
+    el.textContent = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', offline: ws.hasPending ? 'Offline · kept here' : 'Offline', loading: '…', readonly: 'View only' }[e.detail];
+    el.title = e.detail === 'error' ? (ws.lastError || '') : e.detail === 'readonly' ? `${car.owner} shared this car with you as view-only`
+      : e.detail === 'offline' ? `No connection to the server. You're looking at the last copy this browser kept${ws.hasPending ? '; your changes are kept here and sent when the connection is back' : ''}.` : '';
   });
   ws.addEventListener('readonly', async () => {
     toast(`View only: ${car.owner} shared this car without edit rights, so changes aren't saved`);
@@ -262,6 +287,7 @@ async function switchCar(id, { initial = false } = {}) {
   ws.addEventListener('remote', () => { importTools(); refreshAfterChange(true); });
   ws.addEventListener('change', () => { importTools(); refreshAfterChange(false); });
   await ws.load();
+  dropTrashFiles(ws.purgeTrash());   // entries older than TRASH_DAYS leave the trash (and their files go)
   importTools();
   ws.startSync();
   viewer.loadCar(car);
@@ -298,7 +324,7 @@ function refreshAfterChange(remote, quiet = false) {
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -329,7 +355,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'maint', 'recalls'].includes(t.type);
 }
 function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -646,6 +672,7 @@ function bindPhone() {
   };
   // installable app (Add to Home screen), which also puts “Peeg” in the phone's Share menu
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (navigator.onLine !== false) flushCarPending();
 }
 function togglePanel(side) {
   const cls = side + '-off';
@@ -673,7 +700,10 @@ function openMenu(name, anchor) {
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { label: 'Manuals…', go: openManuals },
       { label: 'Projects board', go: openProjects },
+      { label: 'Maintenance schedule', go: openMaint },
+      { label: 'Safety recalls', go: openRecalls },
       { label: 'Toolbox', go: () => openToolbox() },
+      ...(car ? [{ label: 'Activity…', go: openActivity }, { label: `Trash${ws?.trash.length ? ` <span class="faint">(${ws.trash.length})</span>` : ''}…`, go: openTrash }] : []),
       { sep: 1 },
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
     ],
@@ -908,8 +938,16 @@ function showPhoneHelp() {
 }
 
 // ================================================================ accounts
+/** forget everything this browser kept for offline use (signing out, another account) */
+function clearOffline() {
+  try { Object.keys(localStorage).filter(k => k.startsWith('peeg:pending:')).forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ }
+  try { navigator.serviceWorker?.controller?.postMessage('clear'); } catch { /* ignore */ }
+  try { window.caches?.keys().then(ks => ks.filter(k => k.startsWith('peeg-')).forEach(k => caches.delete(k))); } catch { /* ignore */ }
+}
 async function signOut() {
   await ws?.save();
+  if (Object.keys(localStorage).some(k => k.startsWith('peeg:pending:')) && !confirm(`Some changes made without a connection haven't reached the server yet. Signing out deletes them from this browser. Sign out anyway?`)) return;
+  clearOffline();
   await fetch('/api/auth/logout', { method: 'POST' });
   location.href = '/login.html';
 }
@@ -938,7 +976,7 @@ function uaShort(ua = '') {
 }
 /** admins: accounts, roles, groups (with roles), the sign-in log and the site details for the privacy page */
 async function manageAccounts(startTab = 'accounts') {
-  openModal('Manage accounts', `<div class="grp acc-tabs" id="acc-tabs">${[['accounts', 'Accounts'], ['roles', 'Roles'], ['groups', 'Groups'], ['log', 'Sign-in log'], ['site', 'Site']].map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div><div id="acc"><span class="spinner"></span></div>`);
+  openModal('Manage accounts', `<div class="grp acc-tabs" id="acc-tabs">${[['accounts', 'Accounts'], ['roles', 'Roles'], ['groups', 'Groups'], ['invites', 'Invites'], ['log', 'Sign-in log'], ['backups', 'Backups'], ['site', 'Site']].map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div><div id="acc"><span class="spinner"></span></div>`);
   let tab = startTab, logUser = '', logFailed = false;
   const tabs = $$('#acc-tabs button');
   const go = (t) => { tab = t; tabs.forEach(b => b.classList.toggle('on', b.dataset.t === t)); draw().catch(e => toast(e.message)); };
@@ -951,6 +989,8 @@ async function manageAccounts(startTab = 'accounts') {
     if (tab === 'roles') return drawRoles(box);
     if (tab === 'groups') return drawGroups(box);
     if (tab === 'log') return drawLog(box);
+    if (tab === 'backups') return drawBackups(box);
+    if (tab === 'invites') return drawInvites(box);
     return drawSite(box);
   };
   const load = () => Promise.all([api('/api/admin/users'), api('/api/admin/roles'), api('/api/admin/groups')]);
@@ -1088,6 +1128,58 @@ async function manageAccounts(startTab = 'accounts') {
     $('#lg-f').onchange = (e) => { logFailed = e.target.checked; draw(); };
   }
 
+  async function drawBackups(box) {
+    const b = await api('/api/admin/backups');
+    box.innerHTML = `<p class="small" style="margin:0 0 8px">Peeg backs up everything people made (accounts, cars, notes, lists, history, photos, toolboxes, groups) about once a day,
+      and keeps ${b.keepDays} days of backups (always the newest 3). The search index and store catalogs aren't in them; they're rebuilt.</p>
+      ${b.off ? '<p class="err small">Automatic backups are off (GARAGE_BACKUPS=off).</p>' : ''}${b.error ? `<p class="err small">The last backup failed: ${esc(b.error)}</p>` : ''}
+      <div class="row" style="margin-bottom:8px"><button class="btn primary" id="bk-now" ${b.running ? 'disabled' : ''}>${b.running ? 'Backing up…' : 'Back up now'}</button>
+        <span class="small faint">Folder on the server: <code>${esc(b.folder)}</code></span></div>
+      ${b.backups.length ? `<table class="stable"><thead><tr><th>Backup</th><th>Made</th><th>Size</th><th></th></tr></thead><tbody>${b.backups.map(x => `<tr>
+        <td class="mono small">${esc(x.name)}</td><td class="small">${esc(fmtWhen(x.made))}</td><td class="small">${esc(fmtSize(x.size))}</td>
+        <td style="text-align:right"><a class="btn sm" href="/api/admin/backups/${encodeURIComponent(x.name)}" download>Download</a></td></tr>`).join('')}</tbody></table>`
+        : '<p class="faint">No backups yet. The first one is made a minute after the server starts, or press Back up now.</p>'}
+      <p class="small" style="margin-top:10px"><b>To restore:</b> stop Peeg, unzip a backup over the data folder, start Peeg again. Everyone has to sign in again.
+        Backups live in the data folder unless <code>GARAGE_BACKUPS</code> points at another folder; put them on another disk or share so a dead disk doesn't take both (docs/HOSTING.md).</p>`;
+    $('#bk-now', box).onclick = async () => {
+      try { await api('/api/admin/backups', { method: 'POST', body: {} }); } catch (e) { return toast(e.message); }
+      draw();
+    };
+    if (b.running) setTimeout(() => { if (tab === 'backups') draw().catch(() => {}); }, 1500);
+  }
+  // invite links (owner request 37): a link that makes one account, with roles picked here; the link is shown once
+  async function drawInvites(box, fresh = null) {
+    const [list, { roles }] = await Promise.all([api('/api/admin/invites'), api('/api/admin/roles')]);
+    const now = Date.now() / 1000;
+    const state = (x) => x.used ? `used by ${esc(x.usedBy || '?')} ${esc(fmtWhen(x.used))}` : x.expires < now ? 'expired' : `open · ${Math.ceil((x.expires - now) / 86400)} day${Math.ceil((x.expires - now) / 86400) === 1 ? '' : 's'} left`;
+    const roleName = (id) => roles.find(r => r.id === id)?.name || id;
+    box.innerHTML = `<p class="small" style="margin:0 0 8px">An invite link lets one person make their own account (they pick the name and password). Send it however you like; it works once.</p>
+      ${fresh ? `<div class="inv-new"><div class="small"><b>New invite link</b> (copy it now: it isn't shown again)</div>
+        <div class="row" style="flex-wrap:nowrap;margin-top:4px"><input class="field mono" id="inv-link" readonly value="${esc(location.origin + fresh)}"><button class="btn sm primary" id="inv-copy">Copy</button></div></div>` : ''}
+      <form id="inv-f" class="form-grid" autocomplete="off" style="margin:10px 0">
+        <label>Roles</label><div class="chips">${roles.length ? roles.map(r => `<label class="chip-x mt-chip"><input type="checkbox" value="${esc(r.id)}"> ${esc(r.name)}</label>`).join('') : '<span class="small faint">No roles yet.</span>'}</div>
+        <label>Works for</label><select class="field" name="days" style="width:auto">${[1, 3, 7, 14, 30].map(d => `<option value="${d}" ${d === 7 ? 'selected' : ''}>${d} day${d > 1 ? 's' : ''}</option>`).join('')}</select>
+        <label>Note</label><input class="field" name="note" maxlength="80" placeholder="optional: who it's for, only you see this">
+        <label></label><div class="row"><button class="btn primary">Make invite link</button></div></form>
+      ${list.length ? `<table class="stable"><thead><tr><th>Made</th><th>Note</th><th>Roles</th><th>Status</th><th></th></tr></thead><tbody>${list.map(x => `<tr data-id="${esc(x.id)}">
+        <td class="small">${esc(fmtWhen(x.created))}<div class="faint">by ${esc(x.by)}</div></td><td class="small">${esc(x.note || '')}</td>
+        <td class="small">${(x.roles || []).map(r => esc(roleName(r))).join(', ') || '<span class="faint">none</span>'}</td><td class="small">${state(x)}</td>
+        <td style="text-align:right">${!x.used && x.expires >= now ? '<button class="btn sm" data-a="revoke">Withdraw</button>' : '<button class="btn sm" data-a="revoke" title="Take it off the list">✕</button>'}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="faint">No invite links yet.</p>'}`;
+    const copy = $('#inv-copy', box);
+    if (copy) copy.onclick = async () => { const i = $('#inv-link', box); i.select(); try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); } copy.textContent = 'Copied'; };
+    $('#inv-f', box).onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const r = await api('/api/admin/invites', { method: 'POST', body: { roles: $$('.chips input:checked', f).map(i => i.value), days: +f.days.value, note: f.note.value } });
+        drawInvites(box, r.link).catch(er => toast(er.message));
+      } catch (er) { toast(er.message); }
+    };
+    $$('tr[data-id] [data-a=revoke]', box).forEach(b => b.onclick = async () => {
+      try { await api('/api/admin/invites/' + b.closest('tr').dataset.id, { method: 'DELETE' }); drawInvites(box).catch(er => toast(er.message)); } catch (er) { toast(er.message); }
+    });
+  }
   async function drawSite(box) {
     const s = await api('/api/legal');
     box.innerHTML = `<p class="small" style="margin:0 0 8px">Shown on the <a href="/legal.html" target="_blank" rel="noopener">Privacy &amp; terms page</a> (linked from the sign-in page and Help). A privacy policy has to say who runs the site and how to reach them.</p>
@@ -2082,12 +2174,13 @@ function renderStickies() {
   });
   // service history for this part: jobs done (by me, shops, previous owners) and projects in progress
   const hist = ws.historySorted().filter(e => e.parts?.includes(pid));
-  const histCard = hist.length ? () => {
+  const dueHere = schedList().filter(r => r.x.part === pid && (r.s.st === 'overdue' || r.s.st === 'soon'));
+  const histCard = hist.length || dueHere.length ? () => {
     const last = hist.find(e => e.status === 'done');
     const el = h(`<div class="sticky hist"><span class="pin"></span><span class="kind">service history</span><h4>Work done</h4>
-      <ul>${hist.slice(0, 5).map(e => `<li><span><b>${esc(e.date ? fmtDate(e.date) : 'undated')}</b> ${esc(e.title.slice(0, 48))}${e.status !== 'done' ? ` <i>(${esc(STATUS[e.status].toLowerCase())})</i>` : ''}<br><small>${e.mileage ? esc(fmtMiles(e.mileage)) + ' · ' : ''}${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who.slice(0, 30)) : ''}</small></span></li>`).join('')}</ul>
-      <div class="foot"><span>${hist.length} job${hist.length > 1 ? 's' : ''}${last ? ' · last ' + esc(fmtDate(last.date)) : ''}</span><span>history ›</span></div></div>`);
-    el.onclick = () => openHistory({ focus: hist[0].id });
+      <ul>${dueHere.map(({ x, s }) => `<li><span><b class="mt-due">${esc(SCHED_ST[s.st])}</b> ${esc(x.title)}<br><small>${esc(dueText(s))}</small></span></li>`).join('')}${hist.slice(0, 5).map(e => `<li><span><b>${esc(e.date ? fmtDate(e.date) : 'undated')}</b> ${esc(e.title.slice(0, 48))}${e.status !== 'done' ? ` <i>(${esc(STATUS[e.status].toLowerCase())})</i>` : ''}<br><small>${e.mileage ? esc(fmtMiles(e.mileage)) + ' · ' : ''}${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who.slice(0, 30)) : ''}</small></span></li>`).join('')}</ul>
+      <div class="foot"><span>${hist.length} job${hist.length === 1 ? '' : 's'}${last ? ' · last ' + esc(fmtDate(last.date)) : ''}</span><span>history ›</span></div></div>`);
+    el.onclick = () => hist.length ? openHistory({ focus: hist[0].id }) : openMaint();
     return el;
   } : null;
   // shopping + history always show; notes / checklists fill the remaining slots
@@ -2231,6 +2324,8 @@ function propsPart(sc) {
   const histBox = panel(sc, 'hist', 'Service history', ws.historyForPart(id).length);
   histBox.id = 'i-hist';
   partHistory(histBox, id);
+  const phBox = panel(sc, 'photos', 'Photos', ws.photosFor({ part: id }).length);
+  phBox.append(photoStrip({ part: id }, { onChange: () => { phBox.closest('details').querySelector('[data-badge]').textContent = ws.photosFor({ part: id }).length; } }));
   const linksBox = panel(sc, 'links', 'Notes & lists', '');
   linksBox.id = 'i-links';
   const laborBox = panel(sc, 'labor', 'Labor times & OEM parts', '…');
@@ -2505,6 +2600,16 @@ function propsCar(sc) {
   $('#tpl', mo).onchange = (e) => { car.template = e.target.value; carChanged({ model: true }); drawModelNote(); syncChoices(); syncManuals(); };
   $('#tpl-b', mo).onchange = (e) => { car.body = e.target.value; carChanged({ model: true }); drawModelNote(); syncChoices(); };
 
+  const rc = panel(sc, 'recalls', 'Safety recalls');
+  const drawRc = () => {
+    const k = openRecallCount();
+    rc.innerHTML = `<div class="small">${k == null ? (RECALLS.loading ? 'Checking NHTSA…' : 'Recalls NHTSA lists for this year, make and model.') : k ? `<b style="color:var(--orange-t)">${k} open recall${k === 1 ? '' : 's'}</b> listed for this model.` : 'No open recalls listed for this model.'}</div>
+      <div class="row" style="margin-top:6px"><button class="btn sm" id="rc-open">${ic('recall')}Show recalls</button></div>`;
+    $('#rc-open', rc).onclick = openRecalls;
+  };
+  drawRc();
+  if (RECALLS.car !== car.id || RECALLS.key !== recallKey()) loadRecalls().then(() => rc.isConnected && drawRc());
+
   const g = panel(sc, 'garage', 'Garage', garage.cars.length);
   g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}<small>${c.role === 'owner' ? (c.shares?.length ? 'shared with ' + esc(c.shares.map(s => s.user).join(', ')) : 'yours') : esc(ownerLabel(c).slice(3))}</small></div>`).join('')}</div>
     <div class="row" style="margin-top:6px"><button class="btn sm primary" id="g-add">+ Add car</button><span class="spacer"></span><button class="btn sm danger" id="g-rm">${isOwner() ? 'Remove this car' : 'Leave this car'}</button></div>
@@ -2513,6 +2618,15 @@ function propsCar(sc) {
   $('#g-add', g).onclick = openAddCar;
   $('#g-rm', g).onclick = removeCar;
   propsSharing(sc);
+  if (carPeople().length) {
+    const ab = panel(sc, 'activity', 'Recent activity');
+    ab.innerHTML = '<span class="spinner"></span>';
+    api(`/api/cars/${encodeURIComponent(car.id)}/activity?limit=6`).then(list => {
+      ab.innerHTML = `<div class="mlist act-list">${list.length ? actRows(list) : '<div class="empty">Nothing yet.</div>'}</div><div class="small" style="margin-top:4px"><a href="#" id="act-all">All activity…</a></div>`;
+      $$('.act-row', ab).forEach(r => r.onclick = () => actOpen(list[+r.dataset.i]));
+      $('#act-all', ab).onclick = (e) => { e.preventDefault(); openActivity(); };
+    }).catch(e => { ab.innerHTML = `<div class="small">${esc(e.message)}</div>`; });
+  }
   if (!canEdit()) $$('input, select', sc).forEach(x => { if (!x.closest('#share-panel')) x.disabled = true; });
 }
 
@@ -2612,6 +2726,8 @@ function tabInfo(t) {
   if (t.type === 'projects') return [I.projects, 'Projects'];
   if (t.type === 'ckboard') return [I.checklists, 'Checklists'];
   if (t.type === 'fun') return [I.cards, 'Fun stuff'];
+  if (t.type === 'maint') return [I.maint, 'Maintenance'];
+  if (t.type === 'recalls') return [I.recall, 'Recalls'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
@@ -2654,7 +2770,7 @@ function showTab(id) {
 function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun })[t.type](el, t);
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, maint: renderMaint, recalls: renderRecalls })[t.type](el, t);
 }
 
 // ================================================================ manual pages
@@ -2814,6 +2930,7 @@ function renderNote(el, t) {
         <button class="hbtn${n.pinned ? ' on' : ''}" id="npin" title="${n.pinned ? 'Unpin' : 'Pin to top'}">${I.pin}</button>
         <button class="hbtn" id="ndel" title="Delete note">${I.trash}</button></div>
       <div class="chips" id="nchips"></div>
+      <div id="nphotos"></div>
     </div>
     <div class="editor-split mode-${mode}">
       <textarea id="nbody" spellcheck="true" placeholder="Write anything… Markdown works. Type [[ to link a part, manual page or note. - [ ] makes a checkbox.">${esc(n.body)}</textarea>
@@ -2841,8 +2958,9 @@ function renderNote(el, t) {
   ta.addEventListener('keydown', e => acKeys(e, ta));
   ta.addEventListener('blur', () => setTimeout(closeAc, 150));
   $('#npin', el).onclick = () => { ws.updateNote(n.id, { pinned: !n.pinned }); renderNote(el, t); };
-  $('#ndel', el).onclick = () => { if (confirm(`Delete note “${n.title}”? This can't be undone.`)) { ws.deleteNote(n.id); closeTab(t.id); } };
+  $('#ndel', el).onclick = () => { ws.deleteNote(n.id); closeTab(t.id); trashed(n.id, `Note “${n.title}”`); };
   drawNoteChips(n, $('#nchips', el));
+  $('#nphotos', el).append(photoStrip({ note: n.id }, { compact: true }));
   if (t.mode === 'edit') setTimeout(() => ta.focus(), 0);
 }
 function backlinksHtml(n) {
@@ -3032,7 +3150,7 @@ function renderChecklist(el, t) {
   if (isDiag(c)) return renderDiag(el, t, c);
   const done = c.items.filter(i => i.done).length;
   el.innerHTML = `<div class="ck">
-    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn danger" id="cdel">Delete</button></div>
+    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn" id="cprint" title="A printable sheet with the steps, parts and notes">Print</button><button class="btn danger" id="cdel">Delete</button></div>
     <div class="row small" style="margin-top:6px">
       <span>Part</span><span id="cpart" class="ck-part"></span>
       <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
@@ -3046,24 +3164,26 @@ function renderChecklist(el, t) {
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));
   $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
-  $('#cdel', el).onclick = () => { if (confirm(`Delete checklist “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
+  $('#cdel', el).onclick = () => { ws.deleteChecklist(c.id); closeTab(t.id); trashed(c.id, `Checklist “${c.title}”`); };
   $('#clog', el).onclick = () => {
     const done = c.items.filter(i => i.done);
     openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', status: done.length === c.items.length && c.items.length ? 'done' : 'in-progress',
       notes: done.length ? 'Done:\n' + done.map(i => '- ' + i.text).join('\n') : '', refs: { checklist: c.id } } });
   };
   $('#cclear', el).onclick = () => { c.items.forEach(i => (i.done = false)); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+  $('#cprint', el).onclick = () => jobSheetDialog(checklistSheet(c));
   const src = $('#csrc', el);
   if (src) src.onclick = (e) => { e.preventDefault(); openPage(c.src.m, c.src.p, c.title); };
   const list = $('#citems', el);
   c.items.forEach((it, i) => {
     const row = h(`<div class="ck-item ${it.done ? 'done' : ''}"><span class="ck-grip" title="Drag to move this step">⠿</span><input type="checkbox" ${it.done ? 'checked' : ''}><div class="txt" contenteditable="true">${esc(it.text)}</div>
-      <div class="tools"><button class="hbtn" data-a="up">↑</button><button class="hbtn" data-a="down">↓</button><button class="hbtn" data-a="del">✕</button></div></div>`);
+      <div class="tools"><button class="hbtn" data-a="photo" title="Add a photo of this step">${I.camera}</button><button class="hbtn" data-a="up">↑</button><button class="hbtn" data-a="down">↓</button><button class="hbtn" data-a="del">✕</button></div></div>`);
     $('input', row).onchange = (e) => { it.done = e.target.checked; ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
     $('.txt', row).oninput = debounce(e => { it.text = e.target.innerText; ws.updateChecklist(c.id, {}); }, 300);
     $('[data-a=up]', row).onclick = () => { if (i > 0) { [c.items[i - 1], c.items[i]] = [c.items[i], c.items[i - 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
     $('[data-a=down]', row).onclick = () => { if (i < c.items.length - 1) { [c.items[i + 1], c.items[i]] = [c.items[i], c.items[i + 1]]; ws.updateChecklist(c.id, {}); renderChecklist(el, t); } };
     $('[data-a=del]', row).onclick = () => { c.items.splice(i, 1); ws.updateChecklist(c.id, {}); renderChecklist(el, t); };
+    $('[data-a=photo]', row).onclick = () => pickImages(async (files) => { toast('Adding photos…'); if (await addPhotosTo({ checklist: c.id, step: it.id }, files)) renderChecklist(el, t); });
     // drag by the grip to move a step (the row is only draggable while the grip is held, so selecting text still works)
     $('.ck-grip', row).onmousedown = () => { row.draggable = true; };
     row.onmouseup = () => { row.draggable = false; };
@@ -3087,6 +3207,7 @@ function renderChecklist(el, t) {
       ws.updateChecklist(c.id, {}); renderChecklist(el, t);
     };
     list.append(row);
+    if (ws.photosFor({ checklist: c.id, step: it.id }).length) list.append(photoStrip({ checklist: c.id, step: it.id }, { compact: true }));
   });
   const add = () => {
     $('#cnew', el).value.split('\n').map(s => s.replace(/^\s*(?:[-*]|\d+\.)\s*/, '').trim()).filter(Boolean).forEach(s => c.items.push({ id: Math.random().toString(36).slice(2), text: s, done: false }));
@@ -3242,7 +3363,7 @@ function renderDiag(el, t, c) {
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));
   $('#cproj', el).onchange = (e) => ws.updateChecklist(c.id, { project: e.target.value || null });
-  $('#cdel', el).onclick = () => { if (confirm(`Delete “${c.title}”?`)) { ws.deleteChecklist(c.id); closeTab(t.id); } };
+  $('#cdel', el).onclick = () => { ws.deleteChecklist(c.id); closeTab(t.id); trashed(c.id, `“${c.title}”`); };
   $('#dg-sym', el).onchange = (e) => ws.updateChecklist(c.id, { symptom: e.target.value });
   $('#clog', el).onclick = () => openHistory({ draft: { title: c.title, parts: c.part ? [c.part] : [], by: 'me', kind: 'repair', status: sum.found.length ? 'done' : 'in-progress',
     notes: [c.symptom ? 'Symptom: ' + c.symptom : '', diagText(c, n => nodeShop(n).map(x => x.name + (x.price ? ' ' + x.price : '')))].filter(Boolean).join('\n\n'), refs: { checklist: c.id }, ...(c.project ? { project: c.project } : {}) } });
@@ -3466,8 +3587,13 @@ function openHistory(opts = {}) {
 function leftHistory(el, q = '') {
   el.innerHTML = `
     <div class="lp-head"><div class="lp-row"><input class="lp-q" placeholder="Filter jobs, shops, notes…" value="${esc(q)}"><button class="btn primary sm" id="hn">+ Log</button></div></div>
-    <div class="lp-body" id="hlist"></div>`;
+    <div class="lp-body"><div id="hdue"></div><div id="hlist"></div></div>`;
   $('#hn', el).onclick = () => openHistory({ draft: { parts: state.part ? [state.part] : [] } });
+  const due = schedDue();
+  const dueBox = $('#hdue', el);
+  dueBox.innerHTML = `<div class="grp-h">${I.maint} Maintenance${due.length ? ` <span class="mt-count">${due.length} due</span>` : ''}</div>${due.slice(0, 5).map(({ x, s }) => `<div class="li li-col" data-sched="${esc(x.id)}"><span>${esc(x.title)} <span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></span><span class="sub">${esc(dueText(s))}</span></div>`).join('')}
+    <div class="li li-col" data-sched=""><span class="sub">${ws.schedule.length ? `All ${ws.schedule.length} items ›` : 'Set up a maintenance schedule ›'}</span></div>`;
+  $$('[data-sched]', dueBox).forEach(r => r.onclick = openMaint);
   const draw = () => {
     const f = $('.lp-q', el).value.toLowerCase().trim();
     const list = $('#hlist', el);
@@ -3556,6 +3682,190 @@ async function addPhotos(files, status) {
   }
   return docs;
 }
+// ---------------------------------------------------------------- Activity on a car (owner request 37)
+// The server works out who added / changed / deleted what from each save (GET /api/cars/<id>/activity, newest first).
+const ACT_KIND = { notes: ['notes', 'note'], checklists: ['checklists', 'checklist'], shopping: ['shopping', 'shopping item'], history: ['history', 'history entry'],
+  projects: ['projects', 'project'], schedule: ['maint', 'maintenance item'], photos: ['camera', 'photo'] };
+const ACT_VERB = { added: 'added', changed: 'changed', deleted: 'deleted', restored: 'put back' };
+function actOpen(e) {
+  if (e.action === 'deleted') return openTrash();
+  if (e.kind === 'notes' && ws.note(e.id)) return openNote(e.id);
+  if (e.kind === 'checklists' && ws.checklist(e.id)) return openChecklist(e.id);
+  if (e.kind === 'history') return openHistory({ focus: e.id });
+  if (e.kind === 'projects' && ws.project(e.id)) return openProject(e.id);
+  if (e.kind === 'shopping') return openShopping();
+  if (e.kind === 'schedule') return openMaint();
+  if (e.kind === 'photos') { const x = ws.photos.find(y => y.id === e.id); if (x) photoViewer([x], 0); }
+}
+function actRows(list) {
+  return list.map((e, i) => {
+    const [icon, what] = ACT_KIND[e.kind] || ['page', e.kind];
+    return `<div class="li li-col act-row" data-i="${i}"><span>${ic(icon)}<b style="font-weight:500">${esc(youOr(e.user))}</b> ${esc(ACT_VERB[e.action] || e.action)} ${esc(what)} <span class="act-t">${esc(e.title || '')}</span>${e.detail ? ` <span class="faint">(${esc(e.detail)})</span>` : ''}</span>
+      <span class="sub">${esc(timeAgo(e.at))}${e.n > 1 ? ` · ${e.n} saves` : ''}</span></div>`;
+  }).join('');
+}
+async function openActivity() {
+  openModal(`Activity · ${esc(car.name)}`, '<div id="act-box"><span class="spinner"></span></div>');
+  const box = $('#act-box');
+  let list;
+  try { list = await api(`/api/cars/${encodeURIComponent(car.id)}/activity?limit=300`); } catch (e) { box.innerHTML = `<p class="small">${esc(e.message)}</p>`; return; }
+  const people = [...new Set(list.map(e => e.user))];
+  let who = '';
+  const draw = () => {
+    const rows = list.filter(e => !who || e.user === who);
+    box.innerHTML = `<div class="small" style="margin-bottom:6px">Who added, changed or deleted what on ${esc(car.name)} (the last ${list.length} changes; quick edits to the same thing are counted as one).</div>
+      ${people.length > 1 ? `<div class="filters" style="margin-bottom:6px"><button class="btn sm ${who ? '' : 'primary'}" data-u="">Everyone</button>${people.map(u => `<button class="btn sm ${who === u ? 'primary' : ''}" data-u="${esc(u)}">${esc(youOr(u))}</button>`).join('')}</div>` : ''}
+      <div class="mlist act-list">${rows.length ? actRows(rows) : '<div class="empty">Nothing yet. Changes show up here as people save them.</div>'}</div>`;
+    $$('[data-u]', box).forEach(b => b.onclick = () => { who = b.dataset.u; draw(); });
+    $$('.act-row', box).forEach(r => r.onclick = () => { closeModal(); actOpen(rows[+r.dataset.i]); });
+  };
+  draw();
+}
+
+// ---------------------------------------------------------------- Trash (owner request 37)
+// Deleted notes, checklists, shopping items, history entries, projects, maintenance items and photos stay in ws.trash for
+// TRASH_DAYS days (Garage › Trash). Files (history attachments, photos, photos of a note / checklist) are deleted only when
+// the entry leaves the trash: Delete forever, Empty trash, or the purge of old entries when a car is opened.
+const trashTitle = (x) => x.rec?.title || x.rec?.name || x.rec?.caption || (x.kind === 'photos' ? photoWhere(x.rec) : '') || '(untitled)';
+function dropTrashFiles(entries) {
+  for (const x of entries || []) {
+    const r = x.rec || {};
+    if (x.kind === 'history') dropFiles(r.docs);
+    if (x.kind === 'photos') dropFiles([{ id: r.file, thumb: r.thumb, view: r.view }]);
+    if (x.kind === 'notes') dropFiles(ws.dropPhotos(p => p.note === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+    if (x.kind === 'checklists') dropFiles(ws.dropPhotos(p => p.checklist === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+  }
+}
+/** after a delete: "Moved to the trash" with Undo */
+function trashed(id, label) {
+  toast(`${label} moved to the trash`, { label: 'Undo', go: () => { if (ws.restore('t-' + id)) toast('Put back'); } });
+}
+function openTrash() {
+  const ro = !canEdit();
+  openModal('Trash', '<div id="tr-box"></div>');
+  const box = $('#tr-box');
+  const draw = () => {
+    const list = [...ws.trash].sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    const left = (x) => Math.max(0, Math.ceil((Date.parse(x.at) + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+    box.innerHTML = `<div class="small" style="margin-bottom:8px">Deleted things stay here for ${TRASH_DAYS} days, then they're gone for good (with their photos and files). Everyone who can edit ${esc(car.name)} sees the same trash.</div>
+      ${list.length ? `<table class="stable tr-table"><thead><tr><th>What</th><th>Deleted</th><th></th></tr></thead><tbody>${list.map(x => `<tr data-id="${esc(x.id)}">
+        <td><span class="badge">${esc(TRASHABLE[x.kind] || x.kind)}</span> ${esc(trashTitle(x))}</td>
+        <td class="small">${x.at ? esc(timeAgo(x.at)) : ''}${x.by ? ' · ' + esc(x.by) : ''}<div class="faint">${left(x)} day${left(x) === 1 ? '' : 's'} left</div></td>
+        <td style="text-align:right;white-space:nowrap">${ro ? '' : '<button class="btn sm primary" data-a="restore">Restore</button> <button class="btn sm" data-a="forget" title="Delete for good">Delete forever</button>'}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="faint">The trash is empty.</p>'}
+      <div class="row" style="margin-top:10px"><span class="spacer"></span>${list.length && !ro ? '<button class="btn sm danger" id="tr-empty">Empty trash</button>' : ''}<button class="btn sm" id="tr-close">Close</button></div>`;
+    $$('tr[data-id]', box).forEach(tr => {
+      const id = tr.dataset.id;
+      const b = (a) => $(`[data-a=${a}]`, tr);
+      if (b('restore')) b('restore').onclick = () => { const r = ws.restore(id); if (r) toast(`Put back: ${r.title || r.name || r.caption || 'item'}`); draw(); };
+      if (b('forget')) b('forget').onclick = () => {
+        const x = ws.trash.find(y => y.id === id);
+        if (!confirm(`Delete “${trashTitle(x)}” for good? This can't be undone.`)) return;
+        dropTrashFiles([ws.forget(id)]);
+        draw();
+      };
+    });
+    const empty = $('#tr-empty', box);
+    if (empty) empty.onclick = () => {
+      if (!confirm(`Delete all ${list.length} item${list.length === 1 ? '' : 's'} in the trash for good? This can't be undone.`)) return;
+      dropTrashFiles(list.map(x => ws.forget(x.id)));
+      draw();
+    };
+    $('#tr-close', box).onclick = closeModal;
+  };
+  draw();
+}
+
+// ---------------------------------------------------------------- Photos on parts, notes and checklist steps (owner request 37)
+// ws.photos = [{ id, file, thumb, view, name, caption, part | note | checklist + step, by, created }]. The files sit in the car's
+// files folder like service-report photos. A deleted photo goes to the trash; its files are deleted when it leaves the trash.
+const photoSrc = (x, big = false) => fileUrl(big ? (x.view || x.file) : (x.thumb || x.view || x.file));
+function pickImages(onFiles) {
+  const inp = h('<input type="file" accept="image/*" multiple hidden>');
+  inp.onchange = () => { const f = [...inp.files]; inp.remove(); if (f.length) onFiles(f); };
+  document.body.append(inp);
+  inp.click();
+}
+async function addPhotosTo(where, files, status = () => {}) {
+  if (!canEdit()) { toast(`View only: you can't add photos to ${car.name}`); return 0; }
+  try {
+    const docs = await addPhotos(files, status);
+    docs.forEach(d => ws.addPhoto({ file: d.id, thumb: d.thumb, view: d.view, name: d.name, ...where, by: me.user }));
+    const notes = docs.map(d => d.note).filter(Boolean);
+    toast(notes.length ? notes[0] : `${docs.length} photo${docs.length === 1 ? '' : 's'} added`);
+    return docs.length;
+  } catch (e) { toast(e.message || String(e)); return 0; }
+  finally { status(''); }
+}
+/** thumbnails of the photos at `where` plus an Add photo button; onChange() after an add / delete */
+function photoStrip(where, { compact = false, onChange = () => {} } = {}) {
+  const box = h(`<div class="ph-strip${compact ? ' compact' : ''}"></div>`);
+  const draw = () => {
+    const list = ws.photosFor(where);
+    box.innerHTML = list.map((x, i) => `<button type="button" class="ph-th" data-i="${i}" title="${esc(x.caption || x.name || 'Photo')}"><img src="${esc(photoSrc(x))}" alt="" loading="lazy"></button>`).join('')
+      + (canEdit() ? `<button type="button" class="ph-add" title="Take or add photos">${I.camera}${compact ? '' : '<span>Add photo</span>'}</button><span class="small ph-status"></span>` : (list.length ? '' : '<span class="small faint">No photos.</span>'));
+    $$('.ph-th', box).forEach(b => b.onclick = () => photoViewer(list, +b.dataset.i, () => { draw(); onChange(); }));
+    const add = $('.ph-add', box);
+    if (add) add.onclick = () => pickImages(async (files) => {
+      add.disabled = true;
+      await addPhotosTo(where, files, (m) => { const st = $('.ph-status', box); if (st) st.textContent = m; });
+      draw(); onChange();
+    });
+  };
+  draw();
+  return box;
+}
+function photoWhere(x) {
+  if (x.part) return pname(x.part);
+  if (x.note) return ws.note(x.note) ? 'Note: ' + ws.note(x.note).title : 'a deleted note';
+  if (x.checklist) {
+    const c = ws.checklist(x.checklist), st = c?.items?.find(i => i.id === x.step);
+    return c ? `${c.title}${st ? ' › ' + st.text.slice(0, 60) : ''}` : 'a deleted checklist';
+  }
+  return '';
+}
+function photoViewer(list, i, onChange = () => {}) {
+  const ro = !canEdit();
+  const lb = h(`<div class="lightbox ph-view"><div class="ph-box"><img alt="">
+    <div class="ph-bar"><button class="btn sm" data-a="prev" title="Previous (Left arrow)">‹</button><span class="small ph-n"></span><button class="btn sm" data-a="next" title="Next (Right arrow)">›</button>
+      <input class="field" data-a="cap" placeholder="${ro ? '' : 'Caption…'}" ${ro ? 'disabled' : ''}><a class="btn sm" data-a="orig" target="_blank" rel="noopener">Original ↗</a>
+      ${ro ? '' : '<button class="btn sm danger" data-a="del" title="Delete (it goes to the trash)">Delete</button>'}<button class="btn sm" data-a="x" title="Close (Esc)">✕</button></div>
+    <div class="small ph-meta"></div></div></div>`);
+  const b = (a) => $(`[data-a=${a}]`, lb);
+  const close = () => { lb.remove(); document.removeEventListener('keydown', key, true); };
+  const show = () => {
+    const x = list[i];
+    $('img', lb).src = photoSrc(x, true);
+    $('.ph-n', lb).textContent = `${i + 1} of ${list.length}`;
+    b('prev').disabled = i === 0; b('next').disabled = i === list.length - 1;
+    b('cap').value = x.caption || '';
+    b('orig').href = fileUrl(x.file);
+    $('.ph-meta', lb).textContent = [photoWhere(x), x.name, x.by && 'added by ' + x.by, x.created && fmtStamp(x.created)].filter(Boolean).join(' · ');
+  };
+  const go = (d) => { if (list[i + d]) { i += d; show(); } };
+  const key = (e) => {
+    if (e.target.matches?.('input')) { if (e.key === 'Escape') e.target.blur(); return; }
+    if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
+  };
+  document.addEventListener('keydown', key, true);
+  lb.onclick = (e) => { if (e.target === lb) close(); };
+  b('prev').onclick = () => go(-1);
+  b('next').onclick = () => go(1);
+  b('x').onclick = close;
+  b('cap').onchange = () => { ws.updatePhoto(list[i].id, { caption: b('cap').value.trim() }); onChange(); };
+  if (b('del')) b('del').onclick = () => {
+    ws.deletePhoto(list[i].id);
+    list.splice(i, 1);
+    const gone = ws.trash[0]?.rec?.id;
+    toast('Photo moved to the trash', { label: 'Undo', go: () => { if (ws.restore('t-' + gone)) { toast('Put back'); onChange(); } } });
+    onChange();
+    if (!list.length) return close();
+    i = Math.min(i, list.length - 1);
+    show();
+  };
+  document.body.append(lb);
+  show();
+}
 /** does entry e match every word of the search q (title, shop, notes, parts, scanned text…)? */
 function historyHit(e, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -3598,6 +3908,7 @@ function historyForm(e, { onSave, onCancel }) {
       ${carPeople().length ? `<label>Paid by${buyerSel(e.id || 'buyer' in e ? e.buyer || '' : e.by === 'previous-owner' ? '' : me.user, 'class="field" name="buyer"')}</label>` : ''}
     </div>
     <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
+    ${ws.schedule.length ? `<div class="hfull hlab" title="Ticked items count as done on this date / mileage (Garage › Maintenance schedule)">Counts as<span class="chips" id="hsched">${ws.schedule.map(x => `<label class="chip-x mt-chip"><input type="checkbox" value="${esc(x.id)}" ${(e.sched || []).includes(x.id) ? 'checked' : ''}> ${esc(x.title)}</label>`).join('')}</span></div>` : ''}
     <label class="hfull">Notes<textarea class="field" name="notes" data-size="h-notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
       <div class="row"><label class="btn sm" title="An invoice, receipt or inspection sheet (photo or PDF): its text is read, fills in the empty fields and is kept with the job so you can search it">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden id="hfile"></label><label class="btn sm" title="Pictures of the job or the parts: attached as they are, nothing is read">${I.camera} Add photos<input type="file" accept="image/*,.heic,.heif" multiple hidden id="hphoto"></label><span class="small" id="hfile-s"><b>Scan a report</b> reads an invoice or receipt into the job; <b>Add photos</b> just attaches pictures of the work or parts.</span></div></div>
@@ -3673,6 +3984,7 @@ function historyForm(e, { onSave, onCancel }) {
     const v = Object.fromEntries(['title', 'date', 'time', 'mileage', 'by', 'who', 'kind', 'status', 'end', 'cost', 'notes', 'buyer'].filter(k => f[k]).map(k => [k, f[k].value.trim()]));
     v.parts = parts;
     v.docs = docs;
+    if ($('#hsched', f)) v.sched = $$('#hsched input:checked', f).map(i => i.value);
     dropFiles(removed);
     onSave(v);
   };
@@ -3703,7 +4015,7 @@ function renderHistory(el, t) {
     <div id="hnew"></div>
     <div class="filters"><div class="grp" id="hview"><button data-v="timeline" class="${board ? '' : 'on'}">Timeline</button><button data-v="board" class="${board ? 'on' : ''}">Board</button></div>
       ${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
-      <span class="spacer"></span><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
+      <span class="spacer"></span><button class="btn sm" id="hmaint" title="What's due: oil changes, filters, fluids…">${I.maint} Maintenance${schedDue().length ? ` <span class="mt-count">${schedDue().length} due</span>` : ''}</button><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
     <div class="h-search"><input class="field" id="hq" placeholder="Search jobs, shops, notes and scanned reports…" value="${esc(t.q || '')}">${t.q ? `<span class="small">${items.length} match${items.length === 1 ? '' : 'es'}</span>` : ''}</div>
     ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(items.filter(e => e.status === st).reduce((a, e) => a + money(e.cost), 0), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
       <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Click a card for its details, updates and edit.</p>` : '<div class="timeline" id="tl"></div>'}
@@ -3713,7 +4025,8 @@ function renderHistory(el, t) {
     newBox.innerHTML = '';
     newBox.append(historyForm(draft, {
       onSave: (v) => {
-        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}) });
+        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}), ...(draft.recall ? { recall: draft.recall } : {}) });
+        if (draft.recall && v.status === 'done') setRecall({ id: draft.recall }, 'done', { entry: e.id });
         bumpMileage(v.mileage);
         t.draft = null; t.focus = e.id;
         toast('Added to service history');
@@ -3725,6 +4038,7 @@ function renderHistory(el, t) {
   };
   if (t.draft) showNew(t.draft);
   $('#hadd', el).onclick = () => showNew({ parts: state.part ? [state.part] : [] });
+  $('#hmaint', el).onclick = openMaint;
   $('#hq', el).oninput = debounce((ev) => { t.q = ev.target.value; t.draft = null; renderHistory(el, t); const q = $('#hq', el); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 250);
   const scanIn = $('#hscan input', el);
   scanIn.onchange = async () => {
@@ -3809,6 +4123,235 @@ function setHistoryStatus(e, st) {
   ws.addHistoryLog(e.id, `Status: ${STATUS[from] || from} → ${STATUS[st]}`);
 }
 
+// ================================================================ maintenance schedule (owner request 37)
+// Items repeat every N miles and / or M months; the newest done history entry that counts for an item (`sched: [id]`) is its
+// "last done" (else the item's `start`, for work done before anyone logged it). Due = last + interval, against car.mileage / today.
+const numOf = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
+// typical intervals (older cars, normal driving); the page says to check the manual
+const SCHED_PRESETS = [
+  ['Oil & filter change', 5000, 6, 'oil-system'], ['Tire rotation', 7500, 6, 'tires'], ['Brake inspection', 12000, 12, 'front-calipers'],
+  ['Engine air filter', 15000, 12, 'air-cleaner'], ['Cabin air filter', 15000, 12, 'blower-motor'], ['Wiper blades', '', 12, 'cowl-wipers'],
+  ['Battery test & terminals', '', 12, 'battery'], ['Brake fluid flush', '', 24, 'master-cylinder'], ['Coolant flush', 30000, 24, 'radiator'],
+  ['Transmission fluid & filter', 30000, 24, 'transmission'], ['Transmission fluid & filter', 30000, 24, 'transaxle'],
+  ['Differential fluid', 30000, '', 'rear-axle'], ['Spark plugs', 30000, '', 'spark-plugs'], ['Fuel filter', 30000, 24, 'fuel-filter'],
+  ['Serpentine belt', 60000, 60, 'serpentine-belt'], ['Alignment check', 12000, 12, 'alignment'], ['Power steering fluid', 30000, 24, 'power-steering-pump'],
+];
+const SCHED_ST = { overdue: 'Overdue', soon: 'Due soon', unknown: 'Not logged yet', ok: 'OK' };
+const SCHED_RANK = { overdue: 0, soon: 1, unknown: 2, ok: 3 };
+function schedStatus(x) {
+  const done = ws.schedDone(x.id)[0];
+  const last = done ? { date: done.date || '', mileage: numOf(done.mileage), entry: done.id }
+    : x.start && (x.start.date || x.start.mileage) ? { date: x.start.date || '', mileage: numOf(x.start.mileage) } : null;
+  const odo = numOf(car.mileage), miles = numOf(x.miles), months = numOf(x.months);
+  let dueMiles = null, dueDate = null, leftMi = null, leftDays = null;
+  if (last && miles && last.mileage != null) { dueMiles = last.mileage + miles; if (odo != null) leftMi = dueMiles - odo; }
+  if (last && months && last.date) {
+    const d = new Date(last.date + 'T12:00:00');
+    d.setMonth(d.getMonth() + months);
+    dueDate = d.toISOString().slice(0, 10);
+    leftDays = Math.round((d - new Date()) / 864e5);
+  }
+  const soonMi = miles ? Math.max(300, Math.round(miles * 0.1)) : 0;
+  const st = !last || (dueMiles == null && dueDate == null) ? 'unknown'
+    : (leftMi != null && leftMi < 0) || (leftDays != null && leftDays < 0) ? 'overdue'
+    : (leftMi != null && leftMi <= soonMi) || (leftDays != null && leftDays <= 30) ? 'soon' : 'ok';
+  return { last, dueMiles, dueDate, leftMi, leftDays, st };
+}
+function dueText(s) {
+  if (s.st === 'unknown') return s.last ? 'Set how often' : 'Log when it was last done';
+  const out = [];
+  if (s.leftMi != null) out.push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : `in ${s.leftMi.toLocaleString()} mi`);
+  else if (s.dueMiles != null) out.push(`at ${s.dueMiles.toLocaleString()} mi`);
+  if (s.leftDays != null) out.push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
+  return out.join(' or ');
+}
+const everyText = (x) => [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
+/** schedule items with their status, most urgent first */
+function schedList() {
+  return ws.schedule.map(x => ({ x, s: schedStatus(x) }))
+    .sort((a, b) => SCHED_RANK[a.s.st] - SCHED_RANK[b.s.st] || (a.s.leftMi ?? 1e9) - (b.s.leftMi ?? 1e9) || (a.s.leftDays ?? 1e9) - (b.s.leftDays ?? 1e9));
+}
+const schedDue = () => schedList().filter(r => r.s.st === 'overdue' || r.s.st === 'soon');
+function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
+function logSched(x) {
+  openHistory({ draft: { title: x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id] } });
+}
+function schedForm(x = {}) {
+  const f = h(`<form class="hform" autocomplete="off"><div class="hgrid">
+      <label style="grid-column:span 2">What<input class="field" name="title" required value="${esc(x.title || '')}" placeholder="e.g. Oil & filter change"></label>
+      <label>Every … miles<input class="field" name="miles" inputmode="numeric" value="${esc(x.miles ?? '')}" placeholder="e.g. 5000"></label>
+      <label>Every … months<input class="field" name="months" inputmode="numeric" value="${esc(x.months ?? '')}" placeholder="e.g. 6"></label>
+      <label style="grid-column:span 2">Car part<span id="sf-part"></span></label>
+      <label>Last done (before logging)<input class="field" name="sdate" type="date" value="${esc(x.start?.date || '')}"></label>
+      <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>
+    </div>
+    <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="Oil type and amount, filter part number…">${esc(x.notes || '')}</textarea></label>
+    <p class="small faint" style="margin:0">Logging the job in the service history (<b>Log done</b>) resets it. <b>Last done (before logging)</b> is for work done before you kept records here.</p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${x.id ? 'Save' : 'Add'}</button></div></form>`);
+  const pp = partPicker({ value: x.part || '', placeholder: 'Car part (optional)' });
+  $('#sf-part', f).append(pp);
+  f.read = () => ({ title: f.title.value.trim(), miles: numOf(f.miles.value) ?? '', months: numOf(f.months.value) ?? '', part: pp.value || null, notes: f.notes.value.trim(),
+    start: f.sdate.value || numOf(f.smiles.value) != null ? { date: f.sdate.value, mileage: numOf(f.smiles.value) ?? '' } : null });
+  return f;
+}
+function editSched(x) {
+  openModal(x.id ? 'Edit maintenance item' : 'Add maintenance item', '<div id="sf"></div>');
+  const f = schedForm(x);
+  $('#sf').append(f);
+  $('[data-a=cancel]', f).onclick = closeModal;
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const v = f.read();
+    if (!v.title) return;
+    if (x.id) ws.updateSched(x.id, v); else ws.addSched(v);
+    closeModal();
+    refreshMaint();
+  };
+}
+function refreshMaint() {
+  const cur = state.tabs.find(t => t.id === state.active);
+  if (cur && ['maint', 'history'].includes(cur.type)) renderDoc(cur);
+  if (state.left === 'history') renderLeft();
+}
+function renderMaint(el, t) {
+  const rows = schedList(), ro = !canEdit();
+  const n = (st) => rows.filter(r => r.s.st === st).length;
+  const have = new Set(ws.schedule.map(x => x.title.toLowerCase()));
+  const parts = new Set(carParts().map(p => p.id));
+  const presets = SCHED_PRESETS.filter(([title, , , part]) => !have.has(title.toLowerCase()) && (!part || parts.has(part)))
+    .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
+  el.innerHTML = `<div class="hist maint">
+    <h1>Maintenance · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat ${n('overdue') ? 'mt-bad' : ''}"><b>${n('overdue')}</b><span>overdue</span></div>
+      <div class="stat ${n('soon') ? 'mt-warn' : ''}"><b>${n('soon')}</b><span>due soon</span></div>
+      <div class="stat"><b>${n('ok')}</b><span>OK</span></div>
+      <div class="stat"><b>${n('unknown')}</b><span>not logged yet</span></div>
+      <form class="stat mt-odo" id="mt-odo"><b><input class="field" name="odo" inputmode="numeric" value="${esc(numOf(car.mileage) != null ? numOf(car.mileage).toLocaleString() : '')}" placeholder="—" ${ro ? 'disabled' : ''}></b><span>odometer (mi) · Enter to save</span></form>
+    </div>
+    ${rows.length ? `<table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
+      <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
+      <td class="small">${esc(everyText(x))}</td>
+      <td class="small">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
+      <td class="small">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
+      <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
+      <td style="text-align:right;white-space:nowrap">${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
+    ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
+    ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
+      <div class="chips">${presets.map(([title, mi, mo, part], i) => `<button class="btn sm" data-pre="${i}">+ ${esc(title)} <span class="faint">${esc(everyText({ miles: mi, months: mo }))}</span></button>`).join('')}</div></div>` : ''}`}
+  </div>`;
+  const odo = $('#mt-odo', el);
+  odo.onsubmit = (e) => {
+    e.preventDefault();
+    const v = numOf(odo.odo.value);
+    if (v == null) return;
+    car.mileage = String(v);
+    carChanged();
+    renderMaint(el, t);
+    toast(`Odometer: ${v.toLocaleString()} mi`);
+  };
+  $$('tr[data-id]', el).forEach(tr => {
+    const x = ws.schedItem(tr.dataset.id);
+    const b = (a) => $(`[data-a=${a}]`, tr);
+    if (b('log')) b('log').onclick = () => logSched(x);
+    if (b('edit')) b('edit').onclick = () => editSched(x);
+    if (b('del')) b('del').onclick = () => { ws.deleteSched(x.id); renderMaint(el, t); trashed(x.id, `“${x.title}”`); };
+  });
+  $$('[data-h]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); openHistory({ focus: a.dataset.h }); });
+  $$('[data-p]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); selectPart(a.dataset.p, { focus: true }); });
+  if (ro) return;
+  $('#mt-add', el).onclick = () => editSched({});
+  $$('[data-pre]', el).forEach(b => b.onclick = () => {
+    const [title, miles, months, part] = presets[+b.dataset.pre];
+    ws.addSched({ title, miles, months, part: parts.has(part) ? part : null });
+    renderMaint(el, t);
+  });
+}
+
+// ---------------------------------------------------------------- Safety recalls (NHTSA, owner request 37)
+// The server asks NHTSA for the recalls on the car's year / make / model (GET /api/cars/<id>/recalls, cached a day). What
+// people decide about each one lives on the car record: car.recalls = { <campaign>: { st: 'done' | 'na', at, by, entry } }.
+// State is module-level (open tabs are saved to localStorage, so it can't live on the tab).
+const RECALLS = { car: null, key: '', data: null, err: '', loading: false };
+const RC_ST = { open: 'Open', done: 'Fixed', na: "Doesn't apply" };
+function recallKey() { return [car.year, car.make, car.model].map(v => String(v ?? '').trim().toLowerCase()).join('|'); }
+async function loadRecalls(force = false) {
+  const id = car.id, key = recallKey();
+  if (!force && RECALLS.car === id && RECALLS.key === key && (RECALLS.data || RECALLS.loading)) return;
+  Object.assign(RECALLS, { car: id, key, data: null, err: '', loading: true });
+  try { RECALLS.data = await api(`/api/cars/${encodeURIComponent(id)}/recalls`); }
+  catch (e) { RECALLS.err = e.message; }
+  if (RECALLS.car !== id) return;
+  RECALLS.loading = false;
+  const cur = state.tabs.find(t => t.id === state.active);
+  if (cur?.type === 'recalls') renderDoc(cur);
+}
+function recallState(r) { return car.recalls?.[r.id]?.st || 'open'; }
+function openRecallCount() { return RECALLS.car === car?.id && RECALLS.data ? RECALLS.data.recalls.filter(r => recallState(r) === 'open').length : null; }
+function openRecalls() { openTab({ id: 'recalls', type: 'recalls', title: 'Recalls' }); }
+function setRecall(r, st, extra = {}) {
+  if (!canEdit()) return toast(`View only: changes to ${car.name} aren't saved`);
+  car.recalls = { ...(car.recalls || {}) };
+  if (st === 'open') delete car.recalls[r.id];
+  else car.recalls[r.id] = { st, at: new Date().toISOString(), by: me.user, ...extra };
+  carChanged();
+  const cur = state.tabs.find(t => t.id === state.active);
+  if (cur?.type === 'recalls') renderDoc(cur);
+}
+const rcTitle = (c) => String(c || 'Recall').toLowerCase().replace(/\s*:\s*/g, ' › ').replace(/^./, m => m.toUpperCase());
+function recallPart(r) { return rankParts(carParts(), { type: r.component.replace(/[:,]/g, ' '), text: r.summary }, pname, 1)[0] || null; }
+function renderRecalls(el, t) {
+  loadRecalls();
+  const ro = !canEdit();
+  const list = RECALLS.data?.recalls || [];
+  const q = RECALLS.data?.query;
+  const n = (st) => list.filter(r => recallState(r) === st).length;
+  const vin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(String(car.vin || '').trim()) ? String(car.vin).trim().toUpperCase() : '';
+  el.innerHTML = `<div class="hist recalls">
+    <h1>Safety recalls · ${esc(car.name)}</h1>
+    <p class="small">Recalls NHTSA lists for every <b>${esc(q ? `${q.year} ${q.make} ${q.model}` : `${car.year ?? ''} ${car.make ?? ''} ${car.model ?? ''}`)}</b>. Not all of them may cover this exact car (engine, build plant, build dates), and some may already be done.
+      ${vin ? `To see which are still open on this VIN, <a href="${extLink('https://www.nhtsa.gov/recalls?vin=' + vin)}" target="_blank" rel="noopener">check ${esc(vin)} on nhtsa.gov ↗</a> or ask a dealer. Recall repairs are free at a dealer.` : 'Add the VIN in Car settings to check which are still open on this car at nhtsa.gov. Recall repairs are free at a dealer.'}</p>
+    ${RECALLS.loading ? '<p><span class="spinner"></span> Asking NHTSA…</p>' : RECALLS.err ? `<p class="small" style="color:var(--red)">${esc(RECALLS.err)}</p><button class="btn sm" id="rc-retry">Try again</button>` : `
+    <div class="shop-summary">
+      <div class="stat ${n('open') ? 'mt-warn' : ''}"><b>${n('open')}</b><span>open</span></div>
+      <div class="stat"><b>${n('done')}</b><span>fixed</span></div>
+      <div class="stat"><b>${n('na')}</b><span>don't apply</span></div>
+      <div class="stat"><b>${list.length}</b><span>listed by NHTSA</span></div>
+    </div>
+    ${list.length ? list.map(r => {
+      const st = recallState(r), d = car.recalls?.[r.id], part = recallPart(r);
+      return `<div class="rc-card st-${esc(st)}" data-id="${esc(r.id)}">
+        <div class="rc-h"><b>${esc(rcTitle(r.component))}</b><span class="mt-st st-${st === 'open' ? 'soon' : 'ok'}">${esc(RC_ST[st])}</span>
+          ${r.parkIt ? '<span class="badge rc-warn">Don\'t drive</span>' : ''}${r.parkOutside ? '<span class="badge rc-warn">Park outside</span>' : ''}</div>
+        <div class="small faint">Campaign ${esc(r.id)}${r.date ? ' · ' + esc(fmtDate(r.date)) : ''}${r.maker ? ' · ' + esc(r.maker) : ''}${part ? ` · <a href="#" class="chip-x part" data-p="${esc(part)}" style="padding-right:7px">${esc(pname(part))}</a>` : ''}</div>
+        ${r.summary ? `<p>${esc(r.summary)}</p>` : ''}
+        ${r.consequence ? `<p><b>Risk:</b> ${esc(r.consequence)}</p>` : ''}
+        ${r.remedy ? `<p><b>Fix:</b> ${esc(r.remedy)}</p>` : ''}
+        ${d ? `<div class="small faint">${esc(RC_ST[st])} · marked by ${esc(d.by || '')}${d.at ? ' on ' + esc(fmtDate(d.at.slice(0, 10))) : ''}${d.entry && ws.historySorted().some(e => e.id === d.entry) ? ' · <a href="#" data-a="hist">in history ›</a>' : ''}</div>` : ''}
+        ${ro ? '' : `<div class="row" style="margin-top:6px">${st === 'open' ? `<button class="btn sm primary" data-a="log">Log the fix</button><button class="btn sm" data-a="done">Mark fixed</button><button class="btn sm" data-a="na">Doesn't apply</button>` : '<button class="btn sm" data-a="open">Reopen</button>'}</div>`}
+      </div>`;
+    }).join('') : '<p class="faint">NHTSA lists no recalls for this year, make and model.</p>'}
+    <div class="row" style="margin-top:10px"><button class="btn sm" id="rc-retry">Check again</button></div>`}
+  </div>`;
+  const retry = $('#rc-retry', el);
+  if (retry) retry.onclick = () => { loadRecalls(true); renderRecalls(el, t); };
+  $$('.rc-card', el).forEach(c => {
+    const r = list.find(x => x.id === c.dataset.id);
+    const b = (a) => $(`[data-a=${a}]`, c);
+    $('[data-p]', c)?.addEventListener('click', (e) => { e.preventDefault(); selectPart(e.currentTarget.dataset.p, { focus: true }); });
+    if (b('done')) b('done').onclick = () => setRecall(r, 'done');
+    if (b('na')) b('na').onclick = () => setRecall(r, 'na');
+    if (b('open')) b('open').onclick = () => setRecall(r, 'open');
+    if (b('hist')) b('hist').onclick = (e) => { e.preventDefault(); openHistory({ focus: car.recalls[r.id].entry }); };
+    if (b('log')) b('log').onclick = () => {
+      const part = recallPart(r);
+      openHistory({ draft: { title: `Recall ${r.id}: ${r.component.split(':')[0].toLowerCase()}`, kind: 'repair', parts: part ? [part] : [], mileage: car.mileage || '',
+        notes: [r.summary, r.remedy && 'Fix: ' + r.remedy].filter(Boolean).join('\n\n'), recall: r.id } });
+    };
+  });
+}
+
 function bumpMileage(m) {
   const n = parseInt(String(m).replace(/\D/g, ''), 10), cur = parseInt(String(car.mileage || '').replace(/\D/g, ''), 10);
   if (!isNaN(n) && (isNaN(cur) || n > cur)) { car.mileage = String(n); carChanged(); }
@@ -3821,6 +4364,7 @@ function historyCard(e, el, t) {
       <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${esc(e.status)}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
       <span class="spacer"></span><span class="tl-cost">${esc(e.cost || '')}${e.cost && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
+    ${(e.sched || []).some(id => ws.schedItem(id)) ? `<div class="small" style="margin-top:3px">${I.maint} counts as ${e.sched.map(id => ws.schedItem(id)?.title).filter(Boolean).map(esc).join(', ')}</div>` : ''}
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
     ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
     ${(e.docs || []).length ? docLinks([...e.docs.filter(d => d.kind !== 'photo'), ...e.docs.filter(d => d.kind === 'photo')]) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}
@@ -3840,7 +4384,7 @@ function historyCard(e, el, t) {
   if (ck) ck.onclick = () => openChecklist(e.refs.checklist);
   const pj = $('[data-a=pj]', card);
   if (pj) pj.onclick = (ev) => { ev.preventDefault(); openProject(e.project); };
-  $('[data-a=del]', card).onclick = () => { if (confirm(`Delete “${e.title}” from the history?${(e.docs || []).length ? ` Its ${e.docs.length} attached file${e.docs.length > 1 ? 's are' : ' is'} deleted too.` : ''}`)) { dropFiles(e.docs); ws.deleteHistory(e.id); renderHistory(el, t); } };
+  $('[data-a=del]', card).onclick = () => { ws.deleteHistory(e.id); renderHistory(el, t); trashed(e.id, `“${e.title || 'Job'}”`); };
   $('[data-a=edit]', card).onclick = () => {
     card.replaceWith(historyForm(e, {
       onSave: (v) => { ws.updateHistory(e.id, v); bumpMileage(v.mileage); t.focus = e.id; renderHistory(el, t); },
@@ -4028,6 +4572,82 @@ function projectCard(p) {
   return c;
 }
 
+// ---------------------------------------------------------------- Printable job sheet (owner request 37)
+// One sheet to take to the car: steps with tick boxes, parts with part numbers, tools, notes, a blank notes box and (optionally)
+// the full manual pages. Built from a project or a single checklist; printed from a new window like manual pages are.
+const JS_CSS = `body{font:13px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:820px;margin:18px auto;padding:0 14px}
+h1{font-size:20px;margin:0 0 2px}h2{font-size:14px;margin:16px 0 6px;padding-bottom:3px;border-bottom:2px solid #111;text-transform:uppercase;letter-spacing:.04em}
+h3{font-size:13px;margin:10px 0 4px}.sub{color:#555;margin-bottom:8px}.blanks{display:flex;gap:18px;margin:8px 0 4px}.blanks span{flex:1;border-bottom:1px solid #888;padding-top:14px;color:#555;font-size:11px}
+ul.ck{list-style:none;padding:0;margin:0}ul.ck li{display:flex;gap:8px;padding:4px 0;border-bottom:1px solid #ddd;break-inside:avoid}
+.bx{flex:none;width:12px;height:12px;border:1.5px solid #111;margin-top:2px;border-radius:2px;text-align:center;font-size:10px;line-height:11px}
+li.done{color:#777}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee;font-size:11px}
+.mono{font-family:Consolas,monospace}.goal{border-left:3px solid #111;padding:4px 10px;margin:8px 0;white-space:pre-wrap}.lines div{border-bottom:1px solid #bbb;height:26px}
+.note{border:1px solid #ccc;padding:6px 10px;margin:6px 0;break-inside:avoid}.page{break-before:page}.page img{max-width:100%}.foot{color:#888;font-size:10px;margin-top:20px}
+pre{white-space:pre-wrap;font:12px Consolas,monospace}@media print{body{margin:0}a{color:#111;text-decoration:none}}`;
+function jobSheetDialog(spec) {
+  const hasPages = (spec.manuals || []).length > 0, hasNotes = (spec.notes || []).length > 0;
+  openModal('Print a job sheet', `<div class="small" style="margin-bottom:8px">A sheet to take to the car: <b>${esc(spec.title)}</b>.</div>
+    <div class="checklist-box">
+      <label><input type="checkbox" id="js-done" checked> Steps already done (shown greyed out)</label>
+      ${hasNotes ? '<label><input type="checkbox" id="js-notes" checked> Notes</label>' : ''}
+      ${hasPages ? `<label><input type="checkbox" id="js-pages"> Full text of the ${spec.manuals.length} manual page${spec.manuals.length === 1 ? '' : 's'} (more paper)</label>` : ''}
+      <label><input type="checkbox" id="js-lines" checked> Blank lines for notes at the car</label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="js-x">Cancel</button><button class="btn primary" id="js-go">${ic('page')}Print…</button></div>`, true);
+  $('#js-x').onclick = closeModal;
+  $('#js-go').onclick = async () => {
+    const opt = { done: $('#js-done').checked, notes: !!$('#js-notes')?.checked, pages: !!$('#js-pages')?.checked, lines: $('#js-lines').checked };
+    const w = window.open('', '_blank');   // open now (inside the click) so pop-up blockers allow it
+    if (!w) return toast('The browser blocked the print window. Allow pop-ups for Peeg and try again.');
+    w.document.write(`<title>${esc(spec.title)}</title><p style="font-family:sans-serif">Building the job sheet…</p>`);
+    closeModal();
+    let pages = [];
+    if (opt.pages) pages = await Promise.all(spec.manuals.map(x => manual.page(x.m, x.p).then(pg => ({ ...x, pg })).catch(() => ({ ...x, pg: null }))));
+    w.document.open();
+    w.document.write(jobSheetHtml(spec, opt, pages));
+    w.document.close();
+    setTimeout(() => w.print(), 500);
+  };
+}
+function jobSheetHtml(spec, opt, pages) {
+  const vin = String(car.vin || '').trim();
+  const steps = (spec.checklists || []).map(c => {
+    if (isDiag(c)) return `<h3>${esc(c.title)}</h3><pre>${esc(diagText(c))}</pre>`;
+    const items = c.items.filter(i => opt.done || !i.done);
+    return `<h3>${esc(c.title)} <small style="color:#666;font-weight:400">${c.items.filter(i => i.done).length}/${c.items.length} done</small></h3>
+      <ul class="ck">${items.map(i => `<li class="${i.done ? 'done' : ''}"><span class="bx">${i.done ? '&#10003;' : ''}</span><span>${esc(i.text)}</span></li>`).join('') || '<li>No steps left.</li>'}</ul>`;
+  }).join('');
+  const shop = (spec.shopping || []).filter(x => x.kind !== 'tool');
+  const tools = [...(spec.tools || []), ...(spec.shopping || []).filter(x => x.kind === 'tool').map(x => x.name + (x.status === 'need' ? ' (to buy)' : ''))];
+  const st = { need: 'To buy', ordered: 'Ordered', have: 'Have it' };
+  return `<!doctype html><meta charset="utf-8"><title>${esc(spec.title)} · job sheet</title><style>${JS_CSS}</style>
+    <h1>${esc(spec.title)}</h1>
+    <div class="sub">${esc(car.name)} · ${esc([car.year, car.make, car.model, car.trim].filter(Boolean).join(' '))}${car.engine ? ' · ' + esc(car.engine) : ''}${vin ? ` · VIN <span class="mono">${esc(vin)}</span>` : ''}</div>
+    <div class="blanks"><span>Date</span><span>Mileage</span><span>Time in / out</span><span>Done by</span></div>
+    ${spec.goal ? `<h2>Goal</h2><div class="goal">${esc(spec.goal)}</div>` : ''}
+    ${(spec.parts || []).length ? `<div class="sub" style="margin-top:8px"><b>Parts of the car:</b> ${spec.parts.map(pid => esc(pname(pid))).join(', ')}</div>` : ''}
+    ${steps ? `<h2>Steps</h2>${steps}` : ''}
+    ${shop.length ? `<h2>Parts &amp; supplies</h2><table><tr><th style="width:18px"></th><th>Item</th><th>Qty</th><th>Part number</th><th>Source</th><th>Status</th></tr>
+      ${shop.map(x => `<tr><td><span class="bx" style="display:inline-block">${x.status === 'have' ? '&#10003;' : ''}</span></td><td>${esc(x.name || '(unnamed)')}${x.notes ? `<div style="color:#666;font-size:11px">${esc(x.notes.slice(0, 160))}</div>` : ''}</td><td>${esc(x.qty || 1)}</td><td class="mono">${esc(x.pn || '')}</td><td>${esc(x.source || '')}</td><td>${esc(st[x.status] || x.status || '')}</td></tr>`).join('')}</table>` : ''}
+    ${tools.length ? `<h2>Tools</h2><ul class="ck">${tools.map(t => `<li><span class="bx"></span><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
+    ${(spec.manuals || []).length ? `<h2>Manual pages</h2><ul>${spec.manuals.map(x => `<li>${esc(x.title || 'Manual page')} <span style="color:#666">(${esc(MANUAL_LABEL[x.m] || x.m)})</span></li>`).join('')}</ul>` : ''}
+    ${opt.notes && (spec.notes || []).length ? `<h2>Notes</h2>${spec.notes.map(n => `<div class="note"><b>${esc(n.title)}</b>${cleanHtml(renderMarkdown(n.body || ''))}</div>`).join('')}` : ''}
+    ${opt.lines ? `<h2>Notes at the car</h2><div class="lines">${'<div></div>'.repeat(8)}</div>` : ''}
+    <div class="foot">Printed from Peeg ${esc(new Date().toLocaleString())}</div>
+    ${pages.map(x => `<div class="page"><h2>${esc(x.pg?.title || x.title || 'Manual page')}</h2>${x.pg ? cleanHtml(x.pg.html) : '<p>This page could not be loaded.</p>'}</div>`).join('')}`;
+}
+function projectSheet(p) {
+  const L = ws.linked(p.id);
+  return { title: p.title, goal: p.goal || '', parts: p.parts || [], checklists: L.checklists, shopping: L.shopping, notes: L.notes, manuals: p.manuals || [],
+    tools: (p.tools || []).map(r => toolbox.tool(r.id)?.name || r.name).filter(Boolean) };
+}
+function checklistSheet(c) {
+  const pj = c.project && ws.project(c.project);
+  const notes = [...new Set([...(c.part ? ws.notesForPart(c.part) : []), ...ws.notes.filter(n => pj && n.project === pj.id)])];
+  return { title: c.title, parts: c.part ? [c.part] : [], checklists: [c], notes, manuals: c.src ? [{ m: c.src.m, p: c.src.p, title: c.title }] : [],
+    shopping: ws.shopping.filter(x => x.status !== 'have' && ((c.part && x.part === c.part) || (pj && x.project === pj.id))) };
+}
+
 function renderProject(el, t) {
   const p = ws.project(t.pid);
   if (!p) { el.innerHTML = '<div class="doc"><h1>Project deleted</h1></div>'; return; }
@@ -4046,7 +4666,7 @@ function renderProject(el, t) {
   el.innerHTML = `<div class="hist pj">
     <div class="row" style="flex-wrap:nowrap"><input class="title pj-title" value="${esc(p.title)}" placeholder="Project name">
       ${p.status === 'done' ? '<button class="btn" data-a="reopen">Reopen</button>' : '<button class="btn primary" data-a="done">Mark done</button>'}
-      <button class="btn" data-a="board">Board</button><button class="btn danger" data-a="del">Delete</button></div>
+      <button class="btn" data-a="board">Board</button><button class="btn" data-a="print" title="A printable sheet with the steps, parts, part numbers and tools">Job sheet</button><button class="btn danger" data-a="del">Delete</button></div>
     <div class="pj-fields">
       <label>Status<select class="field" data-f="status">${Object.entries(PSTATUS).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Priority<select class="field" data-f="priority">${Object.entries(PRIO).map(([k, v]) => `<option value="${k}" ${(p.priority || 'normal') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -4099,12 +4719,14 @@ function renderProject(el, t) {
   pc.append(partPicker({ adder: true, placeholder: '+ part', exclude: p.parts || [], onChange: (id) => { ws.updateProject(p.id, { parts: [...(p.parts || []), id] }); rerender(); } }));
   const act = (a, fn) => { const b = $(`[data-a=${a}]`, el); if (b) b.onclick = fn; };
   act('done', () => finishProject(p, el, t));
+  act('print', () => jobSheetDialog(projectSheet(p)));
   act('reopen', () => { setProjectStatus(p, 'active'); rerender(); });
   act('board', openProjects);
   act('del', () => {
-    if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped.`)) return;
+    if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped. You can put it back from Garage › Trash.`)) return;
     ws.deleteProject(p.id);
     closeTab(t.id);
+    trashed(p.id, `Project “${p.title}”`);
   });
   act('newck', () => openChecklist(ws.addChecklist({ title: p.title + ' – steps', part: p.parts?.[0] || null, project: p.id }).id));
   act('newdg', () => newTroubleshooting({ title: p.title + ' – troubleshooting', part: p.parts?.[0] || null, project: p.id, symptom: p.goal || '' }));
@@ -4568,7 +5190,7 @@ function renderShopping(el, t) {
     $('[data-a=own]', tr).onclick = () => shareShopItem(s, () => renderShopping(el, t));
     const op = $('[data-openpj]', tr);
     if (op) op.onclick = (e) => { e.preventDefault(); openProject(op.dataset.openpj); };
-    $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); };
+    $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); trashed(s.id, `“${s.name || 'Item'}”`); };
     tb.append(tr);
   }
 }
