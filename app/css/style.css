@@ -998,8 +998,6 @@ table.cmp td { vertical-align: top; }
 .tb-theirs .tb-n { padding: 0 6px; line-height: 20px; }
 .tb-n { padding: 0 6px; line-height: 20px; }
 .tb-gh { display: flex; align-items: center; gap: 8px; }
-.acc-tabs { margin-bottom: 10px; flex-wrap: wrap; }
-.acc-table td { vertical-align: top; }
 .lg-ok { color: var(--green); }
 .lg-bad { color: var(--c-hf); }
 .tb-gh .small { font-weight: 400; }
@@ -1228,5 +1226,68 @@ table.sp-mini td:last-child { text-align: right; }
 .mt-top h1 { margin: 0; }
 a.stat { color: inherit; text-decoration: none; cursor: pointer; }
 a.stat:hover { background: var(--hover); }
-#tbshelf { margin-top: 6px; }
-#tbshelf .sh-h { font-size: 12px; margin: 10px 0 4px; }
+
+/* ---- Toolbox by location (owner request 40): location cards, a board of bins, the Details tab */
+.loc-strip { display: flex; gap: 6px; margin: 8px 0 10px; flex-wrap: wrap; }
+.loc { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 6px 10px; min-width: 150px; max-width: 260px; cursor: pointer; text-align: left; color: var(--text); font: inherit; }
+.loc:hover { background: var(--hover); }
+.loc.on { border-color: var(--orange); box-shadow: inset 0 2px 0 var(--orange); }
+.loc.over { border-color: var(--blue); background: var(--drop); }
+.loc b { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.loc .m { font-size: 10.5px; color: var(--text3); margin-top: 2px; }
+.loc.new { border-style: dashed; color: var(--text3); display: flex; align-items: center; gap: 6px; min-width: 110px; background: none; }
+.loc.new:disabled { cursor: not-allowed; opacity: .55; }
+.who { display: inline-flex; gap: 3px; margin-left: 6px; flex-wrap: wrap; }
+.tb-card { display: flex; gap: 8px; align-items: flex-start; }
+.tb-pic { width: 30px; height: 30px; border-radius: 3px; background: var(--field); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; flex: none; color: var(--text3); overflow: hidden; }
+.tb-pic svg { width: 15px; height: 15px; }
+.tb-pic img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.pj-card.part { border-left-color: var(--green); }
+.pj-card.sel { outline: 1px solid var(--orange); }
+.pj-card.flash { animation: flash 1.4s ease-out; }
+.pj-col.flash { animation: flash 1.4s ease-out; }
+.pj-card .t { overflow-wrap: anywhere; }
+.badge.fits { color: var(--green); border-color: var(--green); }
+.pj-col.loose { border-style: dashed; }
+.bin-new { font-size: 11px; color: var(--text3); text-align: center; padding: 6px; border: 1px dashed var(--line); border-radius: 4px; margin-top: 4px; }
+.li.lv1 { padding-left: 24px; color: var(--text2); }
+.tbi-grid { grid-template-columns: 70px minmax(0, 1fr); }
+.tbi-grid > label { text-align: left; }
+.tbi-grid > span { overflow-wrap: anywhere; }
+.rl { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+.rl .small { display: block; color: var(--text3); }
+.ls-bin { margin-bottom: 4px; }
+#ls-newbin { margin-top: 2px; }
+.owner-tag a { color: inherit; text-decoration: none; margin-left: 2px; opacity: .7; }
+.owner-tag a:hover { opacity: 1; }
+/* ---- Accounts page (owner request 40): sections, people table, role / group cards, the person in the Details tab */
+.acc-secs { margin: 8px 0 10px; flex-wrap: wrap; row-gap: 4px; }
+.tbl-wrap { overflow-x: auto; max-width: 100%; }
+.acc-people tbody tr { cursor: pointer; }
+.acc-people td { vertical-align: middle; }
+.stable tr.sel td { background: var(--sel-row); }
+.av { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 600; background: var(--widget); color: var(--text); margin-right: 6px; vertical-align: middle; flex: none; }
+.pp-title h2 .av { margin-right: 0; }
+.badge.adm { color: var(--orange-t); border-color: var(--c-part-b); }
+.can { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; font-size: 11.5px; }
+.can .from { margin-left: auto; font-size: 10.5px; color: var(--text3); text-align: right; }
+.can.no { color: var(--text3); }
+.can .ok { color: var(--green); }
+.role-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; align-items: start; }
+.role-card { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.role-card.new { border-style: dashed; background: none; }
+.role-card .lp-row .field { font-weight: 500; }
+.role-perms { display: flex; flex-direction: column; }
+.role-who { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.acc-form { max-width: 560px; }
+.acc-pwf .field { min-width: 0; }
+@media (max-width: 760px) {
+  .hide-phone { display: none; }
+  .acc-form { grid-template-columns: 90px minmax(0, 1fr); }
+  .loc { min-width: 0; flex: 1 1 140px; }
+  .tbx .pj-board { grid-template-columns: minmax(0, 1fr); overflow-x: visible; }
+  .tbx .pj-col { min-height: 0; }
+}
+.err { color: var(--red); }
+.tb-acts { text-align: right; white-space: nowrap; }
+@media (max-width: 760px) { .tb-acts { white-space: normal; } .tb-acts .btn { margin: 2px 0; } }

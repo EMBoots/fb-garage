@@ -24,7 +24,7 @@ const BJ_RES = { blackjack: 'Blackjack', win: 'Win', push: 'Push', lose: 'Lose',
 export async function renderFun(el, t) {
   const head = '<h1>Fun stuff</h1><p class="small faint" style="margin:0 0 8px">Funnybucks are play money. They can\'t be bought, cashed out or swapped for anything.</p>';
   if (!canBlackjack()) {
-    el.innerHTML = `<div class="hist fun">${head}<p>Bot blackjack needs the <b>Blackjack</b> role. Ask an admin to give it to you (Manage accounts › Roles or Accounts).</p></div>`;
+    el.innerHTML = `<div class="hist fun">${head}<p>Bot blackjack needs the <b>Blackjack</b> role. Ask an admin to give it to you (your name › Accounts).</p></div>`;
     return;
   }
   if (FUN.data) drawFun(el, t); else el.innerHTML = `<div class="hist fun">${head}<p class="faint">Shuffling…</p></div>`;

@@ -3,11 +3,11 @@
 // another tab saved in between. Tools marked bought (ordered / have) on a car's shopping list are imported
 // into the buyer's toolbox automatically (the item's `buyer`, else the car's owner), so a project that needs
 // them later doesn't pay for them again.
-// Sharing: `shareAll` lists accounts that see the whole toolbox, a tool's `shares` lists accounts that see that
-// tool. Tools others share with you arrive read-only in `shared` (each with `owner`, the person who has it).
-// Parts (`kind: 'part'`) live here too when they're owned together: a shopping item with `owners` (people who own it with
-// the buyer) and `keptAt` (whose garage it's in, or 'floats') becomes a co-owned entry in the buyer's toolbox. Parts are
-// kept out of every tool list / hint (`tools`, `all`, `owned`) and listed apart (`parts`).
+// Sharing goes by location (owner request 40, locations.py): every tool is kept in one of its owner's locations (`loc`, '' = their
+// own garage) and an optional `bin`; everyone in that location sees it. Tools others let you see arrive in `shared` (each with
+// `owner`, `co` = you co-own it, `at` = the location of yours it's kept in). Older per-person `shares` still count ("also shared
+// with"). Spare parts stay on their car's shopping list; `spares` = the ones you can see on every car (GET /api/locations).
+// Entries with `kind: 'part'` are the old "parts owned together" copies, hidden since.
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -21,7 +21,11 @@ export class Toolbox extends EventTarget {
     this.data = { tools: [], deleted: {}, shareAll: [] };
     this.shared = [];      // other people's tools you can use (read-only), each with .owner
     this.sharedSig = '';
-    this.groups = [];      // groups you're in: { id, name, owner, members }
+    this.groups = [];      // groups you're in: { id, name, owner, members } (only to name old "group:<id>" shares)
+    this.locs = [];        // your locations: { id, name, kind, owner, members, bins: [{ id, name }], home, own, canRemove, canDelete }
+    this.spares = [];      // spare parts you can see, every car: { car, carName, id, name, place, bin, state: spare|loose|fitted, can, alsoFits… }
+    this.locLimit = null;  // how many locations you may make (null = no limit, admins)
+    this.locMade = 0;
     this.rev = 0;
     this.saveTimer = null;
     this.loaded = false;
@@ -31,7 +35,7 @@ export class Toolbox extends EventTarget {
       const r = await fetch('/api/toolbox');
       if (!r.ok) throw new Error((await r.json()).error);
       this._adopt(await r.json());
-      await this.loadGroups();
+      await Promise.all([this.loadGroups(), this.loadLocations()]);
       this.loaded = true;
     } catch { /* offline: stays empty until the next refresh */ }
     return this;
@@ -53,7 +57,7 @@ export class Toolbox extends EventTarget {
       const { rev, shared } = await fetch('/api/toolbox/rev').then(r => r.json());
       if (rev > this.rev || (shared && shared !== this.sharedSig)) {
         this._adopt(await fetch('/api/toolbox').then(r => r.json()));
-        await this.loadGroups();
+        await Promise.all([this.loadGroups(), this.loadLocations()]);
         this.sharedSig = shared || '';
         this.dispatchEvent(new CustomEvent('remote'));
       }
@@ -79,31 +83,49 @@ export class Toolbox extends EventTarget {
   async loadGroups() {
     try { this.groups = await fetch('/api/groups').then(r => r.json()); } catch { /* offline */ }
   }
-  /** create a group / change one ({ name?, members? } or { leave: true }) / delete one; the toolbox is reloaded after */
-  async groupSave(id, body) {
-    const r = await fetch(id ? `/api/groups/${id}` : '/api/groups', { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    await this._reload();
-    return id ? j.group : j;
+  group(id) { return this.groups.find(g => g.id === id); }
+  async loadLocations() {
+    try {
+      const j = await fetch('/api/locations').then(r => r.json());
+      if (!Array.isArray(j.locations)) return;
+      this.locs = j.locations; this.spares = j.parts || []; this.locLimit = j.limit; this.locMade = j.made || 0;
+    } catch { /* offline */ }
   }
-  async groupDelete(id) {
-    const r = await fetch(`/api/groups/${id}`, { method: 'DELETE' });
-    if (!r.ok) throw new Error((await r.json()).error);
+  loc(id) { return this.locs.find(l => l.id === id); }
+  /** your own garage (every account has one) */
+  get home() { return this.locs.find(l => l.own) || this.locs[0] || null; }
+  /** where one of your tools is: your own garage when it has no location, '' when it's kept somewhere you aren't in (e.g. a friend's garage) */
+  locOf(t) { return !t.loc ? this.home?.id || '' : this.loc(t.loc) ? t.loc : ''; }
+  get canMakeLoc() { return this.locLimit == null || this.locMade < this.locLimit; }
+  async _call(url, method, body) {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'failed');
+    return j;
+  }
+  /** make a location ({ name, kind, members, owned }) / change one ({ name?, kind?, bins?, members?, owner? } or { leave: true }) */
+  async locSave(id, body) {
+    const j = await this._call(id ? `/api/locations/${id}` : '/api/locations', id ? 'PUT' : 'POST', body);
     await this._reload();
+    return id ? j.location : j;
+  }
+  async locDelete(id) { await this._call(`/api/locations/${id}`, 'DELETE'); await this._reload(); }
+  /** move a tool: yours through your own file, someone else's (co-owner: anywhere you're in; member: another bin) on the server */
+  async placeTool(x, fields) {
+    if (!x.owner) { this.update(x.id, fields); return; }
+    try { await this._call(`/api/locations/tool/${encodeURIComponent(x.owner)}/${encodeURIComponent(x.id)}`, 'PUT', fields); await this._reload(); }
+    catch (e) { this.dispatchEvent(new CustomEvent('error', { detail: e.message })); }
+  }
+  /** move a spare part of a car that isn't open (or that you can only re-bin): { place?, bin?, fitted?, fits? } */
+  async patchSpare(p, fields) {
+    try { await this._call(`/api/locations/parts/${encodeURIComponent(p.car)}/${encodeURIComponent(p.id)}`, 'PUT', fields); await this.loadLocations(); this.dispatchEvent(new CustomEvent('remote')); }
+    catch (e) { this.dispatchEvent(new CustomEvent('error', { detail: e.message })); }
   }
   async _reload() {
     if (this.saveTimer) { clearTimeout(this.saveTimer); await this.save(); }
     this._adopt(await fetch('/api/toolbox').then(r => r.json()));
-    await this.loadGroups();
+    await Promise.all([this.loadGroups(), this.loadLocations()]);
     this.dispatchEvent(new CustomEvent('remote'));
-  }
-  group(id) { return this.groups.find(g => g.id === id); }
-  /** the tools in a group's toolbox: yours shared into it (whole toolbox or that tool), and everyone else's */
-  groupTools(id) {
-    const key = 'group:' + id;
-    const mine = (this.data.shareAll || []).includes(key) ? this.tools : this.tools.filter(t => (t.shares || []).includes(key));
-    return [...mine, ...this.shared.filter(t => !isPart(t) && (t.groups || []).includes(id))];
   }
   /** your own tools (not the ones hidden because someone else turned out to have bought them), parts left out */
   get tools() { return this.data.tools.filter(t => !t.gone && !isPart(t)); }
@@ -113,11 +135,9 @@ export class Toolbox extends EventTarget {
   get coOwned() { return this.shared.filter(t => t.co && !isPart(t)); }
   /** other people's tools you can just see */
   get seeOnly() { return this.shared.filter(t => !t.co && !isPart(t)); }
-  /** parts owned together: yours (with co-owners), then ones kept in someone else's toolbox that you co-own */
-  get parts() { return [...this.data.tools.filter(t => !t.gone && isPart(t)), ...this.shared.filter(t => t.co && isPart(t))]; }
   /** who co-owns this tool of yours */
   coOwners(t) { return t.coowners || []; }
-  /** edit a tool you co-own (fields: name, brand, pn, price, url, img, notes, acquired), or stop co-owning it (leave) */
+  /** edit a tool you co-own (fields: name, brand, pn, price, url, img, notes, acquired), or stop co-owning it (leave); moving it: placeTool */
   async coUpdate(owner, id, fields, leave = false) {
     try {
       const r = await fetch(`/api/toolbox/co/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(leave ? { leave: true } : { fields }) });
@@ -133,11 +153,10 @@ export class Toolbox extends EventTarget {
   /** one of your tools / parts, or one shared with you */
   tool(id) { return this.data.tools.find(t => t.id === id && !t.gone) || this.shared.find(t => t.id === id); }
   _own(id) { return this.data.tools.find(t => t.id === id); }
-  /** who can see this tool of yours: everyone you share the whole toolbox with + the tool's own list ("group:<id>" for a group) */
+  /** who else can see this tool of yours apart from the people in its location ("also shared with"; "group:<id>" for a group) */
   sharedWith(t) { return [...new Set([...(this.data.shareAll || []), ...(t.shares || [])])]; }
-  setShareAll(users) { this.data.shareAll = users; this.changed(); }
   add(fields = {}) {
-    const t = { id: uid(), name: '', brand: '', pn: '', price: '', url: '', img: '', source: '', notes: '', acquired: today(), from: null, created: now(), updated: now(), ...fields };
+    const t = { id: uid(), name: '', brand: '', pn: '', price: '', url: '', img: '', source: '', notes: '', acquired: today(), loc: '', bin: '', from: null, created: now(), updated: now(), ...fields };
     this.data.tools.unshift(t);
     this.changed();
     return t;
@@ -164,30 +183,29 @@ export class Toolbox extends EventTarget {
   static shopId(carId, shopId) { return `shop-${carId}-${shopId}`; }
   fromShop(carId, shopId) { const t = this._own(Toolbox.shopId(carId, shopId)); return t && !t.gone ? t : null; }
   /** add the car's tools that `me` bought (shopping items of kind "tool" that are ordered or in hand, bought by `me`,
-   *  or by nobody in particular on `me`'s own car), and the parts / supplies `me` bought and owns with someone (`owners`).
-   *  A tool imported earlier whose buyer was changed to someone else (or a part nobody else owns any more)
-   *  is hidden (`gone`), and comes back if that's undone. The item's `owners` / `keptAt` are copied to the entry's
-   *  `coowners` / `keptAt` when they change on the list (`from.sync` = what was copied last), so a change made in the
-   *  toolbox stays until the list changes again. Returns the newly added entries. */
+   *  or by nobody in particular on `me`'s own car). A tool imported earlier whose buyer was changed to someone else is hidden
+   *  (`gone`), and comes back if that's undone; old "parts owned together" entries are hidden. The item's `owners` / `place`
+   *  are copied to the entry's `coowners` / `loc` when they change on the list (`from.sync` = what was copied last), so a
+   *  move made in the toolbox stays until the list changes again. Keep in step with store.import_bought. Returns the new entries. */
   importBought(car, shopping, projects = [], me = car.owner) {
     const added = [];
     let touched = false;
     for (const s of shopping) {
       if (!s.name) continue;
       const owners = (s.owners || []).filter(u => u !== me);
-      const wanted = s.kind === 'tool' || owners.length > 0;
+      const wanted = s.kind === 'tool';
       const id = Toolbox.shopId(car.id, s.id);
       const ex = this._own(id);
       const hide = () => { if (ex && !ex.gone) { ex.gone = true; ex.updated = now(); touched = true; } };
       if (!wanted || (s.buyer && s.buyer !== me)) { hide(); continue; }
       if (s.status === 'need' || (s.buyer || car.owner) !== me) continue;
-      const kind = s.kind === 'tool' ? 'tool' : 'part';
-      const sync = JSON.stringify([owners, s.keptAt || '']);
+      const kind = 'tool';
+      const sync = JSON.stringify([owners, s.place || '']);
       if (ex) {
         if (ex.gone) { ex.gone = false; ex.updated = now(); touched = true; added.push(ex); }
         if ((ex.kind || 'tool') !== kind) { ex.kind = kind; ex.updated = now(); touched = true; }
         if ((ex.from?.sync || JSON.stringify([[], ''])) !== sync) {
-          Object.assign(ex, { coowners: owners, keptAt: s.keptAt || '', updated: now() });
+          Object.assign(ex, { coowners: owners, updated: now() }, s.place ? { loc: s.place, bin: '' } : {});
           ex.from = { ...(ex.from || {}), sync };
           touched = true;
         }
@@ -196,7 +214,7 @@ export class Toolbox extends EventTarget {
       if (this.data.deleted[id]) continue;
       const pj = s.project && projects.find(p => p.id === s.project);
       const t = { id, kind, name: s.name, brand: '', pn: s.pn || '', price: s.price || '', url: s.url || '', img: s.img || '', source: s.source || '', notes: s.notes || '',
-        acquired: (s.updated || now()).slice(0, 10), coowners: owners, keptAt: s.keptAt || '',
+        acquired: (s.updated || now()).slice(0, 10), coowners: owners, loc: s.place || '', bin: '',
         from: { car: car.id, carName: car.name, shop: s.id, project: s.project || null, projectTitle: pj?.title || '', sync },
         created: now(), updated: now() };
       this.data.tools.unshift(t);

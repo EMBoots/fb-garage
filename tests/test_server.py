@@ -171,6 +171,21 @@ class Smoke(unittest.TestCase):
         self.assertEqual(st, 403)   # used up
         self.assertEqual(self.call(guest, "GET", "/api/admin/invites")[0], 403)   # not an admin
 
+    def test_locations_routes(self):
+        admin = self.login()
+        self.call(admin, "POST", "/api/admin/users", {"user": "locuser", "password": "locuser-password"})
+        c = self.login("locuser", "locuser-password")
+        st, j, _ = self.call(c, "GET", "/api/locations")
+        self.assertEqual(st, 200, j)
+        self.assertEqual((len(j["locations"]), j["limit"], j["locations"][0]["own"]), (1, 5, True))
+        st, loc, _ = self.call(c, "POST", "/api/locations", {"name": "Smoke shop", "members": ["tester"]})
+        self.assertEqual(st, 200, loc)
+        st, j, _ = self.call(c, "PUT", f"/api/locations/{loc['id']}", {"bins": [{"name": "Drawer"}]})
+        self.assertEqual((st, j["location"]["bins"][0]["name"]), (200, "Drawer"))
+        self.assertEqual(self.call(c, "PUT", f"/api/locations/{loc['id']}", {"members": ["locuser"]}, header=False)[0], 403)   # X-Garage
+        self.assertEqual(self.call(c, "POST", "/api/groups", {"name": "Mine", "members": []})[0], 403)   # groups: admins only now
+        self.assertEqual(self.call(c, "DELETE", f"/api/locations/{loc['id']}")[0], 200)
+
 
 if __name__ == "__main__":
     unittest.main()
