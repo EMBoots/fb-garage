@@ -247,9 +247,51 @@ The server backs up everything people made (accounts, cars, lists, history, phot
 `data/backups/` (or `GARAGE_BACKUPS`) and keeps 30 days (`GARAGE_BACKUP_DAYS`). Admins see them, can back up now and download them in
 Manage accounts › Backups. Restore: stop Peeg, unzip a backup over the data folder, start it.
 
+## Garage mode
+**Garage mode** on a checklist turns the screen into one big step at a time for working at the car: big **Back**, **Skip** and **Done ✓**
+buttons, the step's photos (and a camera button to add one), dots for every step, and the screen kept on while it's open (where the browser
+allows it; the top bar says whether it does). Keys: Space / Enter = done, arrows = back / next, Esc closes; on a phone, swipe. The gauge
+button shows the car's quick specs over the step. At the end, **Log in history** fills in a job with the steps you did.
+
+## Quick specs
+**Garage › Quick specs** (and the Quick specs panel on the Car tab) keeps the numbers you look up again and again: oil capacity and type,
+coolant, transmission fluid, tire size and pressure, lug nut torque, plug gap, filters, bulbs, wiper sizes, plus rows of your own.
+**Fill in from the manuals** searches the car's manuals and suggests a value for each empty row with the page it came from (**Use it** /
+**Not this**); **Find in manual** lists the pages for one row. Each value keeps a link to its page. Specs are stored with the car and show in
+garage mode and on the service record.
+
+## Fuel & mileage
+**Garage › Fuel & mileage** is a log of fill-ups: date, odometer, gallons, price per gallon or total (either one fills in the other),
+station, full tank or not. MPG is worked out between full tanks (partial fills in between are counted in), with the overall MPG, the last
+tank, cost per mile and miles logged at the top. A fill-up with a higher odometer raises the car's mileage; a lower one asks first.
+
+## Service record
+**Garage › Service record (print / PDF)…** (or **Service record** on the history page) makes the car's whole service history into one
+document for a buyer, a shop or your files: every job with date, mileage, the work, who did it and the cost, the total, and optionally
+notes and parts, jobs still planned, the quick specs, the VIN and the receipts / report photos attached to the jobs. Print it, or pick
+**Save as PDF** in the print dialog. (It opens in a new window, so allow pop-ups for Peeg.)
+
+## Spending report
+**Garage › Spending report** adds up what the car cost: service history jobs (done and in progress), parts and supplies bought on the
+shopping list and fuel, by category with bars, by year (one year → by month) and as a list. **All cars** puts your cars side by side.
+**Export CSV** saves the entries for a spreadsheet.
+
+## Trouble codes
+**Garage › Trouble codes** looks up engine codes: OBD-II (P0300, P0171…) by their standard meaning and system, and for GM cars before 1996
+(OBD-I, like the 1994 Fleetwood) the common two-digit codes you read by jumping the ALDL connector and counting flashes (Code 32 = EGR…).
+Each code lists the likely causes in the order to check them and the manual pages that mention it. **Make a troubleshooting chart** starts a
+troubleshooting checklist with those checks already in it; charts made for a code are listed under it. Meanings vary by maker and year: the
+car's manual has the final word.
+
+## Spare parts shelf
+**Garage › Spare parts shelf** lists parts you own but haven't fitted yet, grouped by where they're kept (a cabinet, a bin, a friend's
+garage). Put a part on the shelf directly, or sort the shopping items you marked **Have it** (**On the shelf** / **Fitted**). **Fitted**
+offers to log the job in the history. Before you buy something again, the shopping list says "You already have … on the shelf" (same part
+number, or the same name for the same part of the car).
+
 ## Tests
 `python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
-the activity feed, invite links, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+the activity feed, the fuel log, invite links, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
 GitHub Actions runs them before every image build; a failing test stops the build.
 
 ## Fun stuff
@@ -269,8 +311,8 @@ data/manuals.json                         installed manuals
 data/manual.db, data/tree.json            search index (python tools/build_index.py [key])
 data/rockauto/, data/partsgeek/           cached store catalogs per vehicle
 data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and sign-ins – never committed
-data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with
-data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history
+data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with, quick specs
+data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history, fuel log
 data/users/<user>/garage.json             that person's car order
 data/users/<user>/toolbox.json            that person's tools (all their cars) and parts owned together
 data/users/<user>/fun.json                that person's funnybucks, blackjack stats and the hand being played

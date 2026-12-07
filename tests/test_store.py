@@ -164,6 +164,39 @@ class Activity(unittest.TestCase):
         self.assertEqual(len(store.get_activity(self.cid)), 1)
 
 
+class FuelAndSpecs(unittest.TestCase):
+    """Owner request 38: the fuel log is a merged collection like the others, fill-ups show in the activity feed, specs live on the car."""
+    def setUp(self):
+        _env.fresh_data()
+        store.create_user("owner", "password 1")
+        store.create_user("friend", "password 2")
+        self.cid = store.create_car("owner", {"name": "Car"})["id"]
+        store.set_shares("owner", self.cid, [{"user": "friend", "role": "edit"}])
+
+    def fill(self, i, gallons, mileage, sec=0):
+        t = _env.stamp(sec)
+        return {"id": i, "date": "2026-12-01", "gallons": gallons, "mileage": mileage, "full": True, "created": t, "updated": t}
+
+    def test_fuel_merges_and_tombstones(self):
+        store.put_workspace("owner", self.cid, {"fuel": [self.fill("f1", "12.5", "142850", -10)]}, 0)
+        _, merged = store.put_workspace("friend", self.cid, {"fuel": [self.fill("f2", "11", "143100")]}, 0)
+        self.assertEqual(sorted(f["id"] for f in merged["fuel"]), ["f1", "f2"])
+        store.put_workspace("owner", self.cid, {"fuel": [self.fill("f2", "11", "143100")], "deleted": {"f1": _env.stamp(-5)}}, 2)
+        # a stale copy of the deleted fill-up doesn't bring it back
+        _, merged = store.put_workspace("friend", self.cid, {"fuel": [self.fill("f1", "12.5", "142850", -10), self.fill("f2", "11", "143100")]}, 2)
+        self.assertEqual([f["id"] for f in merged["fuel"]], ["f2"])
+
+    def test_fill_up_in_activity(self):
+        store.put_workspace("owner", self.cid, {"fuel": [self.fill("f1", "12.5", "142850")]}, 0)
+        e = store.get_activity(self.cid)[0]
+        self.assertEqual((e["kind"], e["action"], e["title"]), ("fuel", "added", "Fill-up 12.5 gal at 142850 mi"))
+
+    def test_specs_kept_on_car(self):
+        specs = {"oil": {"v": "5 qt 5W-30", "src": {"m": "v8", "p": 1234, "title": "Capacities"}}, "c-ab12": {"v": "36 in", "label": "Wiper"}}
+        store.update_car("owner", self.cid, {"specs": specs})
+        self.assertEqual(store.load_car(self.cid)["specs"], specs)
+
+
 class Invites(unittest.TestCase):
     def setUp(self):
         _env.fresh_data()
