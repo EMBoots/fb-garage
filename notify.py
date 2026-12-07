@@ -6,6 +6,12 @@ a direct message from the bot, or pings in their own private thread of the alert
 bot the first time). Messages carry Mark done (asks for the odometer, logs the job in the service history) and Snooze a week
 buttons; Discord sends those clicks to /api/discord/interactions, signed with the app's key (ed25519.py).
 
+Fuel log (owner request 42): anyone linked can turn on their own private fuel thread (in the fuel channel, or the alerts channel
+when no separate one is set). The bot posts a button per car there; a tap opens a short form (odometer, gallons, cost, full tank?,
+notes) that logs the fill-up in the car's fuel log like the app does, and the answer (with MPG) carries the car buttons again, so
+the newest message always has them. Undo moves the fill-up to the car's trash. Fuel threads are kept open (Discord archives a
+thread after a quiet week) by a daily check.
+
 People connect their Discord account with "Link Discord" (OAuth2, scope `identify`: only their Discord id and name are kept).
 Everything goes through Discord's web API with urllib; the only other connection is one short gateway login per server start
 (Discord wants a bot to have connected once before it sends messages).
@@ -15,9 +21,10 @@ GARAGE_DISCORD_TOKEN (bot token), GARAGE_DISCORD_APP_ID, GARAGE_DISCORD_PUBLIC_K
 GARAGE_DISCORD_API overrides https://discord.com/api/v10 (tests; also skips the gateway login). GARAGE_REMINDER_HOURS = "9-21"
 (local hours reminders may go out; the container's TZ). GARAGE_REMINDERS=off stops the thread.
 
-data/notify.json = { "config": { channel, channelName, guild, base, lastRun },
+data/notify.json = { "config": { channel, channelName, guild, fuelChannel, fuelChannelName, base, lastRun, keptOpen },
                      "users": { account: { id, name, linked, mode: off|dm|thread, cars: [carId] | null (= the cars you own),
-                                           thread, error, errorAt, pauseUntil } },
+                                           thread, error, errorAt, pauseUntil,
+                                           fuel: bool, fuelCars: [carId] | null (= the cars you own), fuelThread, fuelMsg, fuelError } },
                      "sent": { "account|car|item": { st, key, at, msg, ch } }, "snooze": { "account|car|item": "YYYY-MM-DD" } }
 """
 import base64
@@ -344,15 +351,20 @@ def _deliver(user, rec, payload, token, cfg):
         return call("POST", f"/channels/{ch}/messages", payload, token=token), ch
     if not cfg.get("channel"):
         raise ValueError("no alerts channel is set yet (an admin sets it under Accounts › Discord)")
+    return _thread_post(user, rec, "thread", cfg["channel"], "maintenance", payload, token)
+
+
+def _thread_post(user, rec, field, channel, label, payload, token):
+    """Post in the person's private thread `rec[field]` of `channel`, making it (or making it again) when needed."""
     for _ in range(3):
-        tid = rec.get("thread")
+        tid = rec.get(field)
         if not tid:
-            th = call("POST", f"/channels/{cfg['channel']}/threads", {"name": f"{_display(user)} · maintenance"[:100], "type": 12,
-                                                                      "invitable": False, "auto_archive_duration": 10080}, token=token)
+            th = call("POST", f"/channels/{channel}/threads", {"name": f"{_display(user)} · {label}"[:100], "type": 12,
+                                                               "invitable": False, "auto_archive_duration": 10080}, token=token)
             tid = th["id"]
             call("PUT", f"/channels/{tid}/thread-members/{rec['id']}", token=token)
-            rec["thread"] = tid
-            _set_user(user, thread=tid)
+            rec[field] = tid
+            _set_user(user, **{field: tid})
         try:
             return call("POST", f"/channels/{tid}/messages", payload, token=token), tid
         except DiscordError as e:
@@ -360,8 +372,8 @@ def _deliver(user, rec, payload, token, cfg):
                 call("PATCH", f"/channels/{tid}", {"archived": False}, token=token)
                 continue
             if e.status == 404 or e.code == 10003:   # someone deleted the thread: make a new one
-                rec["thread"] = None
-                _set_user(user, thread=None)
+                rec[field] = None
+                _set_user(user, **{field: None})
                 continue
             raise
     raise ValueError("couldn't post in the thread")
@@ -390,6 +402,23 @@ def _cars_of(user, rec):
     return [c for c in rec["cars"] if c in ok]
 
 
+def _fuel_channel(cfg):
+    return cfg.get("fuelChannel") or cfg.get("channel")
+
+
+def _fuel_channel_name(cfg):
+    return cfg.get("fuelChannelName") if cfg.get("fuelChannel") else cfg.get("channelName") if cfg.get("channel") else None
+
+
+def _fuel_cars(user, rec):
+    """The cars someone's fuel thread has buttons for: the ones they picked (or own) and can still edit."""
+    cars = [c for c in store.cars_for(user)["cars"] if c["role"] in ("owner", "edit")]
+    if rec.get("fuelCars") is None:
+        return [c for c in cars if c["role"] == "owner"]
+    want = rec["fuelCars"]
+    return sorted((c for c in cars if c["id"] in want), key=lambda c: want.index(c["id"]))
+
+
 def ready():
     e = env()
     return {"token": bool(e["token"]), "appId": bool(e["app_id"]), "publicKey": bool(e["public_key"]),
@@ -402,11 +431,16 @@ def me(user):
     rec = d["users"].get(user) or {}
     cars = store.cars_for(user)["cars"]
     chosen = set(_cars_of(user, rec)) if rec else {c["id"] for c in cars if c["role"] == "owner"}
+    fuel = {c["id"] for c in _fuel_cars(user, rec)}
     return {"ready": ready(), "linked": {"id": rec["id"], "name": rec.get("name")} if rec.get("id") else None,
             "mode": rec.get("mode", "off"), "thread": bool(rec.get("thread")), "error": rec.get("error"), "errorAt": rec.get("errorAt"),
             "channel": d["config"].get("channelName") if d["config"].get("channel") else None,
             "cars": [{"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "on": c["id"] in chosen} for c in cars],
-            "hours": list(_hours())}
+            "hours": list(_hours()),
+            "fuel": {"on": bool(rec.get("fuel")), "thread": bool(rec.get("fuelThread")), "error": rec.get("fuelError"),
+                     "channel": _fuel_channel_name(d["config"]),
+                     "cars": [{"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "on": c["id"] in fuel}
+                              for c in cars if c["role"] in ("owner", "edit")]}}
 
 
 def save_me(user, body):
@@ -425,8 +459,22 @@ def save_me(user, body):
         if "cars" in body:
             ok = {c["id"] for c in store.cars_for(user)["cars"]}
             rec["cars"] = None if body["cars"] is None else [c for c in dict.fromkeys(body["cars"]) if isinstance(c, str) and c in ok]
-        rec["error"], rec["pauseUntil"] = None, 0
+        if "fuel" in body:
+            if body["fuel"] and not _fuel_channel(d["config"]):
+                raise ValueError("an admin hasn't picked a channel for fuel threads yet")
+            rec["fuel"] = bool(body["fuel"])
+        if "fuelCars" in body:
+            ok = {c["id"] for c in store.cars_for(user)["cars"] if c["role"] in ("owner", "edit")}
+            rec["fuelCars"] = None if body["fuelCars"] is None else [c for c in dict.fromkeys(body["fuelCars"]) if isinstance(c, str) and c in ok]
+        post = rec.get("fuel") and ("fuel" in body or "fuelCars" in body)
+        if "mode" in body or "cars" in body:
+            rec["error"], rec["pauseUntil"] = None, 0
         _save(d)
+    if post:
+        try:
+            fuel_panel(user)
+        except Exception as x:
+            _set_user(user, fuelError=_explain(x))
     return me(user)
 
 
@@ -442,6 +490,229 @@ def unlink(user):
 
 
 forget = unlink   # an account was deleted
+
+
+# ---------------------------------------------------------------- the fuel thread (owner request 42)
+def _car_rows(cars, extra=None):
+    """Action rows: the extra buttons first, then one button per car (5 to a row, at most 5 rows in all)."""
+    btns = [{"type": 2, "style": 1, "label": str(c.get("name") or c["id"])[:80], "custom_id": f"pg:f:{c['id']}"} for c in cars]
+    rows = [{"type": 1, "components": extra}] if extra else []
+    for i in range(0, len(btns), 5):
+        rows.append({"type": 1, "components": btns[i:i + 5]})
+    return rows[:5]
+
+
+def fuel_panel(user):
+    """Post (or update) the message with the car buttons in the person's fuel thread; makes the thread the first time."""
+    token = env()["token"]
+    if not token:
+        raise ValueError("the bot isn't set up yet (GARAGE_DISCORD_TOKEN)")
+    d = _data()
+    rec, cfg = copy.deepcopy(d["users"].get(user) or {}), d["config"]
+    if not rec.get("id"):
+        raise ValueError("link your Discord account first")
+    ch = _fuel_channel(cfg)
+    if not ch:
+        raise ValueError("an admin hasn't picked a channel for fuel threads yet")
+    cars = _fuel_cars(user, rec)
+    text = ("**Fuel log**: after filling up, tap the car. A short form asks for the odometer, gallons and cost; Peeg works out the MPG."
+            if cars else "**Fuel log**: no cars picked yet (Peeg › your name › Notifications…).")
+    body = {"content": text, "components": _car_rows(cars), "allowed_mentions": {"parse": []}}
+    _identify_once(token)
+    if rec.get("fuelThread") and rec.get("fuelMsg"):
+        try:
+            call("PATCH", f"/channels/{rec['fuelThread']}/messages/{rec['fuelMsg']}", body, token=token)
+            _set_user(user, fuelError=None)
+            return
+        except DiscordError:
+            pass   # deleted, archived thread…: post a new one
+    first = not rec.get("fuelThread")
+    payload = dict(body, content=(f"<@{rec['id']}> " if first else "") + text,
+                   allowed_mentions={"users": [rec["id"]]} if first else {"parse": []})
+    msg, tid = _thread_post(user, rec, "fuelThread", ch, "fuel", payload, token)
+    _set_user(user, fuelThread=tid, fuelMsg=(msg or {}).get("id"), fuelError=None)
+
+
+def keep_open(token=None):
+    """Discord archives a thread after a quiet week, which hides it: open everyone's fuel thread again (once a day)."""
+    token = token or env()["token"]
+    if not token:
+        return 0
+    n = 0
+    for user, rec in sorted(_data()["users"].items()):
+        if not (rec.get("fuel") and rec.get("fuelThread") and store.user_exists(user)):
+            continue
+        try:
+            th = call("GET", f"/channels/{rec['fuelThread']}", token=token)
+            if (th.get("thread_metadata") or {}).get("archived"):
+                call("PATCH", f"/channels/{rec['fuelThread']}", {"archived": False}, token=token)
+                n += 1
+        except DiscordError as e:
+            if e.status == 404 or e.code == 10003:   # deleted: make it again with its buttons
+                _set_user(user, fuelThread=None, fuelMsg=None)
+                try:
+                    fuel_panel(user)
+                except Exception as x:
+                    _set_user(user, fuelError=_explain(x))
+        except Exception as x:
+            print(f"[fuel] {user}: {_explain(x)}", flush=True)
+    with store._lock:
+        d = _data()
+        d["config"]["keptOpen"] = date.today().isoformat()
+        _save(d)
+    return n
+
+
+def _money(v):
+    m = re.search(r"\d+(?:\.\d+)?|\.\d+", str(v or "").replace(",", ""))
+    return float(m.group()) if m else 0.0
+
+
+def _float(v):
+    m = re.search(r"\d+(?:\.\d+)?|\.\d+", str(v or "").replace(",", ""))
+    return float(m.group()) if m else None
+
+
+def fuel_rows(ws):
+    """A copy of fuelRows (ui/fuel.js): fill-ups oldest first with miles since the one before and MPG on full tanks."""
+    lst = [x for x in ws.get("fuel") or [] if isinstance(x, dict)]
+    lst.sort(key=lambda x: (_float(x.get("mileage")) or 0, str(x.get("date") or "")))
+    out, last_full, gal_since, prev = [], None, 0.0, None
+    for x in lst:
+        mi, gal, cost = _float(x.get("mileage")), _float(x.get("gallons")), _money(x.get("cost"))
+        r = {"x": x, "mi": mi, "gal": gal, "cost": cost, "mpg": None, "ppg": cost / gal if gal else None,
+             "miles": mi - prev["mi"] if prev and prev["mi"] is not None and mi is not None else None}
+        gal_since += gal or 0
+        if x.get("full"):
+            if last_full and last_full["mi"] is not None and mi is not None and gal_since > 0 and mi > last_full["mi"]:
+                r["mpg"] = (mi - last_full["mi"]) / gal_since
+            last_full, gal_since = r, 0.0
+        prev = r
+        out.append(r)
+    return out
+
+
+def _write_ws(user, car_id, change):
+    """Change a car's workspace like a save from the app would (rev + 1, activity logged); `change(ws)` edits the copy."""
+    old = store.get_workspace(car_id)
+    ws = copy.deepcopy(old)
+    out = change(ws)
+    ws["rev"] = int(old.get("rev") or 0) + 1
+    store.write_json(os.path.join(store.car_dir(car_id), "workspace.json"), ws)
+    try:
+        store.log_activity(car_id, user, store.workspace_changes(old, ws))
+    except Exception as x:
+        print(f"[activity] {car_id}: {x}", flush=True)
+    return out
+
+
+def log_fill(user, car_id, odo, gallons, cost, full=True, notes=""):
+    """A fill-up from Discord, like + Log a fill-up in the app (also raises the car's odometer). Returns its fuel row."""
+    with store._lock:
+        car = store.load_car(car_id)
+        if store.access(user, car) not in ("owner", "edit"):
+            raise store.Denied("you can only view that car, so you can't log fuel for it")
+        stamp = store._iso_ms()
+        x = {"id": secrets.token_hex(6), "date": date.today().isoformat(), "mileage": str(odo), "gallons": f"{gallons:g}",
+             "cost": f"${cost:.2f}" if cost else "", "full": bool(full), "station": "", "notes": str(notes or "")[:500],
+             "by": user, "created": stamp, "updated": stamp}
+        _write_ws(user, car_id, lambda ws: ws.setdefault("fuel", []).append(x))
+        cur = _num(car.get("mileage"))
+        if cur is None or odo > cur:
+            car["mileage"] = str(odo)
+            store.save_car(car)
+    return next(r for r in fuel_rows(store.get_workspace(car_id)) if r["x"]["id"] == x["id"])
+
+
+def undo_fill(user, car_id, fid, prev=None):
+    """Undo from Discord: the fill-up goes to the car's trash (Garage › Trash… puts it back). `prev` = the odometer before it,
+    put back when the fill-up was what raised it (so a mistyped 140,200 doesn't stay on the car)."""
+    with store._lock:
+        car = store.load_car(car_id)
+        if store.access(user, car) not in ("owner", "edit"):
+            raise store.Denied("you can only view that car")
+
+        def change(ws):
+            x = next((f for f in ws.get("fuel") or [] if isinstance(f, dict) and f.get("id") == fid), None)
+            if not x:
+                return False
+            stamp = store._iso_ms()
+            ws["fuel"] = [f for f in ws["fuel"] if f is not x]
+            ws.setdefault("deleted", {})[fid] = stamp
+            ws["trash"] = [{"id": "t-" + fid, "kind": "fuel", "rec": x, "at": stamp, "by": user, "updated": stamp}] + \
+                          [t for t in ws.get("trash") or [] if isinstance(t, dict) and t.get("id") != "t-" + fid]
+            ws["deleted"].pop("t-" + fid, None)
+            return x
+        x = _write_ws(user, car_id, change)
+        if x and prev is not None and _num(car.get("mileage")) == _num(x.get("mileage")) and prev < _num(car.get("mileage")):
+            car["mileage"] = str(prev)
+            store.save_car(car)
+        return bool(x)
+
+
+def _fuel_act(it, user, act, car_id, fid, prev=None):
+    car = store.load_car(car_id)
+    role = store.access(user, car)
+    if not role:
+        return _reply("You can't open that car in Peeg any more.")
+    if role not in ("owner", "edit"):
+        return _reply("You can only view that car, so you can't log fuel for it.")
+    name = str(car.get("name") or car_id)
+    rows = fuel_rows(store.get_workspace(car_id))
+    last = max((r["mi"] for r in rows if r["mi"] is not None), default=None)
+    if act == "f":   # the form
+        odo = {"type": 4, "custom_id": "odo", "label": "Odometer (miles)", "style": 1, "required": True, "max_length": 9,
+               "placeholder": f"last fill-up {int(last):,}" if last is not None else "e.g. 142530"}
+        field = lambda cid, label, req, n, ph="", value=None: {"type": 1, "components": [dict(
+            {"type": 4, "custom_id": cid, "label": label, "style": 1, "required": req, "max_length": n, "placeholder": ph},
+            **({"value": value} if value else {}))]}
+        return {"type": 9, "data": {"custom_id": f"pg:fm:{car_id}", "title": f"Fill-up: {name}"[:45], "components": [
+            {"type": 1, "components": [odo]},
+            field("gal", "Gallons", True, 8, "e.g. 14.2"),
+            field("cost", "Total cost, or per gallon like 3.459/gal", False, 20, "e.g. 49.12"),
+            field("full", "Filled the tank? (yes / no)", False, 5, "", "yes"),
+            field("notes", "Station or notes (optional)", False, 200, "e.g. Costco, 93 octane")]}}
+    cars = _fuel_cars(user, _data()["users"].get(user) or {})
+    if act == "fu":   # Undo
+        if not fid or not undo_fill(user, car_id, fid, int(prev) if prev else None):
+            return _reply("That fill-up isn't in Peeg any more.")
+        msg = it.get("message") or {}
+        return {"type": 7, "data": {"content": str(msg.get("content") or "") + "\n**Undone**: moved to the car's trash in Peeg.",
+                                    "components": _car_rows(cars), "allowed_mentions": {"parse": []}}}
+    vals = _values((it.get("data") or {}).get("components") or [])
+    again = "Tap the car again to fix it."
+    raw = str(vals.get("odo") or "").strip()
+    odo = _num(raw)
+    if odo is None or not re.fullmatch(r"[\d,. ]+(mi|miles)?", raw.lower()):
+        return _reply(f"The odometer should be a number of miles, like 142530. {again}")
+    if last is not None and odo < last:
+        return _reply(f"{odo:,} mi is lower than the last fill-up on the {name} ({int(last):,} mi). {again} "
+                      "(If it's right, log it in Peeg › Fuel & mileage.)")
+    gal = _float(vals.get("gal"))
+    if not gal or gal > 500 or not re.fullmatch(r"[\d,. ]+(g|gal|gallons?)?", str(vals.get("gal") or "").strip().lower()):
+        return _reply(f"Gallons should be a number like 14.2. {again}")
+    craw = str(vals.get("cost") or "").strip().lower()
+    cost = _float(craw) or 0.0
+    if craw and (not cost or not re.fullmatch(r"\$? ?[\d,.]+ ?(\$)?( ?(/|per|a) ?(g|gal|gallon))?", craw)):
+        return _reply(f"The cost should be a total like 49.12 or a price per gallon like 3.459/gal. {again}")
+    ppg = bool(re.search(r"(/|per|a) ?g", craw))
+    total = round(cost * gal, 2) if ppg else cost
+    full = not str(vals.get("full") or "yes").strip().lower().startswith("n")
+    before = _num(car.get("mileage"))
+    r = log_fill(user, car_id, odo, gal, total, full, str(vals.get("notes") or "").strip())
+    bits = [f"{gal:g} gal"]
+    if total:
+        bits.append(f"${total:.2f} (${total / gal:.3f}/gal)")
+    bits.append(f"{odo:,} mi" + (f" ({int(r['miles']):,} since the last one)" if r["miles"] is not None else ""))
+    if r["mpg"] is not None:
+        tail = f"**{r['mpg']:.1f} MPG**"
+    elif not full:
+        tail = "partial fill: it counts toward the next full tank's MPG"
+    else:
+        tail = "MPG shows from the next full tank"
+    text = f"**Fill-up logged** on the {name}: " + " · ".join(bits) + f" · {tail}"
+    return {"type": 4, "data": {"content": text[:1900], "allowed_mentions": {"parse": []},
+                                "components": _car_rows(cars, [{"type": 2, "style": 2, "label": "Undo", "custom_id": f"pg:fu:{car_id}:{r['x']['id']}" + (f":{before}" if before is not None else "")}])}}
 
 
 def test(user):
@@ -522,12 +793,30 @@ def link_finish(user, state, code, origin=None):
 def admin_view(origin):
     d = _data()
     e = env()
-    return {"ready": ready(), "appId": e["app_id"], "config": {k: d["config"].get(k) for k in ("channel", "channelName", "guild", "base", "lastRun")},
+    return {"ready": ready(), "appId": e["app_id"],
+            "config": {k: d["config"].get(k) for k in ("channel", "channelName", "guild", "fuelChannel", "fuelChannelName", "base", "lastRun")},
             "urls": {"interactions": origin + "/api/discord/interactions", "redirect": origin + "/api/discord/callback",
                      "invite": f"https://discord.com/oauth2/authorize?client_id={e['app_id']}&scope=bot&permissions={PERMISSIONS}" if e["app_id"] else None},
             "hours": list(_hours()),
-            "people": [{"user": u, "name": r.get("name"), "mode": r.get("mode", "off"), "thread": bool(r.get("thread")), "error": r.get("error"),
+            "people": [{"user": u, "name": r.get("name"), "mode": r.get("mode", "off"), "thread": bool(r.get("thread")),
+                        "error": r.get("error") or r.get("fuelError"), "fuel": bool(r.get("fuel")), "fuelThread": bool(r.get("fuelThread")),
                         "linked": r.get("linked")} for u, r in sorted(d["users"].items()) if store.user_exists(u)]}
+
+
+def _channel_info(ch):
+    """A text channel ID → (name, guild id), checked with the bot token."""
+    if not ID_RE.fullmatch(ch):
+        raise ValueError("a channel ID is a long number (Developer Mode › right-click the channel › Copy Channel ID)")
+    token = env()["token"]
+    if not token:
+        raise ValueError("set GARAGE_DISCORD_TOKEN first, so Peeg can check the channel")
+    try:
+        info = call("GET", f"/channels/{ch}", token=token)
+    except Exception as x:
+        raise ValueError(f"can't open that channel: {_explain(x)}")
+    if info.get("type") != 0 or not info.get("guild_id"):
+        raise ValueError("that isn't a text channel of a server (private threads need a normal text channel)")
+    return str(info.get("name") or ch)[:100], str(info["guild_id"])
 
 
 def admin_save(body, origin):
@@ -536,20 +825,13 @@ def admin_save(body, origin):
     if "channel" in body:
         ch = str(body["channel"] or "").strip()
         if ch:
-            if not ID_RE.fullmatch(ch):
-                raise ValueError("a channel ID is a long number (Developer Mode › right-click the channel › Copy Channel ID)")
-            token = env()["token"]
-            if not token:
-                raise ValueError("set GARAGE_DISCORD_TOKEN first, so Peeg can check the channel")
-            try:
-                info = call("GET", f"/channels/{ch}", token=token)
-            except Exception as x:
-                raise ValueError(f"can't open that channel: {_explain(x)}")
-            if info.get("type") != 0 or not info.get("guild_id"):
-                raise ValueError("that isn't a text channel of a server (private threads need a normal text channel)")
-            upd.update(channel=ch, channelName=str(info.get("name") or ch)[:100], guild=str(info["guild_id"]))
+            name, guild = _channel_info(ch)
+            upd.update(channel=ch, channelName=name, guild=guild)
         else:
             upd.update(channel=None, channelName=None, guild=None)
+    if "fuelChannel" in body:   # empty = fuel threads go in the alerts channel
+        ch = str(body["fuelChannel"] or "").strip()
+        upd.update(fuelChannel=ch or None, fuelChannelName=_channel_info(ch)[0] if ch else None)
     if "base" in body:
         b = str(body["base"] or "").strip().rstrip("/")
         if b and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d+)?", b):
@@ -560,15 +842,27 @@ def admin_save(body, origin):
         if upd.get("channel") != d["config"].get("channel") and "channel" in upd:
             for r in d["users"].values():   # threads belong to the old channel
                 r["thread"] = None
+        was = _fuel_channel(d["config"])
         d["config"].update(upd)
+        if _fuel_channel(d["config"]) != was:
+            for r in d["users"].values():
+                r["fuelThread"] = r["fuelMsg"] = None
+            repost = [u for u, r in d["users"].items() if r.get("fuel") and store.user_exists(u)]
+        else:
+            repost = []
         _save(d)
+    for u in repost:   # their fuel threads move to the new channel
+        try:
+            fuel_panel(u)
+        except Exception as x:
+            _set_user(u, fuelError=_explain(x))
     return admin_view(origin)
 
 
 def admin_check():
     """Is the bot token good, and can it see the alerts channel?"""
     e, d = env(), _data()
-    out = {"bot": None, "channel": None, "error": None}
+    out = {"bot": None, "channel": None, "fuelChannel": None, "error": None}
     if not e["token"]:
         out["error"] = "GARAGE_DISCORD_TOKEN isn't set"
         return out
@@ -578,6 +872,8 @@ def admin_check():
         if d["config"].get("channel"):
             c = call("GET", f"/channels/{d['config']['channel']}", token=e["token"])
             out["channel"] = c.get("name")
+        if d["config"].get("fuelChannel"):
+            out["fuelChannel"] = call("GET", f"/channels/{d['config']['fuelChannel']}", token=e["token"]).get("name")
     except Exception as x:
         out["error"] = _explain(x)
     return out
@@ -665,6 +961,8 @@ def _loop():
                 r = run()
                 if r["sent"] or r["errors"]:
                     print(f"[reminders] sent {r['sent']}, {r['errors']} failed", flush=True)
+                if _data()["config"].get("keptOpen") != date.today().isoformat():
+                    keep_open()
         except Exception as e:
             print(f"[reminders] check failed: {e!r}", flush=True)
         time.sleep(15 * 60)
@@ -771,13 +1069,17 @@ def interaction(raw, signature, timestamp):
 
 def _act(it):
     data = it.get("data") or {}
-    m = re.fullmatch(r"pg:(d|s|dm):([a-z0-9][a-z0-9_-]{0,40}):([A-Za-z0-9_-]{1,40})", str(data.get("custom_id") or ""))
-    if not m:
+    cid = str(data.get("custom_id") or "")
+    m = re.fullmatch(r"pg:(d|s|dm):([a-z0-9][a-z0-9_-]{0,40}):([A-Za-z0-9_-]{1,40})", cid)
+    f = re.fullmatch(r"pg:(f|fm|fu):([a-z0-9][a-z0-9_-]{0,40})(?::([A-Za-z0-9_-]{1,40}))?(?::(\d{1,9}))?", cid)
+    if not (m or f):
         return _reply("That button isn't one of Peeg's any more.")
     who = (it.get("member") or {}).get("user") or it.get("user") or {}
     user = _user_by_discord(str(who.get("id") or ""))
     if not user:
         return _reply("This Discord account isn't linked to Peeg. In Peeg: your name › Notifications › Link Discord.")
+    if f:
+        return _fuel_act(it, user, *f.groups())
     act, car_id, sid = m.groups()
     car = store.load_car(car_id)
     role = store.access(user, car)

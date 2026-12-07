@@ -180,6 +180,11 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     user that all alerts would go into". → `notify.py` (reminder thread, Discord REST client, OAuth, buttons), `ed25519.py` (Discord's
     request signatures, stdlib only), `ui/notify.js` (your name › Notifications…, Accounts › Discord) (§2, §5 Discord reminders, §6, §7).
     No new container: the bot lives in the `garage` service, configured by four environment variables (HOSTING.md).
+42. After it worked on the real Discord: **a personal thread for logging fuel**, "ideally … just a quick form they could type into
+    therefore making it easy on a phone" → a private fuel thread per person (fuel channel, or the alerts channel) with a button per car;
+    the button opens a Discord form (odometer, gallons, cost or price per gallon, full tank?, station / notes) → the car's fuel log,
+    the answer shows the MPG and has Undo + the car buttons again (§2, §5 Discord reminders › Fuel threads, §7). Found on the way: a tab
+    open during a Discord Mark done / fill-up would save its old odometer back with the next car change → `syncMileage` (§7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -267,8 +272,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Spare parts**: on the Toolbox board with their car, in a location / bin (`place` / `bin`), "also fits" other cars (ticked, or the same part number on that car), Bought not put away yet (Put in / Fitted), Fitted lately (Back in the toolbox), "You already have … in <location>" on the shopping list | done |
 | **Locations** (request 40): your garage + shared places (owner or none, members, bins); Toolbox page = location cards, stats, filter row, a board of bins (drag between bins / onto a location card), Details inspector (where it is, owned by, details, also fits, projects, delete); Location settings; up to 5 per non-admin; old sharing converted once at start (`locations.migrate`) | done (scratch copy with seeded people / groups / shares; desktop, 375 px, light theme; rights checked through the API) |
 | **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
-| **Discord reminders** (request 41): Link Discord (OAuth `identify`), DM or a private thread per person in the alerts channel, which cars; a message when a maintenance item is due soon / overdue (weekly while overdue, 9-21 h); Mark done (odometer pop-up → history entry, mileage bump) and Snooze a week buttons; Open in Peeg (`/?car=&open=maint`); Accounts › Discord setup page | done against a stand-in Discord (unit tests + the browser: link, test DM, channel check, thread message, signed Mark done over HTTP, the deep link, 375 px); **not yet against the real Discord** (discord.com can't be reached from the work laptop) |
-| Automated tests | `tests/` (66, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| **Discord reminders** (request 41): Link Discord (OAuth `identify`), DM or a private thread per person in the alerts channel, which cars; a message when a maintenance item is due soon / overdue (weekly while overdue, 9-21 h); Mark done (odometer pop-up → history entry, mileage bump) and Snooze a week buttons; Open in Peeg (`/?car=&open=maint`); Accounts › Discord setup page | done against a stand-in Discord (unit tests + the browser: link, test DM, channel check, thread message, signed Mark done over HTTP, the deep link, 375 px); **the owner set it up on the real Discord and confirmed it works** (Dec 2026) |
+| **Fuel threads on Discord** (request 42): Notifications › Make my fuel thread, which cars; a private thread per person in the fuel channel (Accounts › Discord, empty = alerts channel) with a button per car → a form → a fill-up in the car's fuel log + odometer; answer with miles / MPG, Undo (to the trash, odometer back) and the car buttons again; daily keep-open | done against the stand-in (unit tests; signed form submits over HTTP → the Fuel page, Undo, an open tab following the odometer both ways; 375 px); **not yet against the real Discord** |
+| Automated tests | `tests/` (71, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -683,6 +689,20 @@ Secrets are **only** environment variables (`env()`): `GARAGE_DISCORD_TOKEN`, `_
   `<origin>/api/discord/callback` (origin from Host + X-Forwarded-Proto), scope `identify`; the code is exchanged, `/users/@me` read, the
   token revoked. One Discord account per Peeg account. Default mode: thread when a channel is set, else DM; cars: the ones you own.
 - Deleting an account (`DELETE /api/admin/users/<name>`) calls `notify.forget`.
+- **Fuel threads** (request 42): `users[].fuel` (on), `fuelCars` ([carId] | null = the cars you own; only cars you can edit count,
+  `_fuel_cars`), `fuelThread`, `fuelMsg` (the panel message), `fuelError`; `config.fuelChannel` / `fuelChannelName` (empty → the alerts
+  channel, `_fuel_channel`), `config.keptOpen` (date of the last keep-open pass). `save_me({fuel, fuelCars})` → `fuel_panel(user)`: edits
+  the panel message (PATCH) or posts a new one through `_thread_post(user, rec, "fuelThread", channel, "fuel", …)` (the same make /
+  unarchive / remake loop as the maintenance thread; the first post pings the person). Buttons: `pg:f:<car>` → a modal (`pg:fm:<car>`;
+  inputs `odo` (required, placeholder = last fill-up), `gal`, `cost` (a total, or per gallon when it ends in `/gal`, `per gal`, `a gal`),
+  `full` (prefilled "yes"; anything starting with n = partial), `notes`) → `log_fill()` (a `ws.fuel` entry like the app's: `date` today,
+  `mileage`, `gallons`, `cost` "$49.12", `full`, `notes`, `by`; written with `_write_ws` = rev + 1 + activity; raises `car.mileage`). An
+  odometer below the newest fill-up's is refused (it would land in the past; the app asks instead). The answer (type 4, visible in the
+  thread) has miles since the last fill-up and MPG from `fuel_rows()` (a copy of `fuelRows`, ui/fuel.js: keep the two in step), plus
+  `pg:fu:<car>:<fillId>:<odometer before>` (Undo → `undo_fill`: the entry goes to `ws.trash` + a tombstone like `deleteFill`, and the
+  odometer goes back when the fill-up was what raised it) and the car buttons again (`_car_rows`, ≤ 5 rows). `keep_open()` (from
+  `_loop`, once a day): GET each fuel thread, PATCH `archived: false` when Discord archived it, make it again (with its panel) when it's
+  gone. Changing the fuel channel (admin) clears everyone's fuel thread and posts new panels in the new channel.
 
 ### Locations: `data/locations.json` (`locations.py`, owner request 40)
 `{ "locations": { id (10 hex): { id, name, kind: home|shop|storage|other, owner: user|null, members: [user], bins: [{ id (8 hex), name }],
@@ -919,6 +939,10 @@ Unlink, the mode radios, car checkboxes, Send a test; each change PUTs and redra
 `discord`: the four environment checks, the portal steps with the URLs to copy, channel + site address form, Check the bot, Check
 everyone's maintenance now, linked people). `boot()` reads `?car=&open=maint` (Open in Peeg) and `?discord=` (back from linking), then
 `history.replaceState`s them away. `sw.js` skips `/api/notify` and `/api/discord`.
+**Request 42 UI:** `fuelHtml(f)` in ui/notify.js (Notifications › Fuel log: Make my fuel thread, Buttons for [cars you can edit]; PUTs
+`{fuel}` / `{fuelCars}`); Accounts › Discord has a Fuel log channel ID field and a Fuel thread column. main.js `syncMileage()` runs on
+every `remote` workspace event before the redraw: it takes the car's server-side `mileage` when it differs, because Discord's Mark done /
+fill-up / Undo change `car.json` on the server and this tab's next `saveCar` (the whole car) would otherwise put the old odometer back.
 **Request 40 UI.** Properties got a fourth tab, **Details** (`PROP_TABS` `inspect`): `inspect(key, draw, reveal)` in main.js remembers
 a key and a draw function (`inspector`), and `propsInspect` calls it; the Toolbox (keys `tb:t:<owner>:<id>` / `tb:p:<car>:<id>`) and the
 Accounts page (a person) use it. `refreshToolboxViews` redraws it for `tb:` keys.
@@ -1427,7 +1451,14 @@ bad odometer, view-only, Link Discord incl. a wrong account / reused state / a D
 its own (plus an `/oauth2/authorize` that redirects straight back): Notifications › Link Discord round trip, Send a test (DM), Accounts ›
 Discord channel save + Check the bot, thread mode + Check everyone's maintenance now (thread made, pinged), Mark done posted to
 `/api/discord/interactions` with a signature from `ed25519.sign` → the Maintenance page shows it done, `/?car=…&open=maint`, 375 px.
-**Not tested against the real Discord** (work network): the gateway login, real thread permissions and the portal's endpoint check.
+Not testable from the work network (no discord.com), but the owner set it up on the real Discord and confirmed it works.
+`test_notify.py` `Fuel` (request 42): the thread in the fuel channel with a button per car, the panel edited when the cars change,
+keep-open (archived → opened, deleted → made again), no channel → refused, the form's fields, a fill-up then MPG (price per gallon too),
+a partial fill, refused inputs (odometer text / lower than the last fill-up, gallons, cost), Undo (trash, tombstone, odometer back),
+view-only, moving the fuel channel.
+**Request 42 by hand:** the same scratch setup; Accounts › Discord with both channel IDs, Notifications › Make my fuel thread (thread +
+panel at the stand-in), signed `pg:f` / `pg:fm` posts → the Fuel page shows the fill-ups with the same MPG as the app's own maths; Undo;
+an open tab's odometer followed the server up and back down (`syncMileage`); the dialog at 375 px.
 **Request 40 by hand** (scratch copy seeded with three people, a group with shared tools, a floating tool, a kept-at part and two cars,
 then converted): the board shows the converted locations / bins; drag a card between bins and onto another location card; the Details
 inspector's selects move it; New bin, Location settings (rename, add someone, bins ↑ ↓ ✕); Elsewhere; Add tool / Add spare part with a

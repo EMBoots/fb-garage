@@ -250,6 +250,14 @@ alerts channel (for example #maintenance-alerts; the bot makes one thread per pe
 - Only people who can edit the car can mark work done from Discord.
 - Admins set the bot up once under **Accounts › Discord** (step by step there, and in docs/HOSTING.md).
 
+**Fuel log thread.** In the same dialog, tick **Make my fuel thread**: the bot makes you a private thread (in the fuel channel an admin
+picked, or the alerts channel) with a button per car. After filling up, tap the car and type into the short form: odometer, gallons,
+cost (the total, or the price per gallon like `3.459/gal`), whether you filled the tank, and station or notes. It goes into that car's
+**Fuel & mileage** log like + Log a fill-up in Peeg (and raises the odometer); the answer shows the miles since the last fill-up and the
+MPG, and carries the car buttons again so the newest message always has them. **Undo** on it moves the fill-up to the car's trash and
+puts the odometer back. An odometer lower than the last fill-up is refused (log that one in Peeg). The bot keeps the thread open, so it
+doesn't disappear after a quiet week. Only cars you can edit get a button.
+
 ## Safety recalls
 **Quick items › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
 campaign: the part of the car it's about, the risk, the fix, and warnings like *Don't drive* or *Park outside*. Mark each one **Fixed** or

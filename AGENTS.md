@@ -60,7 +60,8 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   Discord's REST API with urllib (no library); secrets only from `GARAGE_DISCORD_*` environment variables, never in the data folder.
   `/api/discord/interactions` is public: it must stay behind `ed25519.verify` of Discord's signature. You can't reach discord.com from the
   owner's work laptop: test with the stand-in in `tests/test_notify.py` (`GARAGE_DISCORD_API`). Keep `notify.status` in step with
-  `schedStatus` in ui/maint.js.
+  `schedStatus` in ui/maint.js, and `notify.fuel_rows` with `fuelRows` in ui/fuel.js (fuel threads, request 42). Discord's buttons write
+  workspaces on the server (`_write_ws`), so open tabs only see them on their next poll (`syncMileage` picks up the odometer).
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.
