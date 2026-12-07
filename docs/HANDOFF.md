@@ -152,6 +152,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     checklists), **photos** on parts, notes and checklist steps (`ws.photos`), a **trash** with Undo (30 days, `ws.trash`), **offline at
     the car** (`app/sw.js` + edits kept in localStorage), an **activity feed** per car (`activity.json`), **invite links** (Manage accounts
     › Invites, `login.html?invite=`) and **automated tests** (`tests/`, run by CI before the image build) (§2, §5, §6, §7, §13).
+38. **"Build all of those except for number 6 and the two step sign-in"** (the next round of Claude's suggestions; MFA and **reminders**
+    later: the owner wants to expand on reminders once the rest is built; Google Drive backups parked: "I can deal with that at a later
+    date"). Built: **garage mode** for checklists (`ui/garagemode.js`), **quick specs** card (`car.specs`, `ui/specs.js`), **fuel / mileage log**
+    (`ws.fuel`, `ui/fuel.js`), printable **service record** (`ui/records.js`), **spending report** with CSV (`ui/spending.js`), **trouble-code
+    lookup** with OBD-I GM codes for the 1994 Fleetwood (`obd.js`, `ui/codes.js`), **spare parts shelf** (`ui/shelf.js`) and **main.js split
+    into modules** (`app/js/ui/*.js`, §7 Module map) (§2, §5, §7, §11, §13).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -229,7 +235,14 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Offline at the car**: `sw.js` network-first copies of pages / API reads / files, edits kept in localStorage and sent when back online | done for the app side (failed save → kept → sent on reload, in the browser); `sw.js` tested with a mocked worker in Node, because the app's browser pane can't register service workers. Not yet tried on a phone in a dead zone |
 | **Activity feed** per car (Garage › Activity…, Car settings › Recent activity on shared cars) | done (two accounts) |
 | **Invite links** (Manage accounts › Invites → `login.html?invite=`) with roles | done |
-| Automated tests | `tests/` (35, stdlib unittest, ~15 s) + CI step; UI still tested by hand |
+| **Garage mode** (checklist › Garage mode): full screen, one step at a time, big Back / Skip / Done, step photos + camera, dots, swipe / keys, screen kept on (Wake Lock), specs overlay, end screen → Log in history | done (wake lock / full screen refused in the browser pane, handled; not yet on a real phone) |
+| **Quick specs** (Garage › Quick specs, Car tab panel, garage mode, service record): preset rows + own rows, fill in from the manuals (suggestions with their page) | done (manual search stubbed for the Fleetwood's numbers) |
+| **Fuel & mileage** (Garage › Fuel & mileage): fill-ups, MPG between full tanks, cost per mile, odometer bump | done |
+| **Service record** (Garage menu, history page): printable / Save as PDF history with totals, specs, VIN, receipts | done (print page checked in an iframe: the pane blocks pop-ups from scripted clicks) |
+| **Spending report** (Garage › Spending report): history + shopping + fuel by category / year / month, all cars, CSV | done |
+| **Trouble codes** (Garage › Trouble codes): OBD-II P-codes by range + common GM OBD-I two-digit codes, causes in check order, manual hits, → troubleshooting chart | done |
+| **Spare parts shelf** (Garage › Spare parts shelf): parts on hand by location, sort bought items, Fitted → history, "already on the shelf" on the shopping list | done |
+| Automated tests | `tests/` (38, stdlib unittest, ~15 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -301,7 +314,9 @@ app/icons/                favicon-32/64, icon-180/192/512, icon-maskable-512 (fr
 docs/brand/               the owner's original Peeg artwork (1024 px)
 app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
-app/js/main.js            UI: chrome, outliner, properties, tabs, reader, notes, checklists, projects, history, shopping, finder, toolbox, post-its, gizmo
+app/js/ui/*.js            UI modules split out of main.js (owner request 38; §7 Module map), plus the request 38 pages
+app/js/obd.js             trouble codes: OBD-II ranges, GM OBD-I codes, causes in check order, codeTree() for troubleshooting charts
+app/js/main.js            UI core: boot, chrome, outliner, properties, tabs, post-its, gizmo, shared helpers (esc, ic, toast, modals, part names)
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
 app/js/car.js             parametric low-poly car builder + TEMPLATES (one parameter set per model) + shared edge materials + resolveAuto (tiers)
 app/js/catalog.js         model catalog: BODY / LAYOUTS / generic bodies, derive() (row → build parameters), parseEngine, body/drive words
@@ -512,6 +527,19 @@ tombstone, so `store._undelete` lifts the tombstone on save), deletes `deleted[r
 `purgeTrash()` (entries older than `TRASH_DAYS`, run when a car is opened, not for view-only) take entries out; main.js `dropTrashFiles`
 then deletes their files (history `docs`, a photo's files, photos of a note / checklist via `ws.dropPhotos`). Until then nothing is deleted
 from `files/`, so Undo / Restore get everything back.
+**Owner request 38 additions:**
+```json
+  car.specs:  { "<key>": { "v": "5 qt 5W-30", "src"?: { "m", "p", "title" }, "label"?: text (own rows, keys "c-xxxx") } }
+              preset keys (specs.js SPECS): oil, oilCap, coolant, atf, tire, psi, lug, plugs, oilFilter, airFilter, fuelFilter, cabin, headlamp, wipers
+  "fuel": [{ "id", "date", "mileage", "gallons", "cost" (total, "$41.20"; price per gallon is worked out), "full": bool, "station", "notes", "by", "created", "updated" }]
+  shopping items: + "bought": "YYYY-MM-DD" (set when the status leaves need, cleared when it goes back; dates spending), "shelf": bool,
+                  "loc": where it's kept, "fitted": "" | "YYYY-MM-DD"
+  troubleshooting checklists: + "codes": ["P0300"] (made from Trouble codes)
+```
+`fuel` is in `COLLECTIONS` (store.py + workspace.js), `TRASHABLE` and `ACTIVITY_KINDS` (title "Fill-up 12.5 gal at 142850 mi",
+`_act_title`). Specs are saved with the car record (`carChanged()` → `saveCar`; `update_car` keeps any field). The shelf is not a
+collection: on the shelf = `status: have`, not a tool, not `fitted`, and `shelf` or `loc` (`onShelf`). Recent trouble codes per car in
+localStorage `tcRecent:<carId>`.
 **Recalls** on the car record: `car.recalls = { <NHTSA campaign>: { st: "done"|"na", at, by, entry?: historyId } }` (no entry = open).
 **Activity** (`data/cars/<carId>/activity.json`, store.py): `[{ at, t (epoch, internal), user, kind, action: added|changed|deleted|restored,
 id, title, detail, n }]`, oldest first, last `ACTIVITY_MAX` (500). `put_workspace` diffs the saved document against the one before
@@ -745,7 +773,29 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 
 ## 7. Frontend internals
 
-### main.js structure (search these function names)
+### Module map (owner request 38)
+`main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
+codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, pages (manual reader), photos, projects, recalls, records,
+shelf, shopping (shopping page + `partPicker` + pasted links + clipper), specs, spending, toolbox, trash, troubleshoot. The function names
+in the list below are unchanged; `grep -n "function name" app/js` finds them.
+- **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
+  *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
+- **Imported `let`s are read-only** in the importer (`car`, `ws`, `me`, `garage`, `viewer`, … live in main.js). Assigning needs a setter in
+  main.js (`setGarage(g)`). Mutating their properties is fine.
+- New doc tab: wire it in main.js `tabInfo`, `renderDoc`, `validTab` and the `refreshAfterChange` list; menus are in main.js too.
+- After moving code, check for missing imports (a name used but not imported shows only when that code runs). The split used a scratch
+  script that compared each module's identifiers against every module's exports; `node --check` on each file catches syntax only.
+**Request 38 pages:** `garageMode(cid, onClose)` / `closeGarageMode` / `refreshGarageMode` (overlay `.gm`, z-index 90, full screen on
+`documentElement` so toasts and the photo viewer still show; Wake Lock re-requested on `visibilitychange`); `SPECS`, `specRows`,
+`specsCard(limit)`, `openSpecs` (fill: manual search per spec's queries, then its `near` + `re` regexes on the page text; `parts` specs use
+`/api/partsinfo`); `fuelRows` / `fuelStats` (MPG only from a full tank to the next full tank, partial fills' gallons included);
+`serviceRecordDialog` / `serviceRecordHtml(opt)` (`by: 'me'` printed as "Owner"; waits for images, then `print()`); `spendItems(doc, car)`
+(history done / in-progress except `refs.projectSummary`, shopping not `need` = price × qty dated by `bought`, fuel), CSV with a BOM and a
+`'` in front of cells starting with `= + - @`; `openCodes(codes)`, `lookupCode`, `parseCodes`, `obdOne(car)` (GM before 1996),
+`codeTree(info, node)` → `newTroubleshooting`; `shelfItems`, `shelfMatch` (part number ≥ 4 chars, or ≥ 60 % of the name's words and not a
+different car part), `shelfNote` / `shelfWarn` on the shopping list.
+
+### main.js + ui modules (search these function names)
 - Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
 - Manuals per car: **Add car** (`#nc-manuals`) shows no checkboxes, just whether a manual is installed for the typed year / make / model
   (`fitMans` = every manual with `manualFits(k, manualCrit(draft))`): "✓ Yes: <labels>" (all of them are linked when the car is added) or "No
@@ -1170,6 +1220,12 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   `type` / `redirected` through `clone()`), or in a real Chrome over https / localhost.
 - **api.nhtsa.gov is blocked on the owner's work laptop network** (an Akamai error page; vpic.nhtsa.dot.gov works). Test recalls with a
   stubbed `http_get` or by overriding `fetch` for `/recalls` in the page.
+- **The Claude app's browser pane refuses the Wake Lock and Fullscreen APIs and blocks `window.open` from scripted clicks.** Garage mode
+  shows "Screen may turn off" there; test print pages (service record, job sheet) by writing their HTML into an iframe's `srcdoc` or
+  overriding `window.open`. On a real phone / desktop Chrome they work.
+- **Splitting main.js** (request 38): a regex-based mover must allow `$` in names (`$`, `$$`), must not strip "comments" (`image/*` in a
+  string looks like one), and must treat `...name` as a use of `name`. Everything else it reported as an assignment to an imported binding
+  was a false positive (`car=` inside URL strings) except one (`garage = …` → `setGarage`).
 - Patch scripts that convert `\n` to the file's CRLF must do it once: converting a block that already has CRLF gives `\r\r\n` (git then
   shows the whole file changed). Check with a `\r\r` count of 0.
 
@@ -1209,10 +1265,14 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 ## 13. How to test
 **Automated** (owner request 37): `python -m unittest discover -s tests -v` (~15 s, stdlib only). `tests/_env.py` sets `GARAGE_DATA` /
 `GARAGE_MANUALS` to a temp folder and `GARAGE_BACKUPS=off` before importing anything; `fresh_data()` gives each test an empty data folder.
-`test_store.py` (accounts, roles, sharing, merge / tombstones / undelete, activity, invites), `test_fun.py` (hand values, claim, bets, 600
+`test_store.py` (accounts, roles, sharing, merge / tombstones / undelete, activity, fuel log + specs, invites), `test_fun.py` (hand values, claim, bets, 600
 random rounds where the balance change must equal `net`), `test_backup.py`, `test_server.py` (recall parser + fallback, fetch allow-list,
 and `Smoke`: a real `server.py` on a free port with `GARAGE_ADMIN_USER`: signed-out 401s, X-Garage check, CSP header, car + save +
 activity, invite flow). `.github/workflows/docker.yml` runs them first (job `test`, also on pull requests); `build` needs it.
+**Request 38 pages by hand:** garage mode on a checklist (Done / Skip / Back / keys, photo, end → Log in history, specs at 375 px);
+fuel: three fills (full, partial, full) → MPG and cost per mile, odometer raised; spending with history + shopping + fuel, a single year
+(months), All cars, CSV; specs fill (stub `/api/search` + `/api/page` if the car has no manual); codes `32`, `P0300`, `P1234` → chart;
+shelf: add, a matching shopping add → toast + row note, Fitted, sort a bought item; service record with a receipt image (iframe `srcdoc`).
 **By hand** (the UI):
 Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://localhost:8766, widen the window to ~1600 px.
 - Outliner: expand Brakes → click "Rear drum brakes": X-ray turns on, tires ghost, Part tab fills, post-its show the linked note/checklist with leader lines.

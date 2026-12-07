@@ -46,4 +46,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   browser pane can't register service workers, so test `app/sw.js` another way (HANDOFF §11).
 - **Offline / trash:** `app/sw.js` keeps copies of GET answers (network first); add new private or polling endpoints to its `SKIP` list.
   Deletes go to the car's trash (`ws._trash`); files of deleted things are only removed when they leave the trash (`dropTrashFiles`).
+- **Front-end modules:** `app/js/main.js` is the core (boot, chrome, tabs, menus, shared helpers); each page lives in `app/js/ui/<name>.js`
+  (HANDOFF §7 Module map). Put new UI code in a ui module, not main.js. Imports are circular (ui ↔ main.js): never use another module's
+  bindings at load time (only inside functions), and imported `let`s (`car`, `ws`, `me`, `garage`…) are read-only: add a setter in main.js
+  (like `setGarage`). A new doc tab is wired in main.js `tabInfo`, `renderDoc`, `validTab` and the `refreshAfterChange` list.
+- **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
+  can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

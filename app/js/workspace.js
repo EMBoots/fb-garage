@@ -3,9 +3,11 @@
 // in between, the server merges the two versions and sends the result back.
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash'];
+/** local date YYYY-MM-DD */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel'];
 // what can go to the trash (and come back): collection → what to call it
-export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo' };
+export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo', fuel: 'Fill-up' };
 export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
@@ -16,7 +18,7 @@ export class Workspace extends EventTarget {
     this.car = car;
     this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
@@ -370,6 +372,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   addShop(fields = {}) {
     const s = { id: uid(), name: '', kind: 'part', part: null, url: '', price: '', qty: 1, status: 'need', source: '', pn: '', notes: '', img: '', created: now(), updated: now(), ...fields };
     if (s.status !== 'need' && !s.buyer && this.me) s.buyer = this.me;
+    if (s.status !== 'need' && !s.bought) s.bought = today();
     if (s.url) s.url = cleanUrl(s.url);
     if (!s.source && s.url) s.source = sourceOf(s.url);
     if (!s.pn && s.source === 'Amazon') s.pn = asin(s.url);
@@ -388,6 +391,9 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     Object.assign(s, fields, { updated: now() });
     // whoever marks it ordered / in hand bought it, unless someone was already named
     if (fields.status && fields.status !== 'need' && !s.buyer && !('buyer' in fields) && this.me) s.buyer = this.me;
+    // the day it was bought (spending report); back to "to buy" forgets it
+    if (fields.status && fields.status !== 'need' && !s.bought && !('bought' in fields)) s.bought = today();
+    if (fields.status === 'need' && !('bought' in fields)) s.bought = '';
     if ('url' in fields && fields.url) { s.url = cleanUrl(fields.url); if (!fields.source) s.source = sourceOf(s.url); }
     this.changed('shopping');
   }
@@ -421,6 +427,33 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   }
   /** done history entries that count for a schedule item, newest first */
   schedDone(id) { return this.historySorted().filter(e => e.status === 'done' && (e.sched || []).includes(id)); }
+
+  // ---- fuel log (owner request 38): fill-ups with odometer, gallons and cost; MPG between full tanks (main.js ui/fuel.js)
+  get fuel() { return (this.data.fuel ||= []); }
+  fill(id) { return this.fuel.find(x => x.id === id); }
+  /** oldest first by odometer, then date */
+  fuelSorted() {
+    const mi = (x) => parseFloat(String(x.mileage).replace(/[^0-9.]/g, '')) || 0;
+    return [...this.fuel].sort((a, b) => mi(a) - mi(b) || (a.date || '').localeCompare(b.date || ''));
+  }
+  addFill(fields = {}) {
+    const x = { id: uid(), date: today(), mileage: '', gallons: '', cost: '', full: true, station: '', notes: '', by: this.me, created: now(), updated: now(), ...fields };
+    this.fuel.push(x);
+    this.changed('fuel');
+    return x;
+  }
+  updateFill(id, fields) {
+    const x = this.fill(id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('fuel');
+  }
+  deleteFill(id) {
+    this._trash('fuel', this.fill(id));
+    this._tomb(id);
+    this.data.fuel = this.fuel.filter(x => x.id !== id);
+    this.changed('fuel');
+  }
 
   // ---- photos on parts, notes and checklist steps (the files are in the car's files folder)
   get photos() { return (this.data.photos ||= []); }

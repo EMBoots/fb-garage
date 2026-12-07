@@ -1,0 +1,152 @@
+// maint: split out of main.js (owner request 38); shared helpers and state come from main.js
+import { $, $$, canEdit, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { fmtDate, openHistory } from './history.js';
+import { partPicker } from './shopping.js';
+import { overdue } from './projects.js';
+import { trashed } from './trash.js';
+
+// ================================================================ maintenance schedule (owner request 37)
+// Items repeat every N miles and / or M months; the newest done history entry that counts for an item (`sched: [id]`) is its
+// "last done" (else the item's `start`, for work done before anyone logged it). Due = last + interval, against car.mileage / today.
+const numOf = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
+// typical intervals (older cars, normal driving); the page says to check the manual
+const SCHED_PRESETS = [
+  ['Oil & filter change', 5000, 6, 'oil-system'], ['Tire rotation', 7500, 6, 'tires'], ['Brake inspection', 12000, 12, 'front-calipers'],
+  ['Engine air filter', 15000, 12, 'air-cleaner'], ['Cabin air filter', 15000, 12, 'blower-motor'], ['Wiper blades', '', 12, 'cowl-wipers'],
+  ['Battery test & terminals', '', 12, 'battery'], ['Brake fluid flush', '', 24, 'master-cylinder'], ['Coolant flush', 30000, 24, 'radiator'],
+  ['Transmission fluid & filter', 30000, 24, 'transmission'], ['Transmission fluid & filter', 30000, 24, 'transaxle'],
+  ['Differential fluid', 30000, '', 'rear-axle'], ['Spark plugs', 30000, '', 'spark-plugs'], ['Fuel filter', 30000, 24, 'fuel-filter'],
+  ['Serpentine belt', 60000, 60, 'serpentine-belt'], ['Alignment check', 12000, 12, 'alignment'], ['Power steering fluid', 30000, 24, 'power-steering-pump'],
+];
+export const SCHED_ST = { overdue: 'Overdue', soon: 'Due soon', unknown: 'Not logged yet', ok: 'OK' };
+const SCHED_RANK = { overdue: 0, soon: 1, unknown: 2, ok: 3 };
+function schedStatus(x) {
+  const done = ws.schedDone(x.id)[0];
+  const last = done ? { date: done.date || '', mileage: numOf(done.mileage), entry: done.id }
+    : x.start && (x.start.date || x.start.mileage) ? { date: x.start.date || '', mileage: numOf(x.start.mileage) } : null;
+  const odo = numOf(car.mileage), miles = numOf(x.miles), months = numOf(x.months);
+  let dueMiles = null, dueDate = null, leftMi = null, leftDays = null;
+  if (last && miles && last.mileage != null) { dueMiles = last.mileage + miles; if (odo != null) leftMi = dueMiles - odo; }
+  if (last && months && last.date) {
+    const d = new Date(last.date + 'T12:00:00');
+    d.setMonth(d.getMonth() + months);
+    dueDate = d.toISOString().slice(0, 10);
+    leftDays = Math.round((d - new Date()) / 864e5);
+  }
+  const soonMi = miles ? Math.max(300, Math.round(miles * 0.1)) : 0;
+  const st = !last || (dueMiles == null && dueDate == null) ? 'unknown'
+    : (leftMi != null && leftMi < 0) || (leftDays != null && leftDays < 0) ? 'overdue'
+    : (leftMi != null && leftMi <= soonMi) || (leftDays != null && leftDays <= 30) ? 'soon' : 'ok';
+  return { last, dueMiles, dueDate, leftMi, leftDays, st };
+}
+export function dueText(s) {
+  if (s.st === 'unknown') return s.last ? 'Set how often' : 'Log when it was last done';
+  const out = [];
+  if (s.leftMi != null) out.push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : `in ${s.leftMi.toLocaleString()} mi`);
+  else if (s.dueMiles != null) out.push(`at ${s.dueMiles.toLocaleString()} mi`);
+  if (s.leftDays != null) out.push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
+  return out.join(' or ');
+}
+const everyText = (x) => [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
+/** schedule items with their status, most urgent first */
+export function schedList() {
+  return ws.schedule.map(x => ({ x, s: schedStatus(x) }))
+    .sort((a, b) => SCHED_RANK[a.s.st] - SCHED_RANK[b.s.st] || (a.s.leftMi ?? 1e9) - (b.s.leftMi ?? 1e9) || (a.s.leftDays ?? 1e9) - (b.s.leftDays ?? 1e9));
+}
+export const schedDue = () => schedList().filter(r => r.s.st === 'overdue' || r.s.st === 'soon');
+export function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
+function logSched(x) {
+  openHistory({ draft: { title: x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id] } });
+}
+function schedForm(x = {}) {
+  const f = h(`<form class="hform" autocomplete="off"><div class="hgrid">
+      <label style="grid-column:span 2">What<input class="field" name="title" required value="${esc(x.title || '')}" placeholder="e.g. Oil & filter change"></label>
+      <label>Every … miles<input class="field" name="miles" inputmode="numeric" value="${esc(x.miles ?? '')}" placeholder="e.g. 5000"></label>
+      <label>Every … months<input class="field" name="months" inputmode="numeric" value="${esc(x.months ?? '')}" placeholder="e.g. 6"></label>
+      <label style="grid-column:span 2">Car part<span id="sf-part"></span></label>
+      <label>Last done (before logging)<input class="field" name="sdate" type="date" value="${esc(x.start?.date || '')}"></label>
+      <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>
+    </div>
+    <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="Oil type and amount, filter part number…">${esc(x.notes || '')}</textarea></label>
+    <p class="small faint" style="margin:0">Logging the job in the service history (<b>Log done</b>) resets it. <b>Last done (before logging)</b> is for work done before you kept records here.</p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${x.id ? 'Save' : 'Add'}</button></div></form>`);
+  const pp = partPicker({ value: x.part || '', placeholder: 'Car part (optional)' });
+  $('#sf-part', f).append(pp);
+  f.read = () => ({ title: f.title.value.trim(), miles: numOf(f.miles.value) ?? '', months: numOf(f.months.value) ?? '', part: pp.value || null, notes: f.notes.value.trim(),
+    start: f.sdate.value || numOf(f.smiles.value) != null ? { date: f.sdate.value, mileage: numOf(f.smiles.value) ?? '' } : null });
+  return f;
+}
+function editSched(x) {
+  openModal(x.id ? 'Edit maintenance item' : 'Add maintenance item', '<div id="sf"></div>');
+  const f = schedForm(x);
+  $('#sf').append(f);
+  $('[data-a=cancel]', f).onclick = closeModal;
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    const v = f.read();
+    if (!v.title) return;
+    if (x.id) ws.updateSched(x.id, v); else ws.addSched(v);
+    closeModal();
+    refreshMaint();
+  };
+}
+function refreshMaint() {
+  const cur = state.tabs.find(t => t.id === state.active);
+  if (cur && ['maint', 'history'].includes(cur.type)) renderDoc(cur);
+  if (state.left === 'history') renderLeft();
+}
+export function renderMaint(el, t) {
+  const rows = schedList(), ro = !canEdit();
+  const n = (st) => rows.filter(r => r.s.st === st).length;
+  const have = new Set(ws.schedule.map(x => x.title.toLowerCase()));
+  const parts = new Set(carParts().map(p => p.id));
+  const presets = SCHED_PRESETS.filter(([title, , , part]) => !have.has(title.toLowerCase()) && (!part || parts.has(part)))
+    .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
+  el.innerHTML = `<div class="hist maint">
+    <h1>Maintenance · ${esc(car.name)}</h1>
+    <div class="shop-summary">
+      <div class="stat ${n('overdue') ? 'mt-bad' : ''}"><b>${n('overdue')}</b><span>overdue</span></div>
+      <div class="stat ${n('soon') ? 'mt-warn' : ''}"><b>${n('soon')}</b><span>due soon</span></div>
+      <div class="stat"><b>${n('ok')}</b><span>OK</span></div>
+      <div class="stat"><b>${n('unknown')}</b><span>not logged yet</span></div>
+      <form class="stat mt-odo" id="mt-odo"><b><input class="field" name="odo" inputmode="numeric" value="${esc(numOf(car.mileage) != null ? numOf(car.mileage).toLocaleString() : '')}" placeholder="—" ${ro ? 'disabled' : ''}></b><span>odometer (mi) · Enter to save</span></form>
+    </div>
+    ${rows.length ? `<table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
+      <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
+      <td class="small">${esc(everyText(x))}</td>
+      <td class="small">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
+      <td class="small">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
+      <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
+      <td style="text-align:right;white-space:nowrap">${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
+    ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
+    ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
+      <div class="chips">${presets.map(([title, mi, mo, part], i) => `<button class="btn sm" data-pre="${i}">+ ${esc(title)} <span class="faint">${esc(everyText({ miles: mi, months: mo }))}</span></button>`).join('')}</div></div>` : ''}`}
+  </div>`;
+  const odo = $('#mt-odo', el);
+  odo.onsubmit = (e) => {
+    e.preventDefault();
+    const v = numOf(odo.odo.value);
+    if (v == null) return;
+    car.mileage = String(v);
+    carChanged();
+    renderMaint(el, t);
+    toast(`Odometer: ${v.toLocaleString()} mi`);
+  };
+  $$('tr[data-id]', el).forEach(tr => {
+    const x = ws.schedItem(tr.dataset.id);
+    const b = (a) => $(`[data-a=${a}]`, tr);
+    if (b('log')) b('log').onclick = () => logSched(x);
+    if (b('edit')) b('edit').onclick = () => editSched(x);
+    if (b('del')) b('del').onclick = () => { ws.deleteSched(x.id); renderMaint(el, t); trashed(x.id, `“${x.title}”`); };
+  });
+  $$('[data-h]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); openHistory({ focus: a.dataset.h }); });
+  $$('[data-p]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); selectPart(a.dataset.p, { focus: true }); });
+  if (ro) return;
+  $('#mt-add', el).onclick = () => editSched({});
+  $$('[data-pre]', el).forEach(b => b.onclick = () => {
+    const [title, miles, months, part] = presets[+b.dataset.pre];
+    ws.addSched({ title, miles, months, part: parts.has(part) ? part : null });
+    renderMaint(el, t);
+  });
+}
