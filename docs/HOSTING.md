@@ -87,6 +87,8 @@ The setup code keeps a stranger who finds the URL before you from claiming the a
 
 ## 7. Add your buddies and share cars
 - **Accounts**: your name (top right) → **Manage accounts** → add a user name + temporary password and send it to them. They change it under their name → **Change password**. Admins can reset passwords and promote other admins.
+  Easier: **Manage accounts › Invites** → tick roles → **Make invite link**, and send the link. It works once (1-30 days) and the person
+  picks their own name and password. Copy it straight away; it isn't shown again (only a hash is stored). Withdraw unused links there.
 - **Sharing**: open a car → **Properties → Car tab → Sharing** → pick the person and **Can edit** or **View only**. It appears in their **Garage** menu as "shared by you".
   - **Can edit**: notes, checklists, shopping list, service history, paint and details.
   - **View only**: they can look at everything but nothing they change is saved.
@@ -117,7 +119,26 @@ Names and password hashes (scrypt, never plain text) live in `data/accounts.json
 Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Portainer → **Stacks → garage → Editor → Update the stack** with **Re-pull image** switched on. Data and manuals are untouched.
 
 ## Backups
-Back up the NAS `garage/data` folder (Hyper Backup, snapshots…). It holds every account, car, note, list, project, history entry and toolbox. The `manuals` folder can always be rebuilt from the LEMON zips.
+Peeg makes its own backup about once a day: a zip of everything people made (accounts, cars, notes, lists, projects, history, photos,
+toolboxes, groups, fun stats) named `peeg-YYYY-MM-DD-HHMMSS.zip`, kept 30 days (always the newest 3). Left out: the search index, store
+catalog caches and sign-ins (rebuilt / everyone signs in again after a restore). Admins see them under **Manage accounts › Backups**, with
+**Back up now** and **Download**.
+
+By default they're in `garage/data/backups`, on the same disk as the data. Better: point them at another disk or share in the stack
+(uncomment in `docker-compose.yml`):
+```yaml
+    environment:
+      GARAGE_BACKUPS: /backups          # or "off"
+      GARAGE_BACKUP_DAYS: "30"
+    volumes:
+      - /volume2/backups/peeg:/backups  # a folder uid 1000 (or your user:) can write
+```
+**Restore:** stop the stack, unzip the backup over `garage/data` (it holds `accounts.json`, `cars/`, `users/`…), start the stack. Everyone
+signs in again. NAS-level backups of `garage/data` (Hyper Backup, snapshots…) are still a good idea too. The `manuals` folder can always be
+rebuilt from the LEMON zips.
+
+**Offline at the car** needs the site over https (garage.frankbrown.it is): browsers only run the offline helper (`sw.js`) on https or
+localhost, so `http://<NAS-IP>:8765` works but not offline.
 
 ## Optional extra protection
 - Peeg sends `http://garage.frankbrown.it` to `https://` itself. Cloudflare can do it at the edge too: **SSL/TLS → Edge Certificates →

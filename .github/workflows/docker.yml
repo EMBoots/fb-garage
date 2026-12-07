@@ -1,10 +1,12 @@
-# Builds the Garage container image on every push to main and publishes it to GitHub's
-# container registry as ghcr.io/<owner>/<repo>:latest (for Intel/AMD and ARM NAS boxes).
+# Runs the tests (tests/, python -m unittest), then builds the Garage container image on every push to main and publishes
+# it to GitHub's container registry as ghcr.io/<owner>/<repo>:latest (for Intel/AMD and ARM NAS boxes). Pull requests only
+# run the tests. A failing test stops the image from being built, so the NAS never pulls a broken one.
 name: Build container image
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -12,7 +14,19 @@ permissions:
   packages: write
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
   build:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

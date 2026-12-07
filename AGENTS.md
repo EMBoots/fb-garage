@@ -40,5 +40,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   buys, sells, cashes out or trades funnybucks. Game state stays on the server (the client never gets the shoe or the hole card).
 - **Testing with accounts:** run a second server on a *copy* of the data (`GARAGE_DATA`, `GARAGE_PORT=8767`), never on the owner's real data folder; read the setup code from its log.
 - **Deployment:** Docker (`Dockerfile`, `docker-compose.yml` with Cloudflare Tunnel), image built by `.github/workflows/docker.yml` to ghcr.io; owner guide in `docs/HOSTING.md`.
-- **Testing:** there are no automated tests. Verify in a browser (HANDOFF §13). After JS changes, hard-reload (Ctrl+F5).
+- **Testing:** `python -m unittest discover -s tests -v` (stdlib unittest, ~15 s; CI runs it before building the image). `tests/_env.py`
+  points `GARAGE_DATA` at a temp folder before anything is imported, so tests never touch real data; add tests there for server / store
+  changes. The UI has no automated tests: verify in a browser (HANDOFF §13), and hard-reload (Ctrl+F5) after JS changes. The Claude app's
+  browser pane can't register service workers, so test `app/sw.js` another way (HANDOFF §11).
+- **Offline / trash:** `app/sw.js` keeps copies of GET answers (network first); add new private or polling endpoints to its `SKIP` list.
+  Deletes go to the car's trash (`ws._trash`); files of deleted things are only removed when they leave the trash (`dropTrashFiles`).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

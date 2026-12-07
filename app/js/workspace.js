@@ -3,7 +3,10 @@
 // in between, the server merges the two versions and sends the result back.
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects'];
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash'];
+// what can go to the trash (and come back): collection → what to call it
+export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo' };
+export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
 
@@ -13,25 +16,50 @@ export class Workspace extends EventTarget {
     this.car = car;
     this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
     this.status = 'loading';
     this.pollTimer = null;
   }
+  // ---- offline (owner request 37): edits not yet saved are also kept in this browser (localStorage 'peeg:pending:<car>')
+  // until the server has them. Opening the car again (even with no connection) picks them up; they're sent as a save
+  // from the revision they started from, so the server merges them with whatever others saved in between.
+  get _pendKey() { return 'peeg:pending:' + this.car.id; }
+  _pending() { try { return JSON.parse(localStorage.getItem(this._pendKey) || 'null'); } catch { return null; } }
+  _keepPending() {
+    try { localStorage.setItem(this._pendKey, JSON.stringify({ rev: this.rev, doc: this.data, at: now(), by: this.me })); } catch { /* full: the save still runs */ }
+  }
+  _dropPending() { try { localStorage.removeItem(this._pendKey); } catch { /* ignore */ } }
+  get hasPending() { return !!this._pending(); }
   async load() {
+    const pend = this._pending();
     try {
       const r = await fetch(this.base + '/workspace');
       if (!r.ok) throw new Error((await r.json()).error);
+      this.cached = r.headers.get('X-Peeg-Cache') === '1';   // the service worker's last copy: no connection
       const d = await r.json();
       this.readOnly = d.role === 'view';
       delete d.role;
       this._adopt(d);
-      if (!this.readOnly && !this.data.notes.length && !this.data.checklists.length && !this.data.shopping.length && !this.data.history.length && !this.data.seeded) this._seed();
-      this._setStatus(this.readOnly ? 'readonly' : 'saved');
+      if (pend && pend.by === this.me && !this.readOnly) {
+        // edits from a visit that couldn't save: send them (merged by the server) or keep holding them while offline
+        this._adopt({ ...pend.doc, rev: pend.rev || 0 });
+        this._setStatus('unsaved');
+        if (!this.cached) await this.save(); else this._setStatus('offline');
+      } else {
+        if (pend) this._dropPending();
+        if (!this.readOnly && !this.cached && !this.data.notes.length && !this.data.checklists.length && !this.data.shopping.length && !this.data.history.length && !this.data.seeded) this._seed();
+        this._setStatus(this.cached ? 'offline' : this.readOnly ? 'readonly' : 'saved');
+      }
     } catch (e) {
+      if (pend && pend.by === this.me) this._adopt({ ...pend.doc, rev: pend.rev || 0 });
       this._setStatus('offline');
+    }
+    if (!this._onOnline) {
+      this._onOnline = () => { if (['offline', 'error', 'unsaved'].includes(this.status) && !this.readOnly && this.hasPending) this.save(); };
+      window.addEventListener('online', this._onOnline);
     }
     return this;
   }
@@ -47,8 +75,13 @@ export class Workspace extends EventTarget {
     clearInterval(this.pollTimer);
     this.pollTimer = setInterval(async () => {
       if (document.hidden || ['unsaved', 'saving'].includes(this.status)) return;
+      if (this.hasPending && !this.readOnly) {   // a save that didn't get through (no connection): try again, never load over it
+        if (navigator.onLine !== false) this.save();
+        return;
+      }
       try {
         const { rev } = await fetch(this.base + '/rev').then(r => r.json());
+        if (this.status === 'offline') this._setStatus(this.readOnly ? 'readonly' : 'saved');   // back online
         if (rev > this.rev) {
           const d = await fetch(this.base + '/workspace').then(r => r.json());
           if (['unsaved', 'saving'].includes(this.status)) return;
@@ -60,8 +93,48 @@ export class Workspace extends EventTarget {
       } catch { /* offline for a moment */ }
     }, ms);
   }
-  stopSync() { clearInterval(this.pollTimer); clearTimeout(this.saveTimer); }
+  stopSync() { clearInterval(this.pollTimer); clearTimeout(this.saveTimer); if (this._onOnline) window.removeEventListener('online', this._onOnline); this._onOnline = null; }
   _tomb(id) { this.data.deleted ||= {}; this.data.deleted[id] = now(); }
+  /** keep a copy of a deleted record for TRASH_DAYS so it can be put back (extra: e.g. the items a project had) */
+  _trash(kind, rec, extra = {}) {
+    if (!rec) return;
+    const tid = 't-' + rec.id;
+    this.data.trash = [{ id: tid, kind, rec: JSON.parse(JSON.stringify(rec)), at: now(), by: this.me, updated: now(), ...extra }, ...this.trash.filter(x => x.id !== tid)];
+    delete this.data.deleted[tid];
+  }
+  get trash() { return (this.data.trash ||= []); }
+  /** put a trashed record back (with a fresh `updated`, which also lifts its tombstone on the server) */
+  restore(tid) {
+    const t = this.trash.find(x => x.id === tid);
+    if (!t || !TRASHABLE[t.kind]) return null;
+    const rec = { ...t.rec, updated: now() };
+    const list = (this.data[t.kind] ||= []);
+    if (!list.some(x => x.id === rec.id)) list.unshift(rec);
+    delete this.data.deleted[rec.id];
+    if (t.kind === 'projects') for (const [k, ids] of Object.entries(t.links || {})) for (const it of this.data[k] || []) if (ids.includes(it.id) && !it.project) { it.project = rec.id; it.updated = now(); }
+    this.data.trash = this.trash.filter(x => x.id !== tid);
+    this._tomb(tid);
+    this.changed(t.kind);
+    return rec;
+  }
+  /** delete for good; returns the entry (its files can go then) */
+  forget(tid) {
+    const t = this.trash.find(x => x.id === tid);
+    this.data.trash = this.trash.filter(x => x.id !== tid);
+    this._tomb(tid);
+    this.changed('trash');
+    return t;
+  }
+  /** entries older than TRASH_DAYS, taken out of the trash */
+  purgeTrash() {
+    const cut = new Date(Date.now() - TRASH_DAYS * 864e5).toISOString();
+    const old = this.trash.filter(x => (x.at || '') < cut);
+    if (!old.length || this.readOnly) return [];
+    old.forEach(x => this._tomb(x.id));
+    this.data.trash = this.trash.filter(x => !old.includes(x));
+    this.changed('trash');
+    return old;
+  }
   _seed() {
     const c = this.car;
     this.data.seeded = true;
@@ -102,6 +175,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
       return;
     }
     this.dispatchEvent(new CustomEvent('change', { detail: kind }));
+    this._keepPending();
     this._setStatus('unsaved');
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 600);
@@ -110,9 +184,13 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     if (this.readOnly) return;
     try {
       this._setStatus('saving');
-      const r = await fetch(this.base + '/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: this.rev, doc: this.data }) });
+      const sent = JSON.stringify({ rev: this.rev, doc: this.data });
+      let r;
+      try { r = await fetch(this.base + '/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: sent }); }
+      catch { this._keepPending(); this._setStatus('offline'); return; }   // no connection: kept here, sent later
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
+      if (this.status === 'saving') this._dropPending(); else this._keepPending();   // edited again while saving: keep the newer copy
       if (j.merged) {
         // someone else saved in between: take the merged version (it includes our edits)
         this._adopt(j.merged);
@@ -142,6 +220,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.changed('notes');
   }
   deleteNote(id) {
+    this._trash('notes', this.note(id));
     this._tomb(id);
     this.data.notes = this.data.notes.filter(n => n.id !== id);
     this.changed('notes');
@@ -172,6 +251,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateChecklist(cid, {});
   }
   deleteChecklist(id) {
+    this._trash('checklists', this.checklist(id));
     this._tomb(id);
     this.data.checklists = this.data.checklists.filter(c => c.id !== id);
     this.changed('checklists');
@@ -203,6 +283,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateHistory(id, {});
   }
   deleteHistory(id) {
+    this._trash('history', this.history.find(x => x.id === id));
     this._tomb(id);
     this.data.history = this.history.filter(x => x.id !== id);
     this.changed('history');
@@ -236,6 +317,9 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateProject(id, {});
   }
   deleteProject(id) {
+    const links = {};
+    for (const k of PROJECT_LINKS) links[k] = (this.data[k] || []).filter(it => it.project === id).map(it => it.id);
+    this._trash('projects', this.project(id), { links });
     this._tomb(id);
     this.data.projects = this.projects.filter(p => p.id !== id);
     for (const k of PROJECT_LINKS) for (const it of this.data[k] || []) if (it.project === id) { it.project = null; it.updated = now(); }
@@ -308,9 +392,67 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.changed('shopping');
   }
   deleteShop(id) {
+    this._trash('shopping', this.data.shopping.find(s => s.id === id));
     this._tomb(id);
     this.data.shopping = this.data.shopping.filter(s => s.id !== id);
     this.changed('shopping');
+  }
+
+  // ---- maintenance schedule: things done every N miles / months; history entries with `sched: [id]` count as done
+  get schedule() { return (this.data.schedule ||= []); }
+  schedItem(id) { return this.schedule.find(x => x.id === id); }
+  addSched(fields = {}) {
+    const x = { id: uid(), title: 'Maintenance', part: null, miles: '', months: '', notes: '', start: null, created: now(), updated: now(), ...fields };
+    this.schedule.push(x);
+    this.changed('schedule');
+    return x;
+  }
+  updateSched(id, fields) {
+    const x = this.schedItem(id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('schedule');
+  }
+  deleteSched(id) {
+    this._trash('schedule', this.schedItem(id));
+    this._tomb(id);
+    this.data.schedule = this.schedule.filter(x => x.id !== id);
+    this.changed('schedule');
+  }
+  /** done history entries that count for a schedule item, newest first */
+  schedDone(id) { return this.historySorted().filter(e => e.status === 'done' && (e.sched || []).includes(id)); }
+
+  // ---- photos on parts, notes and checklist steps (the files are in the car's files folder)
+  get photos() { return (this.data.photos ||= []); }
+  photosFor(where) {
+    return this.photos.filter(p => Object.entries(where).every(([k, v]) => p[k] === v)).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
+  }
+  addPhoto(fields) {
+    const p = { id: uid(), file: '', thumb: null, view: null, name: '', caption: '', part: null, note: null, checklist: null, step: null, by: this.me, created: now(), updated: now(), ...fields };
+    this.photos.push(p);
+    this.changed('photos');
+    return p;
+  }
+  updatePhoto(id, fields) {
+    const p = this.photos.find(x => x.id === id);
+    if (!p) return;
+    Object.assign(p, fields, { updated: now() });
+    this.changed('photos');
+  }
+  /** take photos out for good (no trash: their note / checklist left the trash); returns them so their files can go */
+  dropPhotos(pred) {
+    const gone = this.photos.filter(pred);
+    if (!gone.length) return [];
+    gone.forEach(x => this._tomb(x.id));
+    this.data.photos = this.photos.filter(x => !gone.includes(x));
+    this.changed('photos');
+    return gone;
+  }
+  deletePhoto(id) {
+    this._trash('photos', this.photos.find(x => x.id === id));
+    this._tomb(id);
+    this.data.photos = this.photos.filter(x => x.id !== id);
+    this.changed('photos');
   }
 }
 

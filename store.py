@@ -32,7 +32,7 @@ _lock = threading.RLock()
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 CAR_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 ROLES = ("edit", "view")
-COLLECTIONS = ("notes", "checklists", "shopping", "history", "projects")
+COLLECTIONS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos", "trash")
 SESSION_DAYS = 30
 
 DEFAULT_CAR = {
@@ -410,6 +410,81 @@ def delete_user(name, by):
     end_sessions_for(name)
 
 
+# ================================================================ invite links (owner request 37)
+# accounts.json "invites": { sha256(token): { id, by, created, expires (epoch s), roles, note, used, usedBy } }. Only the hash of
+# the link's token is kept, so reading the file doesn't give working links. One link = one account; it lasts INVITE_DAYS.
+INVITE_DAYS = 7
+
+
+def _invite_view(rec):
+    return {k: rec.get(k) for k in ("id", "by", "created", "expires", "roles", "note", "used", "usedBy")}
+
+
+def create_invite(by, roles=(), days=INVITE_DAYS, note=""):
+    """-> (token, invite). The token is shown once (in the link); only its hash is stored."""
+    token = secrets.token_urlsafe(24)
+    try:
+        days = max(1, min(30, int(days)))
+    except (TypeError, ValueError):
+        days = INVITE_DAYS
+    with _lock:
+        acc = _accounts()
+        known = _roles(acc)
+        roles = sorted({str(x) for x in (roles or [])})
+        if any(x not in known for x in roles):
+            raise Denied("unknown role")
+        inv = acc.setdefault("invites", {})
+        t = time.time()
+        for k in [k for k, v in inv.items() if (v.get("used") or v.get("expires", 0) < t) and v.get("expires", 0) < t - 30 * 86400]:
+            del inv[k]   # used / expired links are listed for a month, then dropped
+        rec = {"id": secrets.token_hex(5), "by": norm_user(by), "created": now(), "expires": int(t + days * 86400), "roles": roles,
+               "note": " ".join(str(note or "").split())[:80], "used": None, "usedBy": None}
+        inv[_tok_hash(token)] = rec
+        write_json(p("accounts.json"), acc)
+    return token, _invite_view(rec)
+
+
+def list_invites():
+    return sorted((_invite_view(v) for v in _accounts().get("invites", {}).values()), key=lambda x: x["created"] or "", reverse=True)
+
+
+def revoke_invite(iid):
+    with _lock:
+        acc = _accounts()
+        inv = acc.get("invites", {})
+        k = next((k for k, v in inv.items() if v.get("id") == iid), None)
+        if not k:
+            raise Denied("no such invite")
+        del inv[k]
+        write_json(p("accounts.json"), acc)
+
+
+def _open_invite(acc, token):
+    rec = acc.get("invites", {}).get(_tok_hash(str(token or "")))
+    if not rec or rec.get("used") or rec.get("expires", 0) < time.time():
+        raise Denied("this invite link isn't valid any more (it was used, it expired or it was withdrawn). Ask for a new one.")
+    return rec
+
+
+def invite_info(token):
+    rec = _open_invite(_accounts(), token)
+    return {"ok": True, "by": rec["by"], "expires": rec["expires"]}
+
+
+def accept_invite(token, name, password, display=""):
+    """Creates the account an invite link is for (with the invite's roles) and uses the link up. -> user name"""
+    with _lock:
+        _open_invite(_accounts(), token)
+        name = create_user(name, password, display=display)
+        acc = _accounts()
+        rec = acc["invites"][_tok_hash(str(token))]
+        rec["used"], rec["usedBy"] = now(), name
+        if rec.get("roles"):
+            acc["users"][name]["roles"] = [x for x in rec["roles"] if x in _roles(acc)]
+        write_json(p("accounts.json"), acc)
+    return name
+
+
 # ================================================================ sessions
 def _tok_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -669,7 +744,9 @@ def merge(server_doc, incoming, collections=COLLECTIONS):
     for k, ts in (incoming.get("deleted") or {}).items():
         deleted[k] = max(ts, deleted.get(k, ""))
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 90 * 86400))
-    out["deleted"] = {k: v for k, v in deleted.items() if v >= cutoff}
+    deleted = {k: v for k, v in deleted.items() if v >= cutoff}
+    _undelete(deleted, (server_doc, incoming), collections)
+    out["deleted"] = deleted
     for c in collections:
         srv = {x.get("id"): x for x in server_doc.get(c, [])}
         inc = {x.get("id"): x for x in incoming.get(c, [])}
@@ -684,6 +761,16 @@ def merge(server_doc, incoming, collections=COLLECTIONS):
     return out
 
 
+def _undelete(deleted, docs, collections=COLLECTIONS):
+    """A record saved after its tombstone (restored from the trash) is back: its tombstone goes."""
+    for d in docs:
+        for c in collections:
+            for x in d.get(c) or []:
+                i = x.get("id") if isinstance(x, dict) else None
+                if i in deleted and _stamp(x) > deleted[i]:
+                    del deleted[i]
+
+
 def put_workspace(user, car_id, doc, base_rev):
     """Save a workspace. Returns (rev, merged_doc_or_None). merged_doc is set when others changed it meanwhile."""
     with _lock:
@@ -692,11 +779,16 @@ def put_workspace(user, car_id, doc, base_rev):
         if base_rev is not None and int(base_rev) == int(cur["rev"]):
             new, merged = dict(doc), None
             new["deleted"] = {**cur.get("deleted", {}), **(doc.get("deleted") or {})}
+            _undelete(new["deleted"], (doc,))
         else:
             new = merge(cur, doc)
             merged = new
         new["rev"] = int(cur["rev"]) + 1
         write_json(os.path.join(car_dir(car_id), "workspace.json"), new)
+        try:   # who changed what (the car's activity feed); never fail a save over it
+            log_activity(car_id, norm_user(user), workspace_changes(cur, new))
+        except Exception as e:
+            print(f"[activity] {car_id}: {e}", flush=True)
         if merged is not None:
             merged["rev"] = new["rev"]
         try:   # bought tools / shared parts go into the buyer's toolbox even if the buyer never opens this car
@@ -704,6 +796,77 @@ def put_workspace(user, car_id, doc, base_rev):
         except Exception as e:   # never fail a workspace save over this
             print(f"[toolbox] import for {car_id} failed: {e}", flush=True)
         return new["rev"], merged
+
+
+# ================================================================ activity (owner request 37)
+# data/cars/<car>/activity.json: [{ at, user, kind, action, id, title, detail, n }] oldest first, at most ACTIVITY_MAX. Worked out
+# from each workspace save (what that save added / changed / deleted / put back). The same person changing the same thing again
+# within ACTIVITY_MERGE seconds updates their last entry (n = how many saves) instead of adding one per keystroke.
+ACTIVITY_MAX = 500
+ACTIVITY_MERGE = 30 * 60
+ACTIVITY_KINDS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos")
+_SHOP_ST = {"need": "to buy", "ordered": "ordered", "have": "got it"}
+
+
+def activity_path(car_id):
+    return os.path.join(car_dir(car_id), "activity.json")
+
+
+def _act_title(x):
+    return " ".join(str(x.get("title") or x.get("name") or x.get("caption") or "").split())[:120]
+
+
+def _act_detail(kind, old, new):
+    if kind == "checklists" and isinstance(new.get("items"), list):
+        a = sum(1 for i in old.get("items") or [] if isinstance(i, dict) and i.get("done"))
+        b = sum(1 for i in new["items"] if isinstance(i, dict) and i.get("done"))
+        if b != a:
+            return f"{b} of {len(new['items'])} steps done"
+    if old.get("status") != new.get("status") and new.get("status"):
+        return _SHOP_ST.get(new["status"], str(new["status"])) if kind == "shopping" else str(new["status"])
+    return ""
+
+
+def workspace_changes(old, new):
+    """[(kind, action, id, title, detail)] between two workspace documents."""
+    out = []
+    was_trashed = {str(x.get("id", ""))[2:] for x in old.get("trash") or [] if isinstance(x, dict)}
+    for kind in ACTIVITY_KINDS:
+        a = {x.get("id"): x for x in old.get(kind) or [] if isinstance(x, dict) and x.get("id")}
+        b = {x.get("id"): x for x in new.get(kind) or [] if isinstance(x, dict) and x.get("id")}
+        for i, x in b.items():
+            if i not in a:
+                out.append((kind, "restored" if i in was_trashed else "added", i, _act_title(x), ""))
+            elif _stamp(x) != _stamp(a[i]):
+                out.append((kind, "changed", i, _act_title(x), _act_detail(kind, a[i], x)))
+        for i, x in a.items():
+            if i not in b:
+                out.append((kind, "deleted", i, _act_title(x), ""))
+    return out
+
+
+def log_activity(car_id, user, changes, at=None):
+    if not changes:
+        return
+    at = at or now()
+    t = time.time()
+    path = activity_path(car_id)
+    log = read_json(path, [])
+    log = log if isinstance(log, list) else []
+    for kind, action, i, title, detail in changes:
+        last = next((e for e in reversed(log[-40:]) if e.get("id") == i and e.get("user") == user), None)
+        if last and action == "changed" and last.get("action") in ("added", "changed") and t - last.get("t", 0) < ACTIVITY_MERGE:
+            last.update(at=at, t=t, title=title or last.get("title", ""), n=last.get("n", 1) + 1)
+            if detail:
+                last["detail"] = detail
+            continue
+        log.append({"at": at, "t": t, "user": user, "kind": kind, "action": action, "id": i, "title": title, "detail": detail, "n": 1})
+    write_json(path, log[-ACTIVITY_MAX:], backup=False)
+
+
+def get_activity(car_id, limit=100):
+    log = read_json(activity_path(car_id), [])
+    return [{k: v for k, v in e.items() if k != "t"} for e in reversed(log if isinstance(log, list) else [])][:max(1, min(ACTIVITY_MAX, int(limit)))]
 
 
 def workspace_rev(car_id):

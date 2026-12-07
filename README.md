@@ -204,6 +204,54 @@ Post-its sit in a row along the bottom of the 3D view, and dialogs fill the scre
 - **iPhone**: websites can't join the iOS Share menu, so make a Shortcut: **Show in Share Sheet** (URLs, Safari pages) → **URL Encode** the
   input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Peeg*.
 
+## Maintenance schedule
+**Garage › Maintenance schedule** (also the button on the Service history page) lists the jobs you repeat, each with an interval in miles
+and / or months: start from the common ones (oil, tire rotation, brakes, filters, fluids, plugs, belt… shown for the parts your car has) or add
+your own. Each shows when it was last done, when it's next due and whether it's **Overdue**, **Due soon** (within 10 % of its miles, at least
+300, or 30 days) or OK. **Log done** opens a service history entry ticked as counting for that item; any history entry can count for one
+or more items (**Counts as** in the job form). For work done before you kept records, fill in **Last done (before logging)**. Keep the
+odometer current at the top of the page (logging a job with a higher mileage also raises it). Due items show on the left of Service history
+and on the part's service-history post-it.
+
+## Safety recalls
+**Garage › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
+campaign: the part of the car it's about, the risk, the fix, and warnings like *Don't drive* or *Park outside*. Mark each one **Fixed** or
+**Doesn't apply**, or **Log the fix** in the service history (it's marked fixed when the job is saved as done). The list is by model, so
+not every recall covers your exact car; with a VIN in Car settings there's a link to check which are still open on nhtsa.gov.
+
+## Photos
+Add photos to a **part** (Part tab › Photos), a **note** (under its title) or a **checklist step** (the camera button on the step). On a phone
+this offers the camera. Click a thumbnail for the viewer: arrows to page through, a caption, the original, Delete.
+
+## Job sheet
+**Job sheet** on a project page (or **Print** on a checklist) makes a printable sheet to take to the car: steps with tick boxes, parts with
+part numbers and where they're from, tools, notes, blank lines, and optionally the full manual pages.
+
+## Trash
+Deleting a note, checklist, shopping item, history entry, project, maintenance item or photo moves it to the car's **trash** (the message has
+**Undo**). **Garage › Trash…** puts things back or deletes them for good; after 30 days they go by themselves (with their photos and files).
+
+## Offline at the car
+Peeg keeps a copy of what you open, so with a bad or no connection at the car the pages, car, notes, checklists, manual pages and photos you
+looked at before still open. Changes you make offline are kept on the device (the save state says **Offline · kept here**) and sent when the
+connection is back; if someone else changed the car meanwhile, both sets of changes are merged. Signing out deletes the offline copies.
+(It needs the site over https, like garage.frankbrown.it, or localhost.)
+
+## Activity and invites
+**Garage › Activity…** shows who added, changed or deleted what on the car (quick edits to the same thing count as one); on a shared car the
+last few are also under Car settings › Recent activity. Admins can send **invite links** (Manage accounts › Invites): a link that works once,
+for 1-30 days, lets someone make their own account (they pick the name and password) with the roles you ticked.
+
+## Backups
+The server backs up everything people made (accounts, cars, lists, history, photos, toolboxes, groups, fun stats) about once a day to
+`data/backups/` (or `GARAGE_BACKUPS`) and keeps 30 days (`GARAGE_BACKUP_DAYS`). Admins see them, can back up now and download them in
+Manage accounts › Backups. Restore: stop Peeg, unzip a backup over the data folder, start it.
+
+## Tests
+`python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
+the activity feed, invite links, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+GitHub Actions runs them before every image build; a failing test stops the build.
+
 ## Fun stuff
 **Help › Fun stuff** (at the bottom; only for accounts with the **Blackjack** role, and admins) has **bot blackjack** against "Dealer bot",
 played for **funnybucks**: play money that can't be bought, cashed out or traded. Every account starts with **1,000**, and **Claim 100**
@@ -229,7 +277,9 @@ data/users/<user>/fun.json                that person's funnybucks, blackjack st
 data/groups.json                          groups of people who share tools (an admin can give a group roles)
 data/logins.json                          sign-in log (time, name, worked or not, IP, browser; kept 90 days)
 data/site.json                            who runs the site + contact, shown on the Privacy & terms page
-data/cars/<car>/files/                    photos / PDFs attached to service history entries (+ index.json)
+data/cars/<car>/files/                    photos / PDFs (service history, parts, notes, checklist steps) (+ index.json)
+data/cars/<car>/activity.json             who added / changed / deleted what on that car (last 500)
+data/backups/peeg-<date>-<time>.zip       daily backups (GARAGE_BACKUPS / GARAGE_BACKUP_DAYS)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account, or give to a whole group
