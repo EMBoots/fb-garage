@@ -1,9 +1,11 @@
 // maint: split out of main.js (owner request 38); shared helpers and state come from main.js
-import { $, $$, canEdit, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { $, $$, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 import { partPicker } from './shopping.js';
 import { overdue } from './projects.js';
 import { trashed } from './trash.js';
+import { openSpending } from './spending.js';
+import { serviceRecordDialog } from './records.js';
 
 // ================================================================ maintenance schedule (owner request 37)
 // Items repeat every N miles and / or M months; the newest done history entry that counts for an item (`sched: [id]`) is its
@@ -103,7 +105,9 @@ export function renderMaint(el, t) {
   const presets = SCHED_PRESETS.filter(([title, , , part]) => !have.has(title.toLowerCase()) && (!part || parts.has(part)))
     .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
   el.innerHTML = `<div class="hist maint">
-    <h1>Maintenance · ${esc(car.name)}</h1>
+    <div class="row mt-top"><h1>Maintenance · ${esc(car.name)}</h1><span class="spacer"></span>
+      <button class="btn sm" id="mt-spend">${ic('coin')}Spending report</button>
+      <button class="btn sm" id="mt-rec" title="The whole service history as one document to print or save as PDF">${ic('page')}Service record (print / PDF)…</button></div>
     <div class="shop-summary">
       <div class="stat ${n('overdue') ? 'mt-bad' : ''}"><b>${n('overdue')}</b><span>overdue</span></div>
       <div class="stat ${n('soon') ? 'mt-warn' : ''}"><b>${n('soon')}</b><span>due soon</span></div>
@@ -123,6 +127,8 @@ export function renderMaint(el, t) {
     ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
       <div class="chips">${presets.map(([title, mi, mo, part], i) => `<button class="btn sm" data-pre="${i}">+ ${esc(title)} <span class="faint">${esc(everyText({ miles: mi, months: mo }))}</span></button>`).join('')}</div></div>` : ''}`}
   </div>`;
+  $('#mt-spend', el).onclick = openSpending;
+  $('#mt-rec', el).onclick = serviceRecordDialog;
   const odo = $('#mt-odo', el);
   odo.onsubmit = (e) => {
     e.preventDefault();

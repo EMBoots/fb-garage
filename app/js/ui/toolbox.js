@@ -5,11 +5,17 @@ import { $, $$, I, api, car, debounce, esc, extLink, fmtMoney, garage, h, ic, me
 import { fmtDate } from './history.js';
 import { isLink, linkFields, lookupLink } from './shopping.js';
 import { openProject } from './projects.js';
+import { renderShelf, shelfItems } from './shelf.js';
 
 // ================================================================ toolbox
 export function openToolbox(opts = {}) {
   openTab({ id: 'toolbox', type: 'toolbox', title: 'Toolbox' });
   if (opts.focus) setTimeout(() => { const r = $(`#view-doc [data-tool="${opts.focus}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } }, 30);
+  // the spare parts section (opts.shelf = true, or a shopping item id to point at)
+  if (opts.shelf) setTimeout(() => {
+    const r = (typeof opts.shelf === 'string' && $(`#view-doc #tbshelf tr[data-id="${opts.shelf}"]`)) || $('#view-doc #tbshelf');
+    if (r) { r.scrollIntoView({ block: r.tagName === 'TR' ? 'center' : 'start' }); if (r.tagName === 'TR') r.classList.add('flash'); }
+  }, 30);
 }
 /** a toolbox table's From cell: the project / car shopping list it was bought on (or "added by hand"), then the store link */
 const fromCell = (x) => `<td class="small">${x.from ? `${x.from.car === car?.id && x.from.project && ws?.project(x.from.project) ? `<a href="#" data-pj="${esc(x.from.project)}">${esc(x.from.projectTitle || 'project')}</a>` : esc(x.from.projectTitle || '')}${x.from.projectTitle ? '<br>' : ''}<span class="faint">${esc(x.from.carName || '')} shopping list</span>` : '<span class="faint">added by hand</span>'}
@@ -50,7 +56,8 @@ export function renderToolbox(el, t) {
       Share a tool (or your whole toolbox) with a friend and it shows up in their toolbox as yours, so they don't buy it again.
       Make a friend a <b>co-owner</b> of a tool you bought together: it's in both toolboxes and either of you can edit it.
       Put your crew in a <b>group</b> and share tools into it: everyone in it sees them in that group's toolbox.
-      Parts you own together with someone (the ${ic('people')} button on a shopping list item) are listed under <b>Parts owned together</b>, with whose garage they're in.</div>
+      Parts you own together with someone (the ${ic('people')} button on a shopping list item) are listed under <b>Parts owned together</b>, with whose garage they're in.
+      <b>Spare parts</b> for the open car (bought but not fitted yet) are listed under the tools, by where they're kept.</div>
     <div class="shop-summary">
       <div class="stat"><b>${toolbox.tools.length}</b><span>tools</span></div>
       <div class="stat"><b>${fmtMoney(total)}</b><span>paid for them</span></div>
@@ -58,6 +65,7 @@ export function renderToolbox(el, t) {
       ${toolbox.coOwned.length ? `<div class="stat"><b>${toolbox.coOwned.length}</b><span>co-owned with others</span></div>` : ''}
       ${toolbox.seeOnly.length ? `<div class="stat"><b>${toolbox.seeOnly.length}</b><span>shared with you</span></div>` : ''}
       ${toolbox.parts.length ? `<div class="stat"><b>${toolbox.parts.length}</b><span>parts owned together</span></div>` : ''}
+      ${ws ? `<a href="#" class="stat" id="tbshelfgo"><b>${shelfItems().length}</b><span>spare parts for this car</span></a>` : ''}
     </div>
     <form class="tb-add" id="tbadd" autocomplete="off">
       <input name="name" placeholder="Tool (e.g. 3/8 in. torque wrench)" required>
@@ -71,6 +79,7 @@ export function renderToolbox(el, t) {
       <span class="spacer"></span><span class="small">${all.length ? `Whole toolbox shared with <b>${all.map(shareName).map(esc).join(', ')}</b>` : ''}</span><button class="btn sm" id="tbshare">Share toolbox…</button><button class="btn sm" id="tbgroups" title="Make a group for the people you share tools with">Groups…</button></div>
     <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th><th>Shared with</th><th></th></tr></thead><tbody id="tbbody"></tbody></table>
     ${xs.length ? '' : `<div class="empty">${toolbox.tools.length ? 'No tool matches.' : 'No tools yet. Add the ones you own above.'}</div>`}
+    ${ws ? '<div id="tbshelf"></div>' : ''}
     ${parts.length ? `<h3 class="tb-h">Parts owned together</h3>
       <div class="small" style="margin:-4px 0 6px">Parts bought for (or with) someone else: mark them with ${ic('people')} on a shopping list item. They're in each owner's toolbox, even if the car isn't shared.</div>
       <table class="stable"><thead><tr><th>Part</th><th>Owned by</th><th>Kept at</th><th>Paid</th><th>From</th><th></th></tr></thead><tbody id="tbparts"></tbody></table>` : ''}
@@ -84,6 +93,10 @@ export function renderToolbox(el, t) {
     ${theirs.length ? `<h3 class="tb-h">Shared with you</h3>
       <table class="stable"><thead><tr><th>Tool</th><th>Brand</th><th>Bought by</th><th>Got it</th><th>Paid</th><th>From</th><th>Projects</th></tr></thead><tbody id="tbshared"></tbody></table>` : ''}</div>`;
   $('#tbshare', el).onclick = () => shareTools(null);
+  if (ws) {
+    renderShelf($('#tbshelf', el), t);
+    $('#tbshelfgo', el).onclick = (e) => { e.preventDefault(); $('#tbshelf', el).scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  }
   $('#tbgroups', el).onclick = () => manageGroups();
   $$('[data-gshare]', el).forEach(b => b.onclick = () => shareIntoGroup(b.dataset.gshare));
   const form = $('#tbadd', el);
