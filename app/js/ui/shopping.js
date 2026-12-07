@@ -7,7 +7,7 @@ import { amazonUrl, cleanUrl, harborFreightUrl, sourceOf, summitUrl } from '../w
 import { openFinder } from './finder.js';
 import { showPhoneHelp } from './fun.js';
 import { openProject, PSTATUS } from './projects.js';
-import { keptLabel } from './toolbox.js';
+import { openToolbox, placeName } from './toolbox.js';
 import { trashed } from './trash.js';
 
 // ================================================================ shopping
@@ -156,47 +156,46 @@ function toolNote(s, pad) {
     : o.owner ? `<div class="small tb-note warn" style="padding-left:${pad}px">${ic('toolbox')}${esc(o.owner)} shares “${esc(o.name)}” with you</div>`
     : `<div class="small tb-note warn" style="padding-left:${pad}px">${ic('toolbox')}You already have “${esc(o.name)}” in your toolbox</div>`;
 }
-/** where a shopping item is kept: what its toolbox entry says once bought (it can be changed there), else the item's own */
-const shopKept = (s) => { const x = toolbox.tool(Toolbox.shopId(car.id, s.id)); return x ? x.keptAt || '' : s.keptAt || ''; };
+/** where a shopping item is kept: its toolbox entry's location once it's a bought tool (it can be moved there), else the item's `place` */
+const shopPlace = (s) => {
+  const x = s.kind === 'tool' && toolbox.tool(Toolbox.shopId(car.id, s.id));
+  return x ? { loc: x.owner ? x.at || x.loc : toolbox.locOf(x), bin: x.bin || '' } : { loc: s.place || '', bin: s.bin || '' };
+};
 /** a shopping row's "owned together" line: who owns it with the buyer and where it's kept */
 function ownNote(s, pad) {
-  const buyer = s.buyer || car.owner, o = (s.owners || []).filter(u => u !== buyer), kept = shopKept(s);
-  if (!o.length && !kept) return '';
-  return `<div class="small tb-note" style="padding-left:${pad}px">${ic('people')}${o.length ? `Owned together: ${[buyer, ...o].map(youOr).map(esc).join(', ')}` : ''}${kept ? `${o.length ? ' · ' : ''}${esc(keptLabel(kept))}` : ''}${o.length && s.status === 'need' ? ' <span class="faint">(in their toolboxes once it\'s bought)</span>' : ''}</div>`;
+  const buyer = s.buyer || car.owner, o = (s.owners || []).filter(u => u !== buyer), p = shopPlace(s), w = s.status !== 'need' || s.place ? placeName(p.loc, p.bin) : '';
+  if (!o.length && !w) return '';
+  return `<div class="small tb-note" style="padding-left:${pad}px">${ic('people')}${o.length ? `Owned together: ${[buyer, ...o].map(youOr).map(esc).join(', ')}` : ''}${w ? `${o.length ? ' · ' : ''}<a href="#" data-where="${esc(s.id)}">in ${esc(w)}</a>` : ''}${o.length && s.status === 'need' && s.kind === 'tool' ? ' <span class="faint">(in their toolboxes once it\'s bought)</span>' : ''}</div>`;
 }
-/** who owns a shopping item together with its buyer, and whose garage it's kept in */
+/** who owns a shopping item together with its buyer, and which location it's kept in (owner request 40: locations, not "kept at") */
 async function shareShopItem(s, done) {
   const users = (await api('/api/users').catch(() => [])).map(u => u.user);
   const buyer = s.buyer || car.owner;
   const owners = new Set((s.owners || []).filter(u => u !== buyer && users.includes(u)));
-  let kept = shopKept(s);
+  const p = shopPlace(s);
   openModal(`Owned together · ${s.name}`, `<div class="small" style="margin-bottom:6px">Tick who owns this together with <b>${esc(buyer === me.user ? 'you' : buyer)}</b> (${s.status === 'need' ? 'who buys it' : 'who bought it'}).
-    Once it's <b>Ordered</b> or <b>Have it</b> it's in each of your toolboxes${s.kind === 'tool' ? '' : ', under <b>Parts owned together</b>'}, even if the car isn't shared with them.</div>
+    ${s.kind === 'tool' ? 'Once it\'s <b>Ordered</b> or <b>Have it</b> it\'s in each of your toolboxes, even if the car isn\'t shared with them.' : 'Co-owners can move it and see it wherever it\'s kept.'}</div>
     <div class="mlist" id="ssh"></div>
-    <div class="row" style="margin-top:8px;gap:8px"><span>Kept at</span><select class="field" id="ssk" style="width:auto"></select></div>
-    ${toolbox.groups.length ? `<div class="small" style="margin-top:8px">Tick a whole group: ${toolbox.groups.map(g => `<a href="#" data-g="${esc(g.id)}">${esc(g.name)}</a>`).join(' · ')}</div>` : ''}`, true);
-  const save = () => { ws.updateShop(s.id, { owners: [...owners], keptAt: kept }); done(); };
+    <div class="row" style="margin-top:8px;gap:8px"><span>Kept in</span><select class="field" id="ssk" style="width:auto"><option value="">–</option>${toolbox.locs.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select>
+      <span class="small faint">Everyone in that location sees it.</span></div>`, true);
+  const save = (f) => { ws.updateShop(s.id, f); done(); };
+  const sel = $('#ssk');
+  sel.value = toolbox.loc(p.loc) ? p.loc : '';
+  sel.onchange = () => {
+    const x = s.kind === 'tool' && toolbox.tool(Toolbox.shopId(car.id, s.id));
+    if (x) toolbox.placeTool(x, { loc: sel.value, bin: '' });   // a bought tool lives in the toolbox: move it there
+    save({ place: sel.value, bin: '', ...(s.kind === 'tool' ? {} : sel.value ? { shelf: true, loc: '' } : {}) });
+  };
   const draw = () => {
     const box = $('#ssh');
     const others = users.filter(u => u !== buyer);
-    box.innerHTML = others.length ? '' : '<div class="empty">No other accounts yet. An admin can add them under your name › Manage accounts.</div>';
+    box.innerHTML = others.length ? '' : '<div class="empty">No other accounts yet. An admin can add them under Accounts.</div>';
     for (const u of others) {
       const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${owners.has(u) ? 'checked' : ''}><span style="flex:1">${esc(youOr(u))}</span></label>`);
-      $('input', r).onchange = (e) => { if (e.target.checked) owners.add(u); else { owners.delete(u); if (kept === u) kept = ''; } save(); draw(); };
+      $('input', r).onchange = (e) => { if (e.target.checked) owners.add(u); else owners.delete(u); save({ owners: [...owners] }); draw(); };
       box.append(r);
     }
-    const people = [buyer, ...owners];
-    const sel = $('#ssk');
-    sel.innerHTML = `<option value="">–</option>${people.map(u => `<option value="${esc(u)}">${u === me.user ? 'Your place' : esc(u) + "'s"}</option>`).join('')}<option value="floats">Floats between you</option>`;
-    sel.value = people.includes(kept) || kept === 'floats' ? kept : '';
-    sel.onchange = () => { kept = sel.value; save(); };
   };
-  $$('[data-g]', $('#modal-body')).forEach(a => a.onclick = (e) => {
-    e.preventDefault();
-    for (const u of toolbox.group(a.dataset.g)?.members || []) if (u !== buyer) owners.add(u);
-    save();
-    draw();
-  });
   draw();
 }
 export function renderShopping(el, t) {
@@ -371,6 +370,8 @@ export function renderShopping(el, t) {
       renderShopping(el, t);
     };
     $('[data-a=own]', tr).onclick = () => shareShopItem(s, () => renderShopping(el, t));
+    const wh = $('[data-where]', tr);
+    if (wh) wh.onclick = (e) => { e.preventDefault(); openToolbox({ key: s.kind === 'tool' ? `t::${Toolbox.shopId(car.id, s.id)}` : `p:${car.id}:${s.id}` }); };
     const op = $('[data-openpj]', tr);
     if (op) op.onclick = (e) => { e.preventDefault(); openProject(op.dataset.openpj); };
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); trashed(s.id, `“${s.name || 'Item'}”`); };

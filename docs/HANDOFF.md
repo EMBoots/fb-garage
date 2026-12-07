@@ -163,6 +163,16 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     maintenance tab (buttons on the Maintenance page and under the Maintenance card in Quick items); the **spare parts shelf merged into
     the Toolbox** (a section of the Toolbox page + the left Toolbox panel). Those items left the Garage menu, which got a Quick items entry
     (`ui/quick.js`, §7).
+40. **Toolbox by location + a new user-management page.** The owner wanted the toolbox graphical, with sharing by **location** ("me and
+    the guys use each other's tools", a friend's shop, a storage unit) instead of person by person, and roles / permissions to stop being
+    "very clunky" (plus its visual bugs: the dialog jumped between tabs, ragged checkbox rows, misaligned row buttons, squashed permission
+    columns, tables running off phones, Set password through `prompt()`, the admin box changing with no confirmation). Answers: locations
+    can have **no owner**; spare parts stay **tied to their car** but say when they fit another car in the garage; the old sharing is
+    **converted** automatically; non-admins can make **up to 5** locations; any member adds people, renames and edits bins; with an owner
+    only the owner or an admin takes people out. UI from Peeg-styled mocks the owner approved (the first, generic ones "looked like slop").
+    → `locations.py` + `data/locations.json`, the Toolbox page as location cards + a board of bins + a **Details** inspector tab
+    (`ui/toolbox.js`), spare parts with `place` / `bin` / `fits`, and an **Accounts** doc tab (`ui/accounts.js`) with a people table, a
+    person inspector, role cards; groups became admin-only role bundles (§2, §5 Locations, §6, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -208,7 +218,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Blender-style UI: top menus, outliner, properties tabs, viewport header, nav gizmo, status bar w/ coords | done |
 | Collapsible (T / N) + resizable side panels | done |
 | Post-its in viewport with leader lines (notes & checklists yellow, shopping green, service history pale blue) + Pins overlay | done |
-| **Accounts**: sign-in page, first-run setup with a one-time code from the server log (or `GARAGE_ADMIN_USER/PASSWORD`), scrypt hashes, 30-day sessions, login throttling, admin "Manage accounts", change password | done |
+| **Accounts**: sign-in page, first-run setup with a one-time code from the server log (or `GARAGE_ADMIN_USER/PASSWORD`), scrypt hashes, 30-day sessions, login throttling, admin **Accounts** page, change password | done |
 | **Car sharing**: owner + shares (edit / view); shared cars in the Garage menu; view-only enforced server-side; leave a shared car | done |
 | **Multi-user sync**: workspace revisions, server-side merge (union by id, newest wins, tombstones), tabs poll every 8 s | done |
 | **Docker**: Dockerfile, docker-compose.yml (app + cloudflared), GitHub Actions → ghcr.io/emboots/fb-garage (amd64+arm64), `docs/HOSTING.md` | done; image builds on GitHub Actions; deployed on the owner's NAS via Portainer (manuals volume must be writable for uploads) |
@@ -216,22 +226,22 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Manual upload in the app** (Garage › Manuals…): chunked upload, zip check, name suggestion (matches already-registered manuals by folder name), background unpack + index, optional link to the open car; accounts with `manuals.remove` (admins, Manual management) can remove manuals | done (tested with synthetic LEMON-style zips) |
 | **LEMON Manuals inside Peeg** (Garage › Manuals… › Find on LEMON Manuals…): their site in a frame through `/lemon/`, scripts removed; its Download manual goes to the server, installs itself and links to the cars it fits | done (tested against a local stand-in with LEMON's page shapes; not yet against the real site) |
 | **Bulk manual install**: many zips / a folder / drag and drop in Garage › Manuals…, uploaded one at a time, installed straight away with the suggested name (already installed or duplicate → skipped), then linked to every car of yours each manual fits; `tools/add_manual.py <zips or folders>` does the same from a terminal | done (tested with 6 synthetic zips: 4 installed, a duplicate skipped, a non-manual failed; re-upload skipped; CLI batch) |
-| **Roles & permissions**: admin-defined roles (Manage accounts › Roles), per-account role checkboxes, roles on groups (every member gets them); permissions `manuals.upload` (Add manuals) and `manuals.remove` (Remove or replace installed manuals); ready-made roles Manual adder and Manual management; admins have all | done |
-| **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account in Manage accounts | done |
-| **Privacy & terms** page (`/legal.html`, public; operator / contact from Manage accounts › Site), linked from sign-in and Help | done |
+| **Roles & permissions**: admin-defined roles (Accounts › Roles, as cards), per-account role checkboxes (the person's Details panel), roles on groups (every member gets them); permissions `manuals.upload` (Add manuals) and `manuals.remove` (Remove or replace installed manuals); ready-made roles Manual adder and Manual management; admins have all | done |
+| **Sign-in log**: every sign-in attempt (time, name, ok, IP, user-agent; 90 days) + last sign-in / last active per account on the Accounts page | done |
+| **Privacy & terms** page (`/legal.html`, public; operator / contact from Accounts › Site), linked from sign-in and Help | done |
 | **Toolbox** per account (all cars): add tools by hand (link lookup), bought tools (shopping kind Tool, ordered/have) imported into the **buyer's** toolbox, project Tools section (add from toolbox = $0, bought for the project = counted), "you already have it" hints on the shopping list, project form and the Part tab's tool chips | done |
-| **Tool sharing**: share single tools or the whole toolbox with other accounts; their toolbox lists them under "Shared with you" with who bought them; shared tools count as "you have one" in every hint and can go on projects | done |
+| **Tool sharing**: by location since request 40 (below); the older per-tool `shares` / `shareAll` / group shares still count for what the conversion left in them | replaced |
 | **Who spent what** on shared cars: "bought by" on shopping items (auto = whoever marks it Ordered / Have it), "paid by" on history jobs, per-person split under the total spent of the shopping list, project board, project page and service history | done |
 | **Scanned service reports**: Scan a report (photos / PDFs → OCR / PDF text in the browser → a filled-in history entry), attachments in the job form, previews + scanned text on entries, search over the text (history search box, left filter, Ctrl+K) | done (tested with a canvas-drawn invoice photo and a generated text PDF; not yet with real phone photos) |
 | **Tool co-owners**: Share… › Co-owner; co-owners edit the tool's details through the owner's file and can leave | done |
-| **Parts owned together**: the people button on a shopping item (owners + kept at) → co-owned entry in the buyer's toolbox, listed under "Parts owned together" for every owner | done (tested with two scratch accounts) |
-| **Groups**: Toolbox › Groups… (create / members / leave / delete), share tools into a group, one group-toolbox section per group | done (tested with two scratch accounts) |
+| **Parts owned together**: the people button on a shopping item (owners + the location it's kept in); co-owners see and move it wherever it is | done (request 40: no longer copied into the toolbox) |
+| **Groups**: admin-only bundles of roles (Accounts › Groups); their tool sharing became locations | done |
 | **Projects / planner** per car: board (Ideas / Planned / In progress / Blocked / Done, drag to move; total spent + per-column spent), project page (goal, priority, target, budget, parts, progress log), linked checklists / shopping / notes / history (checklists and notes expand in place with ▸), progress + spend from linked items, Mark done → history entry; Part tab lists open projects on that part | done |
 | RockAuto vehicle finder (year/make/model → engine catalogs) | done (tested with 2006 Civic) |
 | Parametric 3D models (one `TEMPLATES` entry per car: dimensions, body style, drive/engine/brake/suspension layout) | done; templates: `fleetwood94`, `compact-fwd` (generic demo), `civic-8g` (2006-11 Civic sedan), `e36-328is` (BMW E36 328is M Sport coupe), `s5-b85` (Audi S5 B8.5 coupe), `parkave-97` (1997-2005 Buick Park Avenue), `roadmaster-91` (1991-96 Buick Roadmaster sedan), `wrx-vb` (2022- Subaru WRX sedan: boxer, turbo + top-mount intercooler, hood scoop, cladding), `gti-mk4` (1999-2005 VW GTI 3-door, 1.8T with side-mount intercooler), `wrx-gg` (2002-07 Impreza WRX wagon; EJ255 from 2006), `sti-gd` (2004-07 Impreza WRX STI sedan with wing); engine / transmission choices per year on most templates (§7) |
 | **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
 | **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs. Mid-engine cars (R8, C8) have the engine behind the seats (`engineMount: 'mid'`), the body is still a normal coupe shape |
-| **Backups**: a zip of the data folder about once a day (`backup.py`; not the search index, store caches or sessions), kept `GARAGE_BACKUP_DAYS` (30, newest 3 always), Manage accounts › Backups (Back up now, Download) | done (unit tests; Back up now in the browser) |
+| **Backups**: a zip of the data folder about once a day (`backup.py`; not the search index, store caches or sessions), kept `GARAGE_BACKUP_DAYS` (30, newest 3 always), Accounts › Backups (Back up now, Download) | done (unit tests; Back up now in the browser) |
 | **Maintenance schedule** (tab `maint`): items with miles / months intervals, presets for the car's parts, Log done → history entry that "counts as" the item, due soon / overdue on the page, the history page and the part's post-it | done |
 | **Safety recalls** (tab `recalls`, Car settings panel): NHTSA recalls by year / make / model, part match, Fixed / Doesn't apply / Log the fix | done (with stubbed NHTSA answers: api.nhtsa.gov is blocked on the work laptop's network, so the live call is untested) |
 | **Job sheet**: printable sheet from a project (Job sheet) or a checklist (Print), optional full manual pages | done |
@@ -239,7 +249,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Trash**: deletes go to `ws.trash` for 30 days, Undo in the message, Garage › Trash… (restore / delete forever / empty); files go when the entry leaves | done |
 | **Offline at the car**: `sw.js` network-first copies of pages / API reads / files, edits kept in localStorage and sent when back online | done for the app side (failed save → kept → sent on reload, in the browser); `sw.js` tested with a mocked worker in Node, because the app's browser pane can't register service workers. Not yet tried on a phone in a dead zone |
 | **Activity feed** per car (Garage › Activity…, Car settings › Recent activity on shared cars) | done (two accounts) |
-| **Invite links** (Manage accounts › Invites → `login.html?invite=`) with roles | done |
+| **Invite links** (Accounts › Invites → `login.html?invite=`) with roles | done |
 | **Garage mode** (checklist › Garage mode): full screen, one step at a time, big Back / Skip / Done, step photos + camera, dots, swipe / keys, screen kept on (Wake Lock), specs overlay, end screen → Log in history | done (wake lock / full screen refused in the browser pane, handled; not yet on a real phone) |
 | **Quick items** (left tab `quick`, above Full-text search): cards for maintenance (+ spending report, service record), recalls, specs, fuel, trouble codes | done (desktop, 375 px, light theme) |
 | **Quick specs** (Quick items, Car tab panel, garage mode, service record): preset rows + own rows, fill in from the manuals (suggestions with their page) | done (manual search stubbed for the Fleetwood's numbers) |
@@ -247,8 +257,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Service record** (Maintenance page, Quick items › Maintenance, history page): printable / Save as PDF history with totals, specs, VIN, receipts | done (print page checked in an iframe: the pane blocks pop-ups from scripted clicks) |
 | **Spending report** (Maintenance page, Quick items › Maintenance): history + shopping + fuel by category / year / month, all cars, CSV | done |
 | **Trouble codes** (Quick items): OBD-II P-codes by range + common GM OBD-I two-digit codes, causes in check order, manual hits, → troubleshooting chart | done |
-| **Spare parts** (a section of the Toolbox page for the open car, and the left Toolbox panel): parts on hand by location, sort bought items, Fitted → history, "already on the shelf" on the shopping list | done |
-| Automated tests | `tests/` (38, stdlib unittest, ~15 s) + CI step; UI still tested by hand |
+| **Spare parts**: on the Toolbox board with their car, in a location / bin (`place` / `bin`), "also fits" other cars (ticked, or the same part number on that car), Bought not put away yet (Put in / Fitted), Fitted lately (Back in the toolbox), "You already have … in <location>" on the shopping list | done |
+| **Locations** (request 40): your garage + shared places (owner or none, members, bins); Toolbox page = location cards, stats, filter row, a board of bins (drag between bins / onto a location card), Details inspector (where it is, owned by, details, also fits, projects, delete); Location settings; up to 5 per non-admin; old sharing converted once at start (`locations.migrate`) | done (scratch copy with seeded people / groups / shares; desktop, 375 px, light theme; rights checked through the API) |
+| **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
+| Automated tests | `tests/` (53, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -304,6 +316,7 @@ docs/HANDOFF.md           this file
 docs/HOSTING.md           owner's step-by-step NAS / Portainer / Cloudflare Tunnel guide
 server.py                 HTTP server + all API endpoints (stdlib only)
 store.py                  accounts, roles, sessions, cars (owner/shares), workspaces + toolbox with merge
+locations.py              locations (where tools / spare parts are kept, who sees them), spare parts across cars, the one-time conversion
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
@@ -340,7 +353,7 @@ data/rockauto/<code>.json cached RockAuto part types per vehicle (committed for 
 data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed for the Fleetwood)
 data/users/local/garage.json                    legacy single-user garage (committed; claimed by the first admin at setup)
 data/users/local/cars/fleetwood94/workspace.json the owner's original notes etc. (committed; private repo)
-data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/logins.json, data/site.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
+data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/locations.json, data/logins.json, data/site.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
 data/manual.db, data/tree.json                  generated, git-ignored
 manuals/                                        extracted LEMON sites, git-ignored
 .claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
@@ -423,7 +436,7 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   from accounts and groups.
 - **Invite links** (owner request 37): `accounts.json` › `"invites": { sha256(token): { id (10 hex), by, created, expires (epoch s), roles,
   note, used, usedBy } }`. `store.create_invite(by, roles, days 1-30, note)` → (token, view); the token is only in the link
-  `/login.html?invite=<token>` (shown once in Manage accounts › Invites). `invite_info(token)` / `accept_invite(token, name, password,
+  `/login.html?invite=<token>` (shown once in Accounts › Invites). `invite_info(token)` / `accept_invite(token, name, password,
   display)` (under `_lock`: checks the link, `create_user`, marks it used, sets its roles). A bad name or password leaves the link usable;
   used / expired / withdrawn → `Denied`. Used and expired links are dropped a month after they expire. Public endpoints throttled per IP
   (`invite:<ip>`, same doubling as sign-in). login.html reads the token, then `history.replaceState`s it out of the address bar.
@@ -542,6 +555,8 @@ from `files/`, so Undo / Restore get everything back.
                   "loc": where it's kept, "fitted": "" | "YYYY-MM-DD"
   troubleshooting checklists: + "codes": ["P0300"] (made from Trouble codes)
 ```
+**Request 40** adds to shopping items `"place"` (location id), `"bin"` (bin id in it) and `"fits"` ([car id]: other cars it fits). The
+older `shelf` / typed `loc` still count as "put somewhere" (`is_spare` / `onShelf`); the conversion turned typed places into bins.
 `fuel` is in `COLLECTIONS` (store.py + workspace.js), `TRASHABLE` and `ACTIVITY_KINDS` (title "Fill-up 12.5 gal at 142850 mi",
 `_act_title`). Specs are saved with the car record (`carChanged()` → `saveCar`; `update_car` keeps any field). The shelf is not a
 collection: on the shelf = `status: have`, not a tool, not `fitted`, and `shelf` or `loc` (`onShelf`). Recent trouble codes per car in
@@ -564,7 +579,10 @@ answer with `X-Peeg-Cache: 1` (from sw.js) → status `offline`. Car details (`s
   "tools": [{ "id", "name", "brand", "pn", "price": "$42.99", "url", "img", "source", "notes", "acquired": "YYYY-MM-DD",
               "from": null | { "car", "carName", "shop": shoppingItemId, "project": projectId|null, "projectTitle" }, "created", "updated" }] }
 ```
-Sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools), a tool's `"shares": [user]` (can see) and
+Since request 40 a tool also has `"loc"` (location id; empty = its owner's garage) and `"bin"`, and **sharing goes by location** (§5
+Locations). The older fields below still work for whatever the conversion left in them (people a whole toolbox was shared with); the UI
+only shows them as "Also shared with" ✕ on a tool. `kind: "part"` entries were marked `gone` by the conversion and aren't made any more.
+Older sharing: `"shareAll": [user]` (accounts that see the whole toolbox, including later tools), a tool's `"shares": [user]` (can see) and
 `"coowners": [user]` (can edit). `shares` / `shareAll` may also hold `"group:<groupId>"` (everyone in that group; only groups the owner is
 in are kept). Entries may have `"kind": "tool" | "part"` (no kind = tool) and `"keptAt": "" | "floats" | <account>` (whose garage it's in).
 **Parts** (`kind: "part"`) are only ever sent to their co-owners (never through `shares` / `shareAll` / groups) and are left out of every tool
@@ -573,7 +591,7 @@ http(s) only via `safe_link`, share lists = real accounts only, not yourself; a 
 malformed entries when reading, so one bad file can't break `shared_tools` for everybody (it used to: HTTP 502 for every account). `GET /api/toolbox` adds `"shared": [tool + "owner"]` = other people's tools you can see
 (`store.shared_tools`: scans every account's toolbox.json); it is never stored (`put_toolbox` drops it). Tools you co-own come with
 `"co": true`, and `"groups": [groupId]` = the groups (both of you in them) it's shared into; the group share lapses when either leaves. **Co-owners** edit with `PUT /api/toolbox/co/<owner>/<toolId>` `{fields}` (only `store.CO_FIELDS`: name, brand, pn, price, url,
-img, notes, acquired, keptAt; sets `updated` + `updatedBy`, bumps the owner's rev) or `{leave: true}`; the tool stays in the owner's file, so only the
+img, notes, acquired; sets `updated` + `updatedBy`, bumps the owner's rev) or `{leave: true}`; the tool stays in the owner's file, so only the
 owner can delete it or change `shares` / `coowners`. Client: `toolbox.coOwned`, `toolbox.coUpdate(owner, id, fields, leave)`; `all` = own,
 then co-owned, then see-only. `/api/toolbox/rev` also returns
 `shared` (a hash of those tools' ids + updated stamps) so a change by the owner is picked up on window focus. Shared tools are read-only.
@@ -584,10 +602,10 @@ Saved like a workspace (`store.put_toolbox`: `{rev, doc}` → `{rev, merged}`, s
 buyer, the car's owner), with the fixed id `shop-<carId>-<shopId>` (so a removed one isn't imported again: its tombstone stays in `deleted`).
 If the buyer is changed to someone else, the imported tool gets `"gone": true` (hidden, not tombstoned) and comes back if the buyer is
 changed back. Runs on any car you can open, when it loads and on every workspace change/remote update (`importTools()` in main.js).
-**Owned together:** a shopping item may have `"owners": [user]` (who owns it with the buyer) and `"keptAt"`. Items with owners (any kind)
-are imported like tools, as `kind: "part"` unless the item is a Tool, with `coowners = owners` and the same `keptAt`. The item's values are
-copied again only when they change on the list (`from.sync` = JSON of the last copied `[owners, keptAt]`), so a "kept at" changed in the
-toolbox stays; the shopping row shows the toolbox entry's `keptAt` once it exists (`shopKept`). Emptying `owners` hides (`gone`) a part.
+**Owned together:** a shopping item may have `"owners": [user]` (who owns it with the buyer) and `"place"` (a location). Only Tools are
+imported (with `coowners = owners`, `loc` = `place`); a spare part stays on the list and its owners see it through `locations.parts_for`.
+The item's values are copied again only when they change on the list (`from.sync` = JSON of the last copied `[owners, place]`), so a tool
+moved in the toolbox stays where it was put; `loc` / `bin` are only set when `place` isn't empty.
 **Server side too:** the client import only writes the signed-in person's own toolbox, so a buyer who never opened the car never got the
 item (and their co-owners never saw it). `store.put_workspace` therefore runs `sync_bought(car, ws, skip=saver)` after every save:
 `import_bought()` (a Python copy of `importBought`; keep the two in step, `from.sync` is the same JSON text) for the car's owner and each
@@ -613,13 +631,45 @@ display, balance, hands, wins, winPct }` (`winPct` = wins / hands × 100, one de
 reads as 1000 and nothing played), sorted by balance, then win %, then name. Sent as `board` with every `/api/fun*` answer.
 
 ### Groups: `data/groups.json`
+**Since request 40 groups are admin-only bundles of roles** (`/api/groups` POST / PUT / DELETE need admin; Accounts › Groups); the
+conversion turned each group that had tools shared into it into a location. The rest below describes the store functions, which are
+unchanged.
 `{ "groups": { id (10 hex): { id, name, owner, members: [user], created, roles?: [roleId] } } }` (store.py: `groups_for`, `create_group`,
 `update_group`, `delete_group`, `all_groups` and `admin_save_group` for admins; `delete_user` takes the account out of its groups).
 `roles` (set by admins only) give every member those permissions, so a group with roles can only change members through an admin
 (`update_group` refuses others with 403); renaming, leaving and deleting work as before. The owner is always a member. Any member can add people or rename;
 only the owner (or an admin) can take people out or delete; anyone can leave (the next member becomes owner; an empty group is deleted).
-Client: `toolbox.groups` (loaded with the toolbox and on refresh; `shared_tools_sig` covers group changes), `groupSave(id|null, body)`,
-`groupDelete`, `group(id)`, `groupTools(id)` = your tools shared into it + others' tools whose `groups` include it.
+Client: `toolbox.groups` (loaded with the toolbox and on refresh; `shared_tools_sig` covers group changes), `group(id)`.
+
+### Locations: `data/locations.json` (`locations.py`, owner request 40)
+`{ "locations": { id (10 hex): { id, name, kind: home|shop|storage|other, owner: user|null, members: [user], bins: [{ id (8 hex), name }],
+home: user|null (that person's own garage), created, createdBy, updated } }, "migrated": 1 }`. Rules (module docstring):
+- `home_of(user)` makes each person's garage the first time it's needed; it can't be deleted, and its person can't leave or be taken out.
+- `create`: anyone; a non-admin up to `LOC_MAX` (5) made by them (`made_by`, homes not counted). `owned: false` → no owner.
+- `update`: any member renames, changes the kind, bins (`_bins`: new bins get an id, ≤ 40) and adds people. Taking people out: the owner or
+  an admin when there's an owner, any member when there isn't. Only the owner / an admin changes the owner (must be a member). `leave`:
+  anyone but the home's person; the owner leaving makes it ownerless; the last one out deletes it.
+- `delete`: owner or admin (any member when ownerless); not a home. Things kept there fall back to private (a tool whose `loc` no longer
+  exists counts as its owner's garage).
+- `view(loc, user)` adds `member`, `own` (it's your garage), `canRemove`, `canDelete` for the UI.
+**Who sees what:** `store.shared_tools` adds a tool when its location (`loc`, else the owner's home) has you as a member (`at` = that
+location). Spare parts: `parts_for(user)` walks every car: a spare (`is_spare`) shows if you can open the car, co-own it (`owners`) or are
+in its `place`; bought-but-unsorted ones (`_loose`) and ones fitted in the last 60 days show to people who can edit the car or co-own them.
+Each comes with `state` (spare / loose / fitted), `can` (`edit` = can edit the car or co-owns it; `bin` = only a member of its location:
+may only change the bin; `view`), `typed` (an old typed place) and `alsoFits` (`fits` cars you can see, then cars whose shopping part
+numbers / history text / specs contain its part number, ≥ 4 characters: `_car_text`). `parts_sig` / `sig` go into `shared_tools_sig`, so
+the toolbox poll picks up changes.
+**Moving:** `patch_part(user, car, sid, {place, bin, fitted, fits})` writes the car's workspace (rev + 1, activity logged): full rights for
+editors / co-owners (a `place` must be one of your locations), `bin` only for other members. `place_tool(user, owner, tid, {loc, bin})`
+is how a co-owner (anywhere of theirs) or another member (bins only) moves someone else's tool; owners just save their toolbox.
+**Conversion** (`migrate()`, run by `server.main()` before serving, once: the `migrated` flag): every account gets its garage, and people a
+whole toolbox was shared with become members of it; each group with tools shared into it becomes a location with the group's people;
+tools go to: "floats" → a location for the owner + co-owners ("Shared: …"), kept at someone → that person's garage, shared into a group →
+that group's location, shared with people → a "Shared with …" location for them, else the owner's garage. `shareAll` people stay in the
+tool's `shares` so nobody loses sight of anything. Toolbox `kind: "part"` entries are marked `gone`; their shopping items get `place` from
+the same rules (floats / kept at / the car owner's garage), a typed `loc` becomes a bin there, `shelf: true`, and `keptAt` / `loc` go.
+Shopping tool items get `place` = where their imported tool went (and `from.sync` updated so the import doesn't move it back). Prints
+"Moved tool and part sharing to locations" when there was something to move. Tested in `tests/test_locations.py`.
 **Projects and money:** `project.tools` holds refs `{id, name, owner}` to toolbox tools (yours or shared with you; name + owner are kept for
 people the car is shared with, who may not see that toolbox). They add nothing to `projectStats` – the tool was already paid for. A tool bought *for* the project is a shopping item linked to
 it, so it's counted in `spent` like any part, and also shows in the project's Tools section and in the toolbox ("bought for <project>").
@@ -773,7 +823,13 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | GET | `/api/fun` | `fun.blackjack`: `{ balance, claimIn, claim, stats, game, board }` (game: `dealer` with `"??"` for the hole card while live, `hands` with `value`, `soft`, `bet`, `result`, `win`, `can` [actions], `cur`, `over`, `net`, `left`) |
 | POST | `/api/fun/claim` | `fun.blackjack`: +100 once an hour → same as GET; 403 with the time left otherwise |
 | POST | `/api/fun/blackjack` | `fun.blackjack`: `{ action: deal \| hit \| stand \| double \| split, bet? }` → same as GET; 403 for an action that isn't allowed now, 400 for a bad bet |
-| PUT / DELETE | `/api/groups/<id>` | member: `{ name?, members? }` (only the owner/admin can remove people) or `{ leave: true }` → `{ group }` (null once empty) / owner or admin: delete |
+| PUT / DELETE | `/api/groups/<id>` | **admin** since request 40: `{ name?, members? }` or `{ leave: true }` → `{ group }` (null once empty) / delete (POST `/api/groups` is admin-only too) |
+| GET | `/api/locations` | `{ locations: [view], parts: [spare part], limit: 5 \| null (admins), made }` (request 40, §5 Locations) |
+| POST | `/api/locations` | `{ name, kind, members, owned }` → the new location; 403 past the limit |
+| PUT | `/api/locations/<id>` | member: `{ name?, kind?, bins?, members?, owner?, leave? }` → `{ location }` (null once empty); 403 when taking people out without the right |
+| DELETE | `/api/locations/<id>` | owner / admin (any member when ownerless; never a home) |
+| PUT | `/api/locations/parts/<car>/<shopId>` | `{ place?, bin?, fitted?, fits? }` → `{ rev }` (`patch_part`) |
+| PUT | `/api/locations/tool/<owner>/<toolId>` | co-owner `{ loc?, bin? }`, other members `{ bin }` → the tool (`place_tool`) |
 
 ---
 
@@ -793,8 +849,8 @@ in the list below are unchanged; `grep -n "function name" app/js` finds them.
   script that compared each module's identifiers against every module's exports; `node --check` on each file catches syntax only.
 **Quick items** (request 39, `ui/quick.js` `leftQuick`): one `.qi-card` per page (`data-open` → its `open…`), redrawn by
 `refreshAfterChange` and `carChanged` while `state.left === 'quick'`; asks for the recalls once per car (`loadRecalls`). The **shelf**
-has no doc tab any more: `renderShelf(el, t)` draws the spare parts section into `#tbshelf` on the Toolbox page (`renderToolbox`), and
-`openShelf(id?)` = `openToolbox({ shelf: id || true })` (scrolls there, flashes the row). Saved tabs of type `shelf` are dropped by
+has no doc tab any more: spare parts are on the Toolbox board (request 40), and `openShelf(id?)` = `openToolbox({ shelf: id || true })`
+(true scrolls to Bought, not put away yet). Saved tabs of type `shelf` are dropped by
 `validTab`. The Toolbox doc is now redrawn on workspace changes too (refresh lists in `refreshAfterChange`).
 **Request 38 pages:** `garageMode(cid, onClose)` / `closeGarageMode` / `refreshGarageMode` (overlay `.gm`, z-index 90, full screen on
 `documentElement` so toasts and the photo viewer still show; Wake Lock re-requested on `visibilitychange`); `SPECS`, `specRows`,
@@ -804,7 +860,30 @@ has no doc tab any more: `renderShelf(el, t)` draws the spare parts section into
 (history done / in-progress except `refs.projectSummary`, shopping not `need` = price × qty dated by `bought`, fuel), CSV with a BOM and a
 `'` in front of cells starting with `= + - @`; `openCodes(codes)`, `lookupCode`, `parseCodes`, `obdOne(car)` (GM before 1996),
 `codeTree(info, node)` → `newTroubleshooting`; `shelfItems`, `shelfMatch` (part number ≥ 4 chars, or ≥ 60 % of the name's words and not a
-different car part), `shelfNote` / `shelfWarn` on the shopping list.
+different car part; since request 40 also other cars' spares with the same part number or `fits` this car), `shelfNote` / `shelfWarn` on
+the shopping list ("in <location › bin>", Show → the part on the Toolbox page).
+**Request 40 UI.** Properties got a fourth tab, **Details** (`PROP_TABS` `inspect`): `inspect(key, draw, reveal)` in main.js remembers
+a key and a draw function (`inspector`), and `propsInspect` calls it; the Toolbox (keys `tb:t:<owner>:<id>` / `tb:p:<car>:<id>`) and the
+Accounts page (a person) use it. `refreshToolboxViews` redraws it for `tb:` keys.
+`ui/toolbox.js` (rewritten): items are `{ key, type: tool|part, x, name, loc, bin, can }` (`items()`; `locOf(t)` = its location, the owner's
+home when empty, '' when it's somewhere you aren't a member → the **Elsewhere** pseudo-location `ELSE`). `renderToolbox(el, t)` (tab
+state `loc`, `kind`, `car`, `q`, `sel`): `.loc-strip` of `.loc` cards (drop target; **New location**, disabled at the limit), stats,
+filter row (All / Tools / Spare parts, car select, Filter…, New bin, Location settings…, Add spare part, Add tool), `.pj-board` with one
+`.pj-col` per bin + `.pj-col.loose` (Not in a bin yet), cards `cardHtml` (drag type `text/x-tb`, `drag` holds the item; `move(i, {loc,
+bin})` → `toolbox.placeTool` / `patchPart`), then Bought, not put away yet (`#tbloose`) and Fitted lately. `drawItem` = the inspector:
+Where it is (location / bin selects), Owned by (co-owners, "Also shared with" ✕), Details (editable for own / co-owned tools and parts you
+can edit), Also fits (other cars, ticked or `same part number`), Fitted / Log in history, Used in projects, Delete. `addTool`, `addSpare`
+(`placeFields` / `bindPlace`), `newBin`, `locSettings(L | null, made)` (name, kind, owner, people, bins ↑ ↓ ✕, Leave, Delete).
+`leftToolboxTree` = the left panel (locations › bins with counts, Elsewhere, Bought not put away; a filter lists matches with where they are).
+`patchPart` uses `ws.updateShop` for the open car you can edit (so it saves with the workspace), otherwise `toolbox.patchSpare` (the API).
+Exports `toolFrom`, `toolWhose`, `locName`, `placeName(loc, bin)`, `openToolbox({ key, focus, shelf, loc, bin })`.
+`toolbox.js` (store): `locs`, `spares`, `locLimit`, `locMade`, `loadLocations()` (with `load` / `refresh`), `loc(id)`, `home`, `locOf`,
+`canMakeLoc`, `locSave(id | null, body)`, `locDelete`, `placeTool(x, fields)` (own → `update`, else the API), `patchSpare(p, fields)`.
+`ui/accounts.js` (rewritten): `manageAccounts(section)` opens doc tab `accounts` (`t.sec`; wired in `tabInfo`, `renderDoc`, `validTab`);
+`renderAccounts` draws `.acc-secs` + the section (`drawPeople`, `drawRoles`, `drawGroups`, `drawInvites`, `drawLog`, `drawBackups`,
+`drawSite`, each `(box, t, redraw)`; data cached in `ACC`). People: `.acc-people` table in `.tbl-wrap` (scrolls sideways on phones),
+`t.selUser` → `inspectPerson` → `drawPerson` (`.rl` role rows, `.can` "What X can do", `.acc-form` password with `makePassword()`,
+Admin through `confirm()`, recent sign-ins fetched when opened). Roles and groups are `.role-card`s. No more `prompt()`.
 
 ### main.js + ui modules (search these function names)
 - Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
@@ -863,17 +942,14 @@ different car part), `shelfNote` / `shelfWarn` on the shopping list.
 - Text box sizes: `bindTextSizes()` (boot): a `textarea[data-size=<key>]` keeps the height you drag it to (localStorage `taSize`, per key:
   `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
   (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
-- Toolbox: left tab `toolbox` (`leftToolbox`), doc tab type `toolbox` (`openToolbox({focus})`, `renderToolbox`: add form with link lookup, editable
-  table, "From" / "Projects" columns), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("In your toolbox" / "you already have …", with the toolbox icon).
+- Toolbox: left tab `toolbox` (`leftToolbox` → `leftToolboxTree`), doc tab type `toolbox` (`openToolbox`, `renderToolbox`; request 40
+  layout above), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("In your toolbox" / "you already have …", with the toolbox icon).
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
   (`toolSel`, `toolHints` = owned tools the project's parts call for, `addProjectTool`); the project's "add a part or tool to get" form has a type,
   and asks to use the owned tool instead when you add a Tool you already have. `refreshToolboxViews()` redraws on toolbox changes.
-  Sharing: "Shared with" column (a tool's Share… button) and **Share toolbox…** both open `shareTools(tool | null)` (groups first, then a
-  checkbox / Can see / Co-owner per account); a "Shared with you" table lists others' tools (not the ones that come through a group) with an
-  `.owner-tag` for who bought them. Shared tools show "(bob's)" in pickers and hints. `shareName(u)` names "group:<id>" entries.
-  Page order: your tools, **Parts owned together** (`#tbparts`, `keptSel(people)` picker), one section per group (`.tb-gh`, `groupTools`,
-  **Share tools into it…** → `shareIntoGroup(gid)`), Co-owned with others (with a kept-at picker), Shared with you. **Groups…** →
-  `manageGroups()`. Shopping rows: people button (`data-a=own`) → `shareShopItem(s, done)` (owners, kept at, "tick a whole group"), line `ownNote(s)`.
+  Tools others can see show "(bob's)" in pickers and hints. Shopping rows: people button (`data-a=own`) → `shareShopItem(s, done)` (owners +
+  a "Kept in" location select: moves a bought tool with `placeTool`, sets the item's `place`), line `ownNote(s)` / `shopPlace(s)` ("in
+  <place>", a link to it on the Toolbox page).
 - Shared cars: `carPeople()`, `youOr(u)`, `spentSplit(pairs, inline)` (`.spent-split` lines "You / bob / Not marked" under a total),
   `buyerSel(val, attrs)` ("bought by" / "paid by" select). Used by the shopping table (under Status), project page rows (`data-shopbuy`),
   the history form ("Paid by") and cards ("paid by …"), and the totals on the shopping list, project board, project page and history.
@@ -923,14 +999,14 @@ different car part), `shelfNote` / `shelfWarn` on the shopping list.
 - Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
 - Accounts/sharing (main.js): `firstCar()` (new account with no cars), `saveCar` (debounced PUT /api/cars/<id>), `saveGarage` (order + active),
-  `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts(startTab)` (tabs `#acc-tabs`: accounts, roles, groups,
-  log, site; `fmtWhen`, `uaShort` format the sign-in columns), `propsSharing` (Car tab › Sharing), `refreshAfterChange(remote)`
+  `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts(section)` (the Accounts doc tab, request 40;
+  `fmtWhen`, `uaShort` format the sign-in columns), `propsSharing` (Car tab › Sharing), `refreshAfterChange(remote)`
   (re-render after a local change or a remote save/merge), account menu (`openMenu('account')` from the user chip).
 - workspace.js: `rev`, `readOnly`, `startSync()/stopSync()` (poll `/rev`), `_adopt(doc)`, `_tomb(id)` (deletes record tombstones), `save()` handles `merged`.
 - `app/login.html`: sign-in + first-run setup page (plain script, no modules); links to the Privacy & terms page.
 - `app/legal.html`: public privacy policy / cookies / terms / disclaimers (static text + `/api/legal` for operator, contact, location,
   date; a note asks admins to fill them in while empty). Keep it true when you add something that stores personal data or a new
-  third party the browser talks to (and bump the date in Manage accounts › Site).
+  third party the browser talks to (and bump the date in Accounts › Site).
 - `app/clip.html`: module page. `#<json>` from the bookmarklet, or `?url=&title=&text=` from the share target / iOS Shortcut (Android often
   puts the link inside `text`); a shared link is read with `/api/link` (catalog pages → pick a listing), part suggested with `rankParts`.
   Signed out → `/login.html?next=` keeps the query. Without `window.opener` it shows "✓ Added" + Open the Garage instead of closing.
@@ -940,7 +1016,7 @@ different car part), `shelfNote` / `shelfWarn` on the shopping list.
 `recallPart` (`rankParts` on the component + summary); job sheet `jobSheetDialog(spec)`, `jobSheetHtml`, `projectSheet`, `checklistSheet`
 (writes a whole page into a `window.open` window, like the manual page Print); photos `photoStrip(where)`, `photoViewer(list, i)`,
 `pickImages`, `addPhotosTo` (uses `addPhotos` / `uploadFile` of the service-report code); trash `trashed(id, label)` (toast with Undo),
-`openTrash`, `dropTrashFiles`; activity `openActivity`, `actRows`, `actOpen`; Manage accounts `drawBackups`, `drawInvites`; offline
+`openTrash`, `dropTrashFiles`; activity `openActivity`, `actRows`, `actOpen`; Accounts `drawBackups`, `drawInvites`; offline
 `clearOffline`, `flushCarPending`. `toast(msg, { label, go })` shows a button. Doc tabs `maint` and `recalls` are wired in `tabInfo`,
 `renderDoc`, `validTab` and the `refreshAfterChange` list (do the same for any new doc tab).
 **sw.js** (network first): GETs on this origin except `SKIP` (auth, admin, LEMON, store lookups, `rev` / `inbox` / `recalls` / `activity`
@@ -1280,6 +1356,16 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 random rounds where the balance change must equal `net`), `test_backup.py`, `test_server.py` (recall parser + fallback, fetch allow-list,
 and `Smoke`: a real `server.py` on a free port with `GARAGE_ADMIN_USER`: signed-out 401s, X-Garage check, CSP header, car + save +
 activity, invite flow). `.github/workflows/docker.yml` runs them first (job `test`, also on pull requests); `build` needs it.
+`test_locations.py` (request 40: location rules and limits, who sees which tools / spare parts, also fits, `patch_part` / `place_tool`
+rights, bought tools with a place, and the conversion: runs once, nobody loses sight of anything, where each thing went) and
+`test_server.py`'s `test_locations_routes`.
+**Request 40 by hand** (scratch copy seeded with three people, a group with shared tools, a floating tool, a kept-at part and two cars,
+then converted): the board shows the converted locations / bins; drag a card between bins and onto another location card; the Details
+inspector's selects move it; New bin, Location settings (rename, add someone, bins ↑ ↓ ✕); Elsewhere; Add tool / Add spare part with a
+place; a part on the other car with the same part number says "Also fits"; Bought, not put away yet → Put in / Fitted → Fitted lately →
+Back in the toolbox. As a non-admin through the API: moving between bins in someone's location works, moving it to another location /
+taking a person out / a sixth location → 403. Accounts: Add person (Make one), the person panel (roles tick, password, Admin asks first),
+Roles / Groups cards, Sign-in log. 375 px (board stacks, tables scroll or drop columns) and the light theme.
 **Request 39 by hand:** Quick items cards open their pages; Maintenance page › Spending report / Service record; Garage menu has
 Quick items and none of the moved items; Toolbox page › Spare parts: On the shelf, Fitted (toast), Back on the shelf, the stat jumps
 there; left Toolbox panel lists the spare parts and a click flashes the row; 375 px and the light theme.
@@ -1329,7 +1415,7 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Fun stuff: as admin, Help › Fun stuff → 1,000; Deal, Hit / Stand (dealer's second card shows "??" in `/api/fun` until the round is
   over), a pair → Split, Double on a split hand (results per hand, round total); Claim 100 → button counts down, a second claim → 403;
   reload the page with the tab open (it must draw, not stay blank); 375 px: nothing sticks out. An account without the Blackjack role:
-  no Help item, every `/api/fun*` → 403; tick Blackjack for it in Manage accounts → it starts at 1000. Rules check without a browser:
+  no Help item, every `/api/fun*` → 403; tick Blackjack for it in Accounts → it starts at 1000. Rules check without a browser:
   import `store` + `fun`, `store.init(<scratch dir>)`, play a few thousand rounds with `fun.act` and assert each round's balance change
   equals `game.net`. Leaderboard: a second account with the role plays a few hands through the API → listed first with its win %;
   a third without the role → not listed (and 403).
@@ -1339,14 +1425,14 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
   the other account's `GET /api/toolbox` has them in `shared`; bogus / own names are dropped from `shares`. Share the car → shopping Status
   gets a "bought by" picker (auto-filled when you mark it bought); totals split per person; switching a Tool item's buyer moves it between
   the two toolboxes (hidden with `gone`, back when switched back); history form has "Paid by".
-- Groups / parts owned together (two scratch accounts made through Manage accounts, driven with urllib + a cookie jar): bob creates a group
+- Groups / parts owned together, before request 40 (two scratch accounts made through Manage accounts, driven with urllib + a cookie jar): bob creates a group
   with jim → both `GET /api/groups`; a tool with `shares: ["group:<id>"]` reaches jim with `groups: [id]`; a `kind: "part"` in `shareAll`
   doesn't reach jim unless he co-owns it; jim can add people but gets 403 removing them or deleting; after jim leaves, `groups` is empty.
   In the app: the people button on a shopping item → tick bob, kept at bob's → Have it → it's under Parts owned together for both; change Kept at in the
   toolbox, edit the shopping item → the toolbox value stays. Delete the test accounts afterwards (that also takes them out of groups).
 - Accounts / sharing: run against a **copy** of the data (`GARAGE_DATA=<scratch copy> GARAGE_PORT=8767 python -u server.py`),
   never the owner's real folder. Check: signed-out `/`, `/clip.html` redirect; `/api/*`, `/m/*`, `/data/*` → 401; POST without
-  `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Manage accounts adds a user; Car › Sharing; as the
+  `X-Garage` → 403; wrong setup code refused; setup migrates the legacy garage; Accounts › Add person adds a user; Car › Sharing; as the
   friend (curl with a cookie jar) view-only writes → 403; two saves from the same rev → second one comes back `merged` with both
   edits and tombstoned deletes; an open tab shows the other user's change within ~10 s.
 - LEMON pass-through: never against the real site from a script. Run a stand-in on another port with LEMON's page shapes (a year page with

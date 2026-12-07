@@ -40,6 +40,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import store
 import fun
 import backup
+import locations
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -1467,6 +1468,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"rev": store.get_toolbox(user)["rev"], "shared": store.shared_tools_sig(user)})
         if u.path == "/api/groups":   # groups you're in
             return self.send_json(store.groups_for(user))
+        if u.path == "/api/locations":   # your locations + the spare parts you can see (owner request 40)
+            return self.send_json({"locations": locations.list_for(user), "parts": locations.parts_for(user),
+                                   "limit": None if store.is_admin(user) else locations.LOC_MAX, "made": locations.made_by(user)})
         if u.path == "/api/fun":   # play-money balance, claim timer and the blackjack round (without the hole card)
             self.need(user, "fun.blackjack")
             return self.send_json(fun.public(user))
@@ -1744,8 +1748,11 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/fun/blackjack":   # { action: deal | hit | stand | double | split, bet? }
             self.need(user, "fun.blackjack")
             return self.send_json(fun.act(user, str(body.get("action", "")), body.get("bet")))
-        if u.path == "/api/groups":   # { name, members } → the new group (you're its owner)
+        if u.path == "/api/groups":   # { name, members } → the new group; admins only since locations (owner request 40)
+            self.need_admin(user)
             return self.send_json(store.create_group(user, body.get("name"), body.get("members")))
+        if u.path == "/api/locations":   # { name, kind, members, owned } → the new location
+            return self.send_json(locations.create(user, body))
         m = CAR_RE.fullmatch(u.path)
         if m and m.group(2) == "inbox":   # browser clipper: append; the app merges it into the shopping list
             cid = m.group(1)
@@ -1796,8 +1803,18 @@ class Handler(SimpleHTTPRequestHandler):
         m = re.fullmatch(r"/api/toolbox/co/([a-z0-9][a-z0-9_.-]{1,31})/([A-Za-z0-9_.:-]{1,80})", u.path)
         if m:   # a co-owner edits (or leaves) a tool kept in someone else's toolbox
             return self.send_json(store.co_update_tool(user, m.group(1), m.group(2), body.get("fields") or {}, bool(body.get("leave"))))
+        m = re.fullmatch(r"/api/locations/parts/([a-z0-9][a-z0-9_-]{0,40})/([A-Za-z0-9_.:-]{1,80})", u.path)
+        if m:   # move a spare part: { place?, bin?, fitted?, fits? }
+            return self.send_json(locations.patch_part(user, m.group(1), m.group(2), body))
+        m = re.fullmatch(r"/api/locations/tool/([a-z0-9][a-z0-9_.-]{1,31})/([A-Za-z0-9_.:-]{1,80})", u.path)
+        if m:   # move someone else's tool: { loc?, bin? }
+            return self.send_json(locations.place_tool(user, m.group(1), m.group(2), body))
+        m = re.fullmatch(r"/api/locations/([0-9a-f]{10})", u.path)
+        if m:   # { name?, kind?, bins?, members?, owner? } or { leave: true } → { location } (null once it's gone)
+            return self.send_json({"location": locations.update(user, m.group(1), body)})
         m = re.fullmatch(r"/api/groups/([0-9a-f]{10})", u.path)
-        if m:   # { name?, members? } or { leave: true } → the group (null once it's empty)
+        if m:   # { name?, members? } or { leave: true } → the group (null once it's empty); admins only (owner request 40)
+            self.need_admin(user)
             return self.send_json({"group": store.update_group(user, m.group(1), body if isinstance(body, dict) else {})})
         if u.path == "/api/garage":   # car order + last open car
             g = store.garage(user)
@@ -1840,8 +1857,13 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.delete_api(u, user))
 
     def delete_api(self, u, user):
+        m = re.fullmatch(r"/api/locations/([0-9a-f]{10})", u.path)
+        if m:
+            locations.delete(user, m.group(1))
+            return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/groups/([0-9a-f]{10})", u.path)
         if m:
+            self.need_admin(user)
             store.delete_group(user, m.group(1))
             return self.send_json({"ok": True})
         m = re.fullmatch(r"/api/admin/invites/([0-9a-f]{10})", u.path)
@@ -1940,6 +1962,8 @@ def main():
             print("=" * 64, flush=True)
             print(f"  First-time setup: open the site and enter this setup code: {SETUP['code']}", flush=True)
             print("=" * 64, flush=True)
+    if locations.migrate():   # once: people / group sharing → locations (owner request 40)
+        print("Moved tool and part sharing into locations (data/locations.json).", flush=True)
     ThreadingHTTPServer.allow_reuse_address = False  # on Windows, True lets two servers share a port silently
     ThreadingHTTPServer.daemon_threads = True
     try:

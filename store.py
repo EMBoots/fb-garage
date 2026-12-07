@@ -402,6 +402,7 @@ def delete_user(name, by):
             if changed:
                 save_car(car)
         _drop_from_groups(name)
+        _drop_from_locations(name)
         del acc["users"][name]
         write_json(p("accounts.json"), acc)
         udir = p("users", name)
@@ -909,7 +910,7 @@ def _share_list(names, owner, valid, groups=()):
 
 
 TOOL_TEXT = {"id": 80, "name": 300, "brand": 120, "pn": 120, "price": 40, "url": 2000, "img": 2000, "source": 80,
-             "notes": 2000, "acquired": 10, "created": 40, "updated": 40, "updatedBy": 40}
+             "notes": 2000, "acquired": 10, "created": 40, "updated": 40, "updatedBy": 40, "loc": 20, "bin": 20}
 TOOL_MAX = 3000
 
 
@@ -926,7 +927,8 @@ def _tool_ok(t):
 def _clean_tool(t, owner, valid, groups=()):
     """One toolbox entry as stored: known text fields are strings of bounded length, links are http(s),
     share / co-owner lists name real accounts (shares may also name the owner's groups). `kind` is "tool" (default) or
-    "part" (a part owned together); `keptAt` is whose garage it's in ("" / an account / "floats").
+    "part" (a part owned together, before locations; hidden since); `loc` / `bin` = the location (locations.py) and bin it's
+    kept in ("" = the owner's own garage); `keptAt` is the old "whose garage it's in" (moved into `loc` by locations.migrate).
     Returns None for anything that isn't a tool."""
     if not _tool_ok(t):
         return None
@@ -1003,6 +1005,9 @@ def shared_tools(user):
     the groups (both people in them) it's shared into. Parts (`kind: "part"`) only go to their co-owners."""
     user = norm_user(user)
     mine = {g["id"]: g for g in groups_for(user)}
+    locs = _locations()["locations"]
+    here_ok = {lid for lid, x in locs.items() if user in x["members"]}
+    homes = {x["home"]: lid for lid, x in locs.items() if x.get("home")}
     out = []
     for name in sorted(_accounts()["users"]):
         if name == user:
@@ -1019,15 +1024,20 @@ def shared_tools(user):
             if t.get("kind") == "part" and not co:
                 continue
             via = sorted(set(via_all + [x[6:] for x in t.get("shares") or [] if isinstance(x, str) and x.startswith("group:") and x[6:] in both]))
-            if co or everything or via or user in (t.get("shares") or []):
-                out.append(dict(t, owner=name, co=co, groups=via))
+            here = t.get("loc") if t.get("loc") in locs else homes.get(name)
+            at = t.get("kind") != "part" and here in here_ok
+            if co or everything or via or at or user in (t.get("shares") or []):
+                out.append(dict(t, owner=name, co=co, groups=via, at=here if at else None))
     return out
 
 
 def shared_tools_sig(user):
-    """Changes when a tool shared with `user` changes (polled with the toolbox revision), or a group of theirs does."""
-    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}:{','.join(t['groups'])}" for t in shared_tools(user))
+    """Changes when a tool shared with `user` changes (polled with the toolbox revision), or a group or location of theirs does,
+    or a spare part they can see."""
+    import locations   # locations imports store
+    raw = "|".join(f"{t['owner']}:{t.get('id')}:{t.get('updated', '')}:{t['co']}:{','.join(t['groups'])}:{t.get('at')}" for t in shared_tools(user))
     raw += "|" + "|".join(f"{g['id']}:{g['name']}:{','.join(g['members'])}" for g in groups_for(user))
+    raw += "|" + locations.sig(user) + "|" + locations.parts_sig(user)
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
@@ -1036,9 +1046,10 @@ def _iso_ms():
 
 
 def import_bought(tb, car, shopping, projects, me):
-    """The server's copy of Toolbox.importBought (toolbox.js; keep the two in step): put the car's shopping items that `me`
-    bought into `me`'s toolbox `tb` (tools; parts / supplies with `owners`), hide ones `me` no longer holds, and copy
-    `owners` / `keptAt` when they changed on the list (`from.sync`). Returns True if `tb` changed."""
+    """The server's copy of Toolbox.importBought (toolbox.js; keep the two in step): put the car's shopping items of kind Tool
+    that `me` bought into `me`'s toolbox `tb`, hide ones `me` no longer holds, and copy `owners` (co-owners) / `place` (the
+    location it's kept in) when they changed on the list (`from.sync`). Parts stay on the shopping list (spare parts, locations.py);
+    entries from before that (`kind: "part"`) are hidden. Returns True if `tb` changed."""
     changed = False
     by_id = {t["id"]: t for t in tb["tools"]}
     valid = set(_accounts()["users"])
@@ -1046,7 +1057,7 @@ def import_bought(tb, car, shopping, projects, me):
         if not isinstance(s, dict) or not s.get("name") or not isinstance(s.get("id"), str):
             continue
         owners = [u for u in s.get("owners") or [] if isinstance(u, str) and u != me]
-        wanted = s.get("kind") == "tool" or bool(owners)
+        wanted = s.get("kind") == "tool"
         tid = f"shop-{car['id']}-{s['id']}"
         ex = by_id.get(tid)
         if not wanted or (s.get("buyer") and s["buyer"] != me):
@@ -1055,9 +1066,9 @@ def import_bought(tb, car, shopping, projects, me):
             continue
         if s.get("status") == "need" or (s.get("buyer") or car.get("owner")) != me:
             continue
-        kind = "tool" if s.get("kind") == "tool" else "part"
-        kept = s.get("keptAt") if isinstance(s.get("keptAt"), str) else ""
-        sync = json.dumps([owners, kept], separators=(",", ":"), ensure_ascii=False)   # same text as JSON.stringify
+        kind = "tool"
+        place = s.get("place") if isinstance(s.get("place"), str) else ""
+        sync = json.dumps([owners, place], separators=(",", ":"), ensure_ascii=False)   # same text as JSON.stringify
         if ex:
             if ex.get("gone"):
                 ex["gone"], ex["updated"], changed = False, _iso_ms(), True
@@ -1066,7 +1077,8 @@ def import_bought(tb, car, shopping, projects, me):
             frm = ex.get("from") if isinstance(ex.get("from"), dict) else {}
             if (frm.get("sync") or '[[],""]') != sync:
                 ex["coowners"] = _share_list(owners, me, valid)
-                ex["keptAt"] = kept if kept in ("", "floats") or kept in valid else ""
+                if place:   # a place picked on the list moves it; clearing it there leaves the tool where it is
+                    ex["loc"], ex["bin"] = place, ""
                 ex["from"] = dict(frm, sync=sync)
                 ex["updated"], changed = _iso_ms(), True
             continue
@@ -1075,7 +1087,7 @@ def import_bought(tb, car, shopping, projects, me):
         pj = next((x for x in projects if isinstance(x, dict) and x.get("id") == s.get("project")), None) if s.get("project") else None
         t = _clean_tool({"id": tid, "kind": kind, "name": s["name"], "brand": "", "pn": s.get("pn") or "", "price": s.get("price") or "",
                          "url": s.get("url") or "", "img": s.get("img") or "", "source": s.get("source") or "", "notes": s.get("notes") or "",
-                         "acquired": str(s.get("updated") or _iso_ms())[:10], "coowners": owners, "keptAt": kept,
+                         "acquired": str(s.get("updated") or _iso_ms())[:10], "coowners": owners, "loc": place, "bin": "",
                          "from": {"car": car["id"], "carName": car.get("name") or "", "shop": s["id"], "project": s.get("project") or None,
                                   "projectTitle": (pj or {}).get("title") or "", "sync": sync},
                          "created": _iso_ms(), "updated": _iso_ms()}, me, valid)
@@ -1098,7 +1110,7 @@ def sync_bought(car, ws, skip=None):
                 write_json(toolbox_path(me), tb)
 
 
-CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired", "keptAt")
+CO_FIELDS = ("name", "brand", "pn", "price", "url", "img", "notes", "acquired")   # where it's kept: locations.place_tool
 
 
 def co_update_tool(user, owner, tool_id, fields, leave=False):
@@ -1255,6 +1267,42 @@ def delete_group(user, gid):
             raise Denied(f"only {g.get('owner')} (who made the group) can delete it")
         del groups[gid]
         _save_groups(groups)
+
+
+def _locations():
+    """data/locations.json (locations.py has the rules): { "locations": { id: {...} }, "migrated": 1 }, malformed entries dropped."""
+    d = read_json(p("locations.json"), None)
+    d = d if isinstance(d, dict) else {}
+    locs = d.get("locations") if isinstance(d.get("locations"), dict) else {}
+    out = {}
+    for lid, x in locs.items():
+        if not (isinstance(lid, str) and isinstance(x, dict) and isinstance(x.get("members"), list)):
+            continue
+        x["id"] = lid
+        x["name"] = x.get("name") if isinstance(x.get("name"), str) else "Location"
+        x["members"] = [m for m in x["members"] if isinstance(m, str)]
+        x["bins"] = [b for b in x.get("bins") or [] if isinstance(b, dict) and isinstance(b.get("id"), str) and isinstance(b.get("name"), str)] \
+            if isinstance(x.get("bins"), list) else []
+        x["owner"] = x.get("owner") if isinstance(x.get("owner"), str) and x["owner"] in x["members"] else None
+        out[lid] = x
+    return {**{k: v for k, v in d.items() if k != "locations"}, "locations": out}
+
+
+def _drop_from_locations(name):
+    """An account is deleted: out of every location; its own garage and locations nobody is left in go."""
+    with _lock:
+        d = _locations()
+        for lid, x in list(d["locations"].items()):
+            if x.get("home") == name:
+                del d["locations"][lid]
+                continue
+            if name in x["members"]:
+                x["members"] = [m for m in x["members"] if m != name]
+                if x.get("owner") == name:
+                    x["owner"] = None
+                if not x["members"]:
+                    del d["locations"][lid]
+        write_json(p("locations.json"), d)
 
 
 def _drop_from_groups(name):

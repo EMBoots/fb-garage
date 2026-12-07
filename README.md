@@ -16,7 +16,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 ## Layout (Blender-style)
 - **Top bar**:
   - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Quick items, Toolbox, Manuals….
-  - Your name (top right): change password, Manage accounts (admins), sign out.
+  - Your name (top right): change password, **Accounts** (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
@@ -39,6 +39,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Part**: manual sections, labor times, OEM numbers, parts and tools, linked notes, and that panel's own color.
   - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
   - **Paint**: body color and finish, vinyl top, interior, and per-panel overrides (e.g. a primered fender).
+  - **Details**: whatever you clicked on the Toolbox or Accounts page (a tool, a spare part, a person).
 - Drag the thin bars between panels to resize them. In a checklist, drag a step by its ⠿ grip to move it. Text boxes you drag taller (a project's goal, a job's notes) stay that size.
 
 ## Adding a car
@@ -73,7 +74,7 @@ Open the manual, click its **Download .zip** link, type the word the site asks f
 to the Peeg server (not your computer), installs itself and is linked to your cars it fits. One download at a time.
 Adding manuals needs the **Add manuals** permission (role **Manual adder**); removing one, or replacing an installed one, needs
 **Remove or replace installed manuals** (role **Manual management**, which can add too)
-(admins have both; give them to others with a role under your name › **Manage accounts** › Roles).
+(admins have both; give them to others with a role under your name › **Accounts**: tick it on a person, or under Roles).
 From a terminal it still works too:
 ```
 python tools/add_manual.py "C:\path\to\LEMON 2006 Honda Civic.zip" --key civic06 --label "2006 Civic" --short Civic
@@ -165,28 +166,49 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **From your phone**: share a product page to Peeg (see below).
 
 ## Toolbox
-Your tools, shared by all your cars (left panel › Toolbox, or **Garage › Toolbox**).
-- Add the tools you own: name, brand, what you paid, when you got it, or paste a product link to fill it in.
-- Tools marked **Ordered** or **Have it** on your cars' shopping lists (type **Tool**) are added by themselves, noting which car and project they were bought for.
+Your tools and spare parts, sorted by **where they're kept** (left panel › Toolbox, or **Garage › Toolbox**).
+- **Locations** are the cards across the top: your own garage (everyone has one), plus places you share with people, like a friend's
+  shop or a storage unit. Everyone **in** a location sees everything kept there and can use it (on a project, in the "you already have
+  one" hints). That's how sharing works now: put a tool in a shared location instead of sharing it person by person.
+- Each location has **bins** (a cabinet drawer, the red toolbox, the shelf over the bench): the board under the cards has one column per bin
+  plus **Not in a bin yet**. Drag a card to another bin, or onto another location's card to move it there. **New bin** adds one;
+  **Location settings…** renames it, picks the kind (shop, storage, other), who's in it, who owns it, and reorders or removes bins.
+- **New location** makes one. A location can have an **owner** or none. Anyone in it can rename it, add people and change bins; taking
+  people out is up to the owner (or an admin) when it has one, anyone in it when it doesn't. Anyone can **Leave** (not your own garage).
+  You can make up to **5** locations of your own (your garage doesn't count; admins have no limit).
+- The stats show the tools and spare parts in the location, what they're worth and who's in it. Filter by **Tools** / **Spare parts**,
+  by car, or by typing. **Elsewhere** lists things you can see that are kept where you aren't a member (a tool shared with you directly).
+- Click a card to see it in the **Details** tab on the right: where it is (location and bin), who owns it (add or remove co-owners), its
+  details, which cars it also fits, the projects it's used in, and Delete.
+- Add the tools you own (**Add tool**: name, brand, what you paid, when you got it, where it's kept, or paste a product link to fill it in).
+  Tools marked **Ordered** or **Have it** on your cars' shopping lists (type **Tool**) are added by themselves, noting which car and project
+  they were bought for.
 - **Projects** have a **Tools** section: add tools from your toolbox and they cost that project nothing. A tool you buy *for* a project
   (add it under *Parts & tools to get* as type Tool) counts in that project's spending, then joins your toolbox for the next job.
-- You get a heads-up when you're about to buy a tool you already have: on the shopping list, in a project's add form, and in the Part tab's
-  *Tools that help* (owned ones show as **✓**).
-- **Share tools**: the **Share…** button on a tool picks, per person, **Can see** or **Co-owner**; **Share toolbox…** lets people see all of
-  them (including ones you add later). Their toolbox lists them under **Shared with you** with who bought them. A friend's shared tool
-  counts as "you have one": the heads-ups above mention it, and you can add it to a project.
-- **Co-owners**: for gear you bought together or share on a project. The tool stays in your toolbox; your co-owners see it under
-  **Co-owned with others** and can change its details (name, brand, price, link, notes…); it shows who edited it last. A co-owner can
-  **Leave**; only you can delete it or change who co-owns it.
-- A tool bought on a car's shopping list goes into the toolbox of whoever bought it (see *Shared cars* below).
-- **Groups** (**Groups…** on the Toolbox page): put the people you lend tools to in a group (e.g. "The garage guys"). Share tools into it
-  with **Share tools into it…** on the group (pick tools, or *All my tools* including later ones), with **Share…** on a tool, or with
-  **Share toolbox…**. Each group gets its own section on the Toolbox page listing everyone's tools in it, with whose they are. Anyone in a
-  group can add people; whoever made it can take people out or delete it; anyone can **Leave**.
-- **Parts owned together**: on a shopping list, the **people** button (two heads) on an item says who owns it with the buyer (tick people, or a whole group)
-  and where it's **kept** (someone's place, or *floats between you*). Once it's **Ordered** or **Have it** it shows up in each owner's
-  Toolbox under **Parts owned together**, even if the car isn't shared with them. Anyone who owns it can change where it's kept there.
-  Works for tools too: a tool marked that way becomes co-owned.
+- You get a heads-up when you're about to buy a tool you already have (or one in a location you're in): on the shopping list, in a
+  project's add form, and in the Part tab's *Tools that help* (owned ones show as **✓**).
+- **Co-owners**: for gear you bought together. The tool stays in your toolbox; your co-owners can change its details and move it to any
+  of their locations. A co-owner can **Stop co-owning**; only you can delete it.
+- **Owned together** on a shopping list: the **people** button (two heads) on an item says who owns it with the buyer and which location
+  it's **kept in** (everyone in that location sees it).
+
+### Spare parts
+A spare part is a part you have (**Have it** on a car's shopping list) but haven't fitted yet. It stays on that car's list, and lives in
+a location like a tool: it shows on the board with the car it's for.
+- **Also fits**: tick your other cars it fits in its Details; Peeg also notices when the same part number is on another of your cars
+  (its shopping list, service history or quick specs) and says so ("also fits the Roadmaster").
+- **Add spare part** puts one straight into the open car's list and a location. Parts you marked **Have it** that aren't anywhere yet are
+  under **Bought, not put away yet**: **Put in** the location you're looking at, or **Fitted**.
+- **Fitted** (in the list or the Details) offers to log the job in the history; **Fitted lately** lists the last 60 days, with **Back in the
+  toolbox** if it wasn't after all.
+- People in the part's location who can't edit the car can move it between bins there; people who can edit the car (or co-own the part)
+  can move it anywhere.
+- Before you buy something again, the shopping list says "You already have … in <location>" (same part number, the same name for the same
+  part of the car, or a part on another car marked as fitting this one).
+
+When Peeg first starts with this version it **converts the old sharing**: everyone gets a garage location; a group that shared tools becomes
+a location with the same people; tools shared with someone, or "floating between" people, go into a location for those people; parts
+"kept at" someone's place go to that person's garage; typed places ("blue cabinet") become bins. Nobody loses sight of anything.
 
 ## Shared cars: who bought what
 When a car is shared (Car tab › Sharing), money is tracked per person:
@@ -243,13 +265,13 @@ connection is back; if someone else changed the car meanwhile, both sets of chan
 
 ## Activity and invites
 **Garage › Activity…** shows who added, changed or deleted what on the car (quick edits to the same thing count as one); on a shared car the
-last few are also under Car settings › Recent activity. Admins can send **invite links** (Manage accounts › Invites): a link that works once,
+last few are also under Car settings › Recent activity. Admins can send **invite links** (Accounts › Invites): a link that works once,
 for 1-30 days, lets someone make their own account (they pick the name and password) with the roles you ticked.
 
 ## Backups
 The server backs up everything people made (accounts, cars, lists, history, photos, toolboxes, groups, fun stats) about once a day to
 `data/backups/` (or `GARAGE_BACKUPS`) and keeps 30 days (`GARAGE_BACKUP_DAYS`). Admins see them, can back up now and download them in
-Manage accounts › Backups. Restore: stop Peeg, unzip a backup over the data folder, start it.
+Accounts › Backups. Restore: stop Peeg, unzip a backup over the data folder, start it.
 
 ## Garage mode
 **Garage mode** on a checklist turns the screen into one big step at a time for working at the car: big **Back**, **Skip** and **Done ✓**
@@ -287,15 +309,9 @@ Each code lists the likely causes in the order to check them and the manual page
 troubleshooting checklist with those checks already in it; charts made for a code are listed under it. Meanings vary by maker and year: the
 car's manual has the final word.
 
-## Spare parts (in the Toolbox)
-The **Toolbox** page has a **Spare parts** section for the open car (and the left Toolbox panel lists them): parts you own but haven't fitted yet, grouped by where they're kept (a cabinet, a bin, a friend's
-garage). Put a part on the shelf directly, or sort the shopping items you marked **Have it** (**On the shelf** / **Fitted**). **Fitted**
-offers to log the job in the history. Before you buy something again, the shopping list says "You already have … on the shelf" (same part
-number, or the same name for the same part of the car).
-
 ## Tests
 `python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
-the activity feed, the fuel log, invite links, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
 GitHub Actions runs them before every image build; a failing test stops the build.
 
 ## Fun stuff
@@ -318,9 +334,10 @@ data/accounts.json, data/sessions.json    accounts (scrypt password hashes) and 
 data/cars/<car>/car.json                  a car: details, paint, manuals, owner, who it's shared with, quick specs
 data/cars/<car>/workspace.json            its projects, notes, checklists, shopping list, service history, fuel log
 data/users/<user>/garage.json             that person's car order
-data/users/<user>/toolbox.json            that person's tools (all their cars) and parts owned together
+data/users/<user>/toolbox.json            that person's tools (all their cars), each with its location and bin
+data/locations.json                       locations (name, who's in them, owner, bins)
 data/users/<user>/fun.json                that person's funnybucks, blackjack stats and the hand being played
-data/groups.json                          groups of people who share tools (an admin can give a group roles)
+data/groups.json                          groups: admin-made bundles of roles for several people
 data/logins.json                          sign-in log (time, name, worked or not, IP, browser; kept 90 days)
 data/site.json                            who runs the site + contact, shown on the Privacy & terms page
 data/cars/<car>/files/                    photos / PDFs (service history, parts, notes, checklist steps) (+ index.json)
@@ -328,11 +345,17 @@ data/cars/<car>/activity.json             who added / changed / deleted what on 
 data/backups/peeg-<date>-<time>.zip       daily backups (GARAGE_BACKUPS / GARAGE_BACKUP_DAYS)
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
-Roles (Manage accounts › Roles) are named sets of permissions that admins tick on or off per account, or give to a whole group
-(Manage accounts › Groups: everyone in it gets them). Permissions so far: **Add manuals**, **Remove or replace installed manuals** and
-**Play bot blackjack**; the ready-made roles are **Manual adder** (add only), **Manual management** (add and remove) and **Blackjack**.
-Manage accounts also shows each account's last sign-in (time, IP, browser) and last activity, and a **Sign-in log** of every attempt.
+**Accounts** (your name › Accounts, admins) is a page with sections:
+- **People**: everyone, with their roles, last sign-in and last activity. Click a person to see them in the **Details** tab on the right:
+  tick their **roles**, see **what they can do** (and which role gives it), set a password (**Make one** fills in a random one to pass on),
+  make them an admin (it asks first), their recent sign-ins, and Delete. **Add person** and **Invite someone…** are at the top.
+- **Roles**: named sets of permissions, as cards showing what each allows and who has it. Permissions so far: **Add manuals**, **Remove or
+  replace installed manuals** and **Play bot blackjack**; the ready-made roles are **Manual adder** (add only), **Manual management** (add
+  and remove) and **Blackjack**.
+- **Groups**: a way to give several people the same roles at once (everyone in the group gets them). Only admins make and change groups;
+  sharing tools now goes through locations (see Toolbox).
+- **Invites**, **Sign-in log** (every attempt), **Backups** and **Site**.
 **Privacy & terms** (`/legal.html`, linked from the sign-in page and Help) is public. Before you invite people outside your friends,
-fill in who runs the site and a contact address under Manage accounts › **Site**. The text is a reasonable starting point for a small
+fill in who runs the site and a contact address under Accounts › **Site**. The text is a reasonable starting point for a small
 private site, not legal advice.
 Before the first sign-in, a single-user garage may still be in `data/users/local/`; it moves into the first admin account.

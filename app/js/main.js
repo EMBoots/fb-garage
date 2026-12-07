@@ -6,7 +6,7 @@ import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_
 import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
 import { isDiag, kids, suspects, edge } from './diag.js';
-import { changePassword, manageAccounts, signOut } from './ui/accounts.js';
+import { changePassword, manageAccounts, renderAccounts, signOut } from './ui/accounts.js';
 import { actOpen, actRows, openActivity } from './ui/activity.js';
 import { ckSum, newTroubleshooting, openChecklist, openCkBoard, renderChecklist, renderCkBoard } from './ui/checklists.js';
 import { openFinder } from './ui/finder.js';
@@ -18,7 +18,6 @@ import { openSpecs, renderSpecs, specsCard } from './ui/specs.js';
 import { openFuel, renderFuel } from './ui/fuel.js';
 import { renderSpending } from './ui/spending.js';
 import { renderCodes } from './ui/codes.js';
-import { openShelf, shelfItems } from './ui/shelf.js';
 import { leftQuick } from './ui/quick.js';
 import { canUpload, openManuals, toggleLemon } from './ui/manuals.js';
 import { openNote, renderNote } from './ui/notes.js';
@@ -27,7 +26,7 @@ import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
 import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, renderProject, renderProjects, rk } from './ui/projects.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
-import { keptLabel, openToolbox, renderToolbox, toolFrom, toolWhose } from './ui/toolbox.js';
+import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
 
 
@@ -136,6 +135,12 @@ export const I = {
   code: '<svg viewBox="0 0 24 24"><path d="M4 9h3l1.5-2h5L15 9h2l2-2h1.5v8H19l-2-2h-1.5v3.5h-9L4 14z"/><path d="M9 12.5h4"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>',
+  inspect: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
+  wh: '<svg viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/></svg>',
 };
 // a line icon inline with text (lists, rows, buttons); k = a key of I
 export const ic = (k) => `<span class="li-ic">${I[k] || ''}</span>`;
@@ -150,7 +155,22 @@ const LEFT_TABS = [
   ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['quick', 'Quick items'], ['search', 'Full-text search'],
   ['projects', 'Projects'], ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'], ['toolbox', 'Toolbox'],
 ];
-const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
+const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint'], ['inspect', 'Details']];
+/** what the Details tab of the Properties panel shows: a tool / spare part from the Toolbox, a person from Accounts (owner request 40).
+ *  `key` names it ('tb:…', 'acc:…'); `draw(sc)` fills the panel. */
+export const inspector = { key: null, draw: null };
+export function inspect(key, draw, reveal = true) {
+  inspector.key = key;
+  inspector.draw = draw;
+  setProp('inspect', reveal);
+}
+function propsInspect(sc) {
+  if (!inspector.draw) {
+    sc.innerHTML = `<div class="insp-empty"><h3>Nothing selected</h3><p>Click a tool or a spare part in the Toolbox, or a person under Accounts, and its details show here.</p></div>`;
+    return;
+  }
+  inspector.draw(sc);
+}
 export const state = {
   left: store.get('left', 'outliner'),
   prop: 'part',
@@ -381,13 +401,15 @@ function refreshToolboxViews() {
   const editing = ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
   const cur = state.tabs.find(x => x.id === state.active);
   if (cur && ['toolbox', 'project', 'shopping'].includes(cur.type) && !editing) renderDoc(cur);
+  // a tool / part in the Details tab: redraw it unless you're typing in it (the Toolbox page redraws it itself)
+  else if (state.prop === 'inspect' && inspector.key?.startsWith('tb:') && !document.activeElement?.closest?.('#props')) renderProps();
 }
 function validTab(t) {
   if (t.type === 'note') return !!ws.note(t.nid);
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes'].includes(t.type);
 }
 export function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -742,7 +764,7 @@ function openMenu(name, anchor) {
     account: () => [
       { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
       { label: 'Change password…', go: changePassword },
-      ...(me.admin ? [{ label: 'Manage accounts…', go: manageAccounts }] : []),
+      ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),
       { sep: 1 },
       { label: 'Sign out', go: signOut },
     ],
@@ -1029,35 +1051,8 @@ function leftShopping(el) {
   }
 }
 
-function leftToolbox(el, keepQ = '') {
-  const total = toolbox.tools.reduce((a, x) => a + money(x.price), 0);
-  el.innerHTML = `
-    <div class="lp-head"><div class="lp-row"><input class="field lp-q" placeholder="Filter tools…" value="${esc(keepQ)}"><button class="btn primary sm" id="tb-open">Open</button></div>
-      <div class="small" style="margin-top:4px">${toolbox.tools.length} tool${toolbox.tools.length === 1 ? '' : 's'}${total ? ' · ' + fmtMoney(total) + ' paid' : ''} · yours, on every car${toolbox.coOwned.length ? ` · ${toolbox.coOwned.length} co-owned` : ''}${toolbox.seeOnly.length ? ` · ${toolbox.seeOnly.length} shared with you` : ''}${toolbox.parts.length ? ` · ${toolbox.parts.length} part${toolbox.parts.length === 1 ? '' : 's'} owned together` : ''}</div></div>
-    <div class="lp-body" id="tblist"></div>`;
-  $('#tb-open', el).onclick = () => openToolbox();
-  const draw = () => {
-    const q = $('.lp-q', el).value.toLowerCase().trim();
-    const list = $('#tblist', el);
-    const hit = (x) => !q || `${x.name} ${x.brand} ${x.pn} ${x.notes} ${x.owner || ''}`.toLowerCase().includes(q);
-    const xs = [...toolbox.all.filter(hit).sort((a, b) => !!a.owner - !!b.owner || a.name.localeCompare(b.name)), ...toolbox.parts.filter(hit).sort((a, b) => a.name.localeCompare(b.name))];
-    list.innerHTML = toolbox.all.length || toolbox.parts.length ? '' : '<div class="empty">No tools yet. Add the ones you own; tools marked bought on a shopping list show up here by themselves.</div>';
-    for (const x of xs) {
-      const row = h(`<div class="li li-col"><span>${x.kind === 'part' ? '<span class="faint">part · </span>' : ''}${esc(x.name || '(unnamed)')}</span><span class="sub">${[toolWhose(x), keptLabel(x.keptAt), x.brand, x.price, toolFrom(x)].filter(Boolean).map(esc).join(' · ')}</span></div>`);
-      row.onclick = () => openToolbox({ focus: x.id });
-      list.append(row);
-    }
-    const sp = ws ? shelfItems().filter(x => !q || `${x.name} ${x.pn} ${x.loc} ${x.notes}`.toLowerCase().includes(q)) : [];
-    if (sp.length) list.append(h(`<div class="grp-h">${I.box} Spare parts · ${esc(car.name)}</div>`));
-    for (const x of sp.sort((a, b) => (a.loc || '').localeCompare(b.loc || '') || a.name.localeCompare(b.name))) {
-      const row = h(`<div class="li li-col"><span>${esc(x.name || '(unnamed)')}${x.qty > 1 ? ` <span class="faint">× ${esc(String(x.qty))}</span>` : ''}</span><span class="sub">${esc([x.loc || 'No place set', x.pn ? '#' + x.pn : ''].filter(Boolean).join(' · '))}</span></div>`);
-      row.onclick = () => openShelf(x.id);
-      list.append(row);
-    }
-  };
-  $('.lp-q', el).oninput = draw;
-  draw();
-}
+/** the left Toolbox panel: a tree of your locations and their bins (ui/toolbox.js) */
+function leftToolbox(el, keepQ = '') { leftToolboxTree(el, keepQ); }
 
 // ================================================================ viewport UI
 function bindViewportUI() {
@@ -1316,7 +1311,7 @@ export function renderProps() {
   el.innerHTML = '';
   const sc = h(`<div class="props-scroll"></div>`);
   el.append(sc);
-  ({ part: propsPart, car: propsCar, paint: propsPaint })[state.prop](sc);
+  ({ part: propsPart, car: propsCar, paint: propsPaint, inspect: propsInspect })[state.prop](sc);
 }
 /** collapsible Blender-style sub-panel; remembers open/closed */
 export function panel(parent, key, title, badge = '') {
@@ -1686,7 +1681,7 @@ async function propsSharing(sc) {
     b.innerHTML = `${shares.length ? '' : '<div class="small" style="margin-bottom:6px">Only you can see this car.</div>'}
       ${shares.map(s => `<div class="prop" data-s="${esc(s.user)}"><label>${esc(s.user)}</label><div class="row" style="flex-wrap:nowrap"><select class="field" style="flex:1"><option value="edit" ${s.role === 'edit' ? 'selected' : ''}>Can edit</option><option value="view" ${s.role === 'view' ? 'selected' : ''}>View only</option></select><button class="hbtn" title="Stop sharing">✕</button></div></div>`).join('')}
       ${others.length ? `<div class="prop"><label>Share with</label><div class="row" style="flex-wrap:nowrap"><select class="field" id="sh-u" style="flex:1">${others.map(u => `<option value="${esc(u.user)}">${esc(u.user)}</option>`).join('')}</select><select class="field" id="sh-r" style="width:auto"><option value="edit">Can edit</option><option value="view">View only</option></select><button class="btn sm primary" id="sh-add">Share</button></div></div>`
-        : `<div class="small">${users.length > 1 ? 'Shared with everyone who has an account.' : 'No other accounts yet. An admin can add them under your name › Manage accounts.'}</div>`}
+        : `<div class="small">${users.length > 1 ? 'Shared with everyone who has an account.' : 'No other accounts yet. An admin can add them under your name › Accounts.'}</div>`}
       <div class="small" style="margin-top:6px">People you share with see it in their Garage menu. "Can edit" lets them change notes, lists, history and details; only you can share or remove the car.</div>`;
     const save = async (shares) => {
       try { const c = await api(`/api/cars/${car.id}/shares`, { method: 'PUT', body: { shares } }); car.shares = c.shares; draw(); b.closest('details').querySelector('[data-badge]').textContent = car.shares.length; }
@@ -1766,6 +1761,7 @@ function tabInfo(t) {
   if (t.type === 'projects') return [I.projects, 'Projects'];
   if (t.type === 'ckboard') return [I.checklists, 'Checklists'];
   if (t.type === 'fun') return [I.cards, 'Fun stuff'];
+  if (t.type === 'accounts') return [I.people, 'Accounts'];
   if (t.type === 'maint') return [I.maint, 'Maintenance'];
   if (t.type === 'recalls') return [I.recall, 'Recalls'];
   if (t.type === 'specs') return [I.gauge, 'Quick specs'];
@@ -1814,7 +1810,7 @@ export function showTab(id) {
 export function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
-  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, maint: renderMaint, recalls: renderRecalls,
+  ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, accounts: renderAccounts, maint: renderMaint, recalls: renderRecalls,
     specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes })[t.type](el, t);
 }
 

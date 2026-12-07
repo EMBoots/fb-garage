@@ -50,6 +50,12 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   (HANDOFF §7 Module map). Put new UI code in a ui module, not main.js. Imports are circular (ui ↔ main.js): never use another module's
   bindings at load time (only inside functions), and imported `let`s (`car`, `ws`, `me`, `garage`…) are read-only: add a setter in main.js
   (like `setGarage`). A new doc tab is wired in main.js `tabInfo`, `renderDoc`, `validTab` and the `refreshAfterChange` list.
+- **Toolbox / locations** (owner request 40): sharing of tools and spare parts goes by **location** (`locations.py`, `data/locations.json`;
+  HANDOFF §5 Locations): members of a location see everything kept there. Tools keep `loc` / `bin` in their owner's toolbox.json; spare parts
+  stay on their car's shopping list with `place` / `bin` / `fits`. Rights are checked server-side (`locations.update` / `patch_part` /
+  `place_tool`); keep the client's `can` hints in step. Groups are admin-only role bundles now.
+- **Details inspector:** the Properties panel's Details tab shows whatever a page selects (`inspect(key, draw)` in main.js; the Toolbox and
+  the Accounts page use it). Accounts is a doc tab (`accounts`, `ui/accounts.js`), not a dialog; don't use `prompt()` / `alert()` there.
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.
