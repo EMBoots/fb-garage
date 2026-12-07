@@ -1,6 +1,7 @@
 // notify: maintenance reminders on Discord (owner request 41; server side in notify.py). Your name › Notifications… opens
 // openNotify(): link your Discord account (OAuth, /api/discord/link), pick a DM or your own thread in the alerts channel, which cars,
-// send a test. Admins set the bot up in Accounts › Discord (drawDiscord, used by ui/accounts.js).
+// send a test; and the fuel log thread (owner request 42): a private thread with a button per car that opens a fill-up form in Discord.
+// Admins set the bot up in Accounts › Discord (drawDiscord, used by ui/accounts.js).
 import { $, $$, api, closeModal, esc, me, openModal, toast } from '../main.js';
 import { fmtWhen } from './accounts.js';
 
@@ -42,7 +43,8 @@ function drawNotify(d) {
     </div>
     ${d.error ? `<p class="err small" style="margin:10px 0 0">The last try didn't go through${d.errorAt ? ` (${esc(fmtWhen(d.errorAt))})` : ''}: ${esc(d.error)}</p>` : ''}
     ${on ? `<div class="row" style="margin-top:12px;gap:8px"><button class="btn" id="nt-test">Send a test</button>
-      <span class="small faint">Reminders go out between ${hours(d)} (the server's time).</span></div>` : ''}`;
+      <span class="small faint">Reminders go out between ${hours(d)} (the server's time).</span></div>` : ''}
+    ${d.linked ? fuelHtml(d.fuel) : ''}`;
   const link = $('#nt-link', box);
   if (link) link.onclick = () => { location.href = '/api/discord/link'; };
   const un = $('#nt-unlink', box);
@@ -52,12 +54,33 @@ function drawNotify(d) {
   };
   $$('input[name=nt-mode]', box).forEach(i => i.onchange = () => save({ mode: i.value }));
   $$('input[data-car]', box).forEach(i => i.onchange = () => save({ cars: $$('input[data-car]:checked', box).map(x => x.dataset.car) }));
+  const fon = $('#nt-fuel', box);
+  if (fon) fon.onchange = () => save({ fuel: fon.checked });
+  $$('input[data-fcar]', box).forEach(i => i.onchange = () => save({ fuelCars: $$('input[data-fcar]:checked', box).map(x => x.dataset.fcar) }));
   const test = $('#nt-test', box);
   if (test) test.onclick = async () => {
     test.disabled = true; test.textContent = 'Sending…';
     try { const x = await api('/api/notify/test', { method: 'POST', body: {} }); toast(`Sent a test to ${x.where}`); drawNotify(await api('/api/notify')); }
     catch (e) { toast(e.message); drawNotify(await api('/api/notify').catch(() => d)); }
   };
+}
+
+/** the Fuel log part of the Notifications dialog */
+function fuelHtml(f) {
+  const where = f.channel ? `in #${esc(f.channel)}` : '';
+  return `<h3 class="tb-h" style="margin-top:16px">Fuel log</h3>
+    <p class="small" style="margin:0 0 8px">Your own private thread ${where} with a button per car: after filling up, tap the car and type the
+      odometer, gallons and cost into a short form. It lands in the car's Fuel &amp; mileage log with the MPG worked out.</p>
+    <div class="form-grid acc-form">
+      <label>Fuel thread</label>
+      <div><label class="rl"><input type="checkbox" id="nt-fuel" ${f.on ? 'checked' : ''} ${f.channel ? '' : 'disabled'}><span>Make my fuel thread${f.channel
+        ? `<span class="small">${f.on ? (f.thread ? 'Your thread is made. Changing the cars updates its buttons.' : 'Not made yet.') : 'The bot makes it and pings you there.'}</span>`
+        : '<span class="small">An admin hasn\'t picked a channel for it yet.</span>'}</span></label></div>
+      ${f.on ? `<label>Buttons for</label>
+      <div>${f.cars.length ? f.cars.map(c => `<label class="rl"><input type="checkbox" data-fcar="${esc(c.id)}" ${c.on ? 'checked' : ''}><span>${esc(c.name)}${c.role !== 'owner' ? ' <span class="faint small" style="display:inline">(shared with you)</span>' : ''}</span></label>`).join('')
+        : '<span class="small faint">No cars you can edit.</span>'}</div>` : ''}
+    </div>
+    ${f.error ? `<p class="err small" style="margin:8px 0 0">The fuel thread didn't work: ${esc(f.error)}</p>` : ''}`;
 }
 
 // ---------------------------------------------------------------- Accounts › Discord (admins)
@@ -86,6 +109,7 @@ export async function drawDiscord(box, t, redraw) {
     </ol>
     <form id="nt-cfg" class="form-grid acc-form" autocomplete="off">
       <label>Alerts channel ID</label><div><input class="field mono" name="channel" placeholder="e.g. 1234567890123456789" value="${esc(c.channel || '')}">${c.channelName ? `<div class="small faint">#${esc(c.channelName)}</div>` : ''}</div>
+      <label>Fuel log channel ID</label><div><input class="field mono" name="fuelChannel" placeholder="empty = the alerts channel" value="${esc(c.fuelChannel || '')}"><div class="small faint">${c.fuelChannelName ? `#${esc(c.fuelChannelName)}. ` : ''}Where people's fuel threads go (e.g. <b>#fuel-log</b>). Leave it empty to put them in the alerts channel.</div></div>
       <label>Site address</label><div><input class="field" name="base" placeholder="https://garage.example.com" value="${esc(c.base || location.origin)}"><div class="small faint">For the Open in Peeg button (Discord only shows https links).</div></div>
       <label></label><div class="row" style="gap:8px"><button class="btn primary">Save</button><span class="small" id="nt-msg"></span></div>
     </form>
@@ -94,8 +118,9 @@ export async function drawDiscord(box, t, redraw) {
       <span class="small faint" id="nt-out">${c.lastRun ? `Last check ${esc(fmtWhen(c.lastRun.at))}: ${c.lastRun.sent} sent${c.lastRun.errors ? `, ${c.lastRun.errors} failed` : ''}.` : 'Not checked yet.'}
         It runs every 15 minutes between ${a.hours[0]}:00 and ${a.hours[1]}:00.</span></div>
     <h3 class="tb-h">Linked people</h3>
-    ${a.people.length ? `<div class="tbl-wrap"><table class="stable"><thead><tr><th>Person</th><th>Discord</th><th>Sends as</th><th>Problem</th></tr></thead><tbody>${a.people.map(p => `<tr>
+    ${a.people.length ? `<div class="tbl-wrap"><table class="stable"><thead><tr><th>Person</th><th>Discord</th><th>Sends as</th><th>Fuel thread</th><th>Problem</th></tr></thead><tbody>${a.people.map(p => `<tr>
       <td>${esc(p.user)}</td><td class="small">${esc(p.name || '')}</td><td class="small">${esc(MODE[p.mode] || p.mode)}${p.mode === 'thread' && !p.thread ? ' <span class="faint">(not made yet)</span>' : ''}</td>
+      <td class="small">${p.fuel ? (p.fuelThread ? 'on' : 'on <span class="faint">(not made yet)</span>') : '<span class="faint">off</span>'}</td>
       <td class="small">${p.error ? `<span class="err">${esc(p.error)}</span>` : '<span class="faint">–</span>'}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="faint small">Nobody has linked Discord yet.</p>'}`;
   $$('[data-copy]', box).forEach(b => b.onclick = async () => {
@@ -107,7 +132,7 @@ export async function drawDiscord(box, t, redraw) {
     e.preventDefault();
     const f = e.target, msg = $('#nt-msg', box);
     msg.textContent = 'Saving…';
-    try { await api('/api/admin/notify', { method: 'PUT', body: { channel: f.channel.value.trim(), base: f.base.value.trim() } }); redraw(); }
+    try { await api('/api/admin/notify', { method: 'PUT', body: { channel: f.channel.value.trim(), fuelChannel: f.fuelChannel.value.trim(), base: f.base.value.trim() } }); redraw(); }
     catch (er) { msg.textContent = er.message; msg.className = 'small err'; }
   };
   const out = $('#nt-out', box);
@@ -115,7 +140,7 @@ export async function drawDiscord(box, t, redraw) {
     out.textContent = 'Asking Discord…';
     try {
       const x = await api('/api/admin/notify/check', { method: 'POST', body: {} });
-      out.textContent = x.error ? x.error : `The bot is ${x.bot}${c.channel ? (x.channel ? ` and can see #${x.channel}.` : ', but it can\'t see the alerts channel.') : '. Pick the alerts channel next.'}`;
+      out.textContent = x.error ? x.error : `The bot is ${x.bot}${c.channel ? (x.channel ? ` and can see #${x.channel}` : ', but it can\'t see the alerts channel') : '. Pick the alerts channel next'}${c.fuelChannel ? (x.fuelChannel ? ` and #${x.fuelChannel}` : ', not the fuel channel') : ''}.`;
       out.className = 'small' + (x.error ? ' err' : '');
     } catch (er) { out.textContent = er.message; out.className = 'small err'; }
   };

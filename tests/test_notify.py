@@ -1,6 +1,6 @@
 """Discord reminders (owner request 41, notify.py): the Ed25519 check, when maintenance counts as due, who gets what through a
 stand-in Discord (DM, a thread per person, no repeats, weekly repeat, snooze), the buttons (signature, Snooze, Mark done → history)
-and Link Discord."""
+and Link Discord. Fuel threads (request 42): the car buttons, the fill-up form, MPG, Undo."""
 import json
 import os
 import threading
@@ -21,7 +21,7 @@ FRANK = "111111111111111111"
 
 class FakeDiscord(BaseHTTPRequestHandler):
     """Just enough of Discord's API. Every request lands in `calls`; `dead` threads answer 404 Unknown Channel."""
-    calls, dead, n = [], set(), [0]
+    calls, dead, archived, n = [], set(), set(), [0]
 
     def log_message(self, *a):
         pass
@@ -55,7 +55,18 @@ class FakeDiscord(BaseHTTPRequestHandler):
             if ch in FakeDiscord.dead:
                 return self.answer({"message": "Unknown Channel", "code": 10003}, 404)
             return self.answer({"id": f"m{len(FakeDiscord.calls)}", "channel_id": ch})
+        if m == "PATCH" and "/messages/" in path:
+            ch = path.split("/")[2]
+            if ch in FakeDiscord.dead:
+                return self.answer({"message": "Unknown Message", "code": 10008}, 404)
+            return self.answer({"id": path.split("/")[4], "channel_id": ch})
+        if m == "PATCH" and path.startswith("/channels/"):
+            return self.answer({"id": path.split("/")[2], "type": 12})
         if m == "GET" and path.startswith("/channels/"):
+            if path.split("/")[2] in FakeDiscord.dead:
+                return self.answer({"message": "Unknown Channel", "code": 10003}, 404)
+            if path.split("/")[2] in FakeDiscord.archived:
+                return self.answer({"id": path.split("/")[2], "type": 12, "thread_metadata": {"archived": True}})
             return self.answer({"id": path.split("/")[2], "type": 0, "guild_id": "5", "name": "maintenance-alerts"})
         if m == "GET" and path == "/users/@me":
             if auth.startswith("Bearer "):
@@ -134,6 +145,7 @@ class Reminders(unittest.TestCase):
         _env.fresh_data()
         FakeDiscord.calls.clear()
         FakeDiscord.dead.clear()
+        FakeDiscord.n[0] = 0
         store.create_user("frank", "password frank", admin=True)
         store.create_user("bob", "password bob")
         self.car = store.create_car("frank", {"year": 1994, "make": "Cadillac", "model": "Fleetwood", "name": "1994 Cadillac Fleetwood", "mileage": "103412"})["id"]
@@ -285,6 +297,127 @@ class Reminders(unittest.TestCase):
             notify.admin_save({"channel": "general"}, "https://garage.example")
         notify.forget("frank")
         self.assertNotIn("frank", notify._data()["users"])
+
+
+
+class Fuel(unittest.TestCase):
+    """The fuel thread: a button per car → a form → a fill-up in the car's fuel log."""
+    link, sends, click = Reminders.link, Reminders.sends, Reminders.click
+
+    def setUp(self):
+        Reminders.setUp(self)
+        FakeDiscord.archived.clear()
+        with store._lock:
+            d = notify._data()
+            d["config"].update(channel="555", fuelChannel="556", fuelChannelName="fuel-log")
+            notify._save(d)
+        FakeDiscord.calls.clear()
+
+    def form(self, odo, gal, cost="", full="yes", notes=""):
+        vals = {"odo": odo, "gal": gal, "cost": cost, "full": full, "notes": notes}
+        return self.click({"type": 5, "data": {"custom_id": f"pg:fm:{self.car}", "components": [
+            {"type": 1, "components": [{"type": 4, "custom_id": k, "value": v}]} for k, v in vals.items()]},
+            "member": {"user": {"id": FRANK}}})[1]
+
+    def test_thread_with_car_buttons(self):
+        me = notify.save_me("frank", {"fuel": True})
+        self.assertTrue(me["fuel"]["on"] and me["fuel"]["thread"])
+        self.assertEqual(me["fuel"]["channel"], "fuel-log")
+        made = [c for c in FakeDiscord.calls if c[1].endswith("/threads")]
+        self.assertEqual([c[1] for c in made], ["/channels/556/threads"])   # in the fuel channel, not the alerts one
+        self.assertEqual((made[0][3]["type"], made[0][3]["name"]), (12, "frank · fuel"))
+        body = self.sends()[-1][3]
+        self.assertTrue(body["content"].startswith(f"<@{FRANK}> **Fuel log**"))
+        self.assertEqual(body["components"][0]["components"][0]["custom_id"], f"pg:f:{self.car}")
+        rec = notify._data()["users"]["frank"]
+        self.assertTrue(rec["fuelThread"] and rec["fuelMsg"])
+        self.assertIsNone(rec.get("thread"))   # the maintenance thread is a different one
+        # changing the cars edits the same message
+        FakeDiscord.calls.clear()
+        notify.save_me("frank", {"fuelCars": []})
+        (m, path, _, body), = [c for c in FakeDiscord.calls if c[0] != "GET"]
+        self.assertEqual((m, path), ("PATCH", f"/channels/{rec['fuelThread']}/messages/{rec['fuelMsg']}"))
+        self.assertEqual(body["components"], [])
+        # a deleted thread is made again by the daily keep-open check; an archived one is opened
+        FakeDiscord.dead.add(rec["fuelThread"])
+        notify.keep_open()
+        self.assertNotEqual(notify._data()["users"]["frank"]["fuelThread"], rec["fuelThread"])
+        tid = notify._data()["users"]["frank"]["fuelThread"]
+        FakeDiscord.archived.add(tid)
+        self.assertEqual(notify.keep_open(), 1)
+        self.assertIn(("PATCH", f"/channels/{tid}", "Bot bot-token", {"archived": False}), FakeDiscord.calls)
+
+    def test_needs_a_channel(self):
+        with store._lock:
+            d = notify._data()
+            d["config"].update(channel=None, fuelChannel=None)
+            notify._save(d)
+        with self.assertRaises(ValueError):
+            notify.save_me("frank", {"fuel": True})
+        self.assertIsNone(notify.me("frank")["fuel"]["channel"])
+
+    def test_form_logs_a_fill_up_with_mpg(self):
+        who = {"member": {"user": {"id": FRANK}}}
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:f:{self.car}"}, **who})
+        self.assertEqual((a["type"], a["data"]["custom_id"]), (9, f"pg:fm:{self.car}"))
+        ids = [r["components"][0]["custom_id"] for r in a["data"]["components"]]
+        self.assertEqual(ids, ["odo", "gal", "cost", "full", "notes"])
+        self.assertTrue(all(len(r["components"][0]["label"]) <= 45 for r in a["data"]["components"]))
+        a = self.form("103,600", "14.2", "49.12")
+        self.assertEqual(a["type"], 4)
+        self.assertIn("MPG shows from the next full tank", a["data"]["content"])
+        self.assertEqual(a["data"]["components"][0]["components"][0]["label"], "Undo")
+        self.assertEqual(a["data"]["components"][1]["components"][0]["custom_id"], f"pg:f:{self.car}")   # log the next one from here
+        a = self.form("103900", "12 gal", "3.50/gal", notes="Costco")   # price per gallon
+        self.assertIn("**25.0 MPG**", a["data"]["content"])
+        self.assertIn("300 since the last one", a["data"]["content"])
+        fuel = store.get_workspace(self.car)["fuel"]
+        self.assertEqual([(x["mileage"], x["gallons"], x["cost"], x["full"], x["by"]) for x in fuel],
+                         [("103600", "14.2", "$49.12", True, "frank"), ("103900", "12", "$42.00", True, "frank")])
+        self.assertEqual(fuel[1]["notes"], "Costco")
+        self.assertEqual(store.load_car(self.car)["mileage"], "103900")
+        a = self.form("104100", "6", full="no")
+        self.assertIn("partial fill", a["data"]["content"])
+        # mistakes are refused without logging anything
+        for args in (("lots", "10"), ("103000", "10"), ("104200", "ten"), ("104200", "10", "cheap")):
+            a = self.form(*args)
+            self.assertEqual((a["type"], a["data"]["flags"]), (4, 64), args)
+        self.assertEqual(len(store.get_workspace(self.car)["fuel"]), 3)
+
+    def test_undo_and_view_only(self):
+        a = self.form("130600", "14.2")   # a typo for 103600
+        self.assertEqual(store.load_car(self.car)["mileage"], "130600")
+        undo = a["data"]["components"][0]["components"][0]["custom_id"]
+        self.assertEqual(undo.split(":")[4], "103412")   # the odometer before it
+        fid = undo.split(":")[3]
+        code, a = self.click({"type": 3, "data": {"custom_id": undo}, "message": {"content": "**Fill-up logged**"}, "member": {"user": {"id": FRANK}}})
+        self.assertEqual(a["type"], 7)
+        self.assertIn("Undone", a["data"]["content"])
+        ws = store.get_workspace(self.car)
+        self.assertEqual(ws["fuel"], [])
+        self.assertIn(fid, ws["deleted"])
+        self.assertEqual((ws["trash"][0]["id"], ws["trash"][0]["kind"]), ("t-" + fid, "fuel"))
+        self.assertEqual(store.load_car(self.car)["mileage"], "103412")   # put back
+        code, a = self.click({"type": 3, "data": {"custom_id": undo}, "member": {"user": {"id": FRANK}}})
+        self.assertEqual(a["data"]["flags"], 64)   # already gone
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "view"}])
+        self.link("bob", "dm", did="222222222222222222")
+        self.assertEqual(notify.me("bob")["fuel"]["cars"], [])   # only cars you can edit get a button
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:f:{self.car}"}, "user": {"id": "222222222222222222"}})
+        self.assertIn("only view", a["data"]["content"])
+
+    def test_admin_fuel_channel(self):
+        notify.save_me("frank", {"fuel": True})
+        old = notify._data()["users"]["frank"]["fuelThread"]
+        v = notify.admin_save({"fuelChannel": "123456789012345678"}, "https://garage.example")
+        self.assertEqual(v["config"]["fuelChannel"], "123456789012345678")
+        new = notify._data()["users"]["frank"]["fuelThread"]
+        self.assertNotEqual(new, old)   # moved to the new channel
+        self.assertTrue(any(c[1] == "/channels/123456789012345678/threads" for c in FakeDiscord.calls))
+        v = notify.admin_save({"fuelChannel": ""}, "https://garage.example")   # back to the alerts channel
+        self.assertIsNone(v["config"]["fuelChannel"])
+        self.assertEqual(notify.me("frank")["fuel"]["channel"], None)   # the alerts channel here has no stored name
+        self.assertTrue(v["people"][0]["fuel"])
 
 
 if __name__ == "__main__":

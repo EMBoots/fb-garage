@@ -163,6 +163,9 @@ The bot runs inside the `garage` container (no extra container): it only needs f
 5. In Discord, make a text channel such as `#maintenance-alerts` (private is fine: give the bot's role access to it). Settings › Advanced ›
    Developer Mode on, right-click the channel › **Copy Channel ID**, paste it in Accounts › Discord, Save, then **Check the bot**.
 6. Everyone (you too): your name › **Notifications…** › **Link Discord**, pick DM or thread, **Send a test**.
+7. Fuel log threads (optional): to keep them apart from the reminders, make another text channel such as `#fuel-log` (same access for
+   the bot), copy its ID into **Fuel log channel ID** in Accounts › Discord and Save. Left empty, fuel threads go in the alerts channel.
+   Then each person ticks **Make my fuel thread** under Notifications…. Nothing else to set: the form uses the same Interactions URL.
 
 Troubleshooting: "won't let the bot DM you" = the person must share a server with the bot and allow DMs from its members; the Interactions
 URL won't save = the public key in the stack doesn't match the portal's, or the site isn't reachable; Link Discord says "Invalid OAuth2

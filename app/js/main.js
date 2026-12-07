@@ -344,7 +344,7 @@ async function switchCar(id, { initial = false } = {}) {
     await ws.load();
     refreshAfterChange(true, true);
   });
-  ws.addEventListener('remote', () => { importTools(); refreshAfterChange(true); });
+  ws.addEventListener('remote', async () => { importTools(); await syncMileage(); refreshAfterChange(true); });
   ws.addEventListener('change', () => { importTools(); refreshAfterChange(false); });
   await ws.load();
   dropTrashFiles(ws.purgeTrash());   // entries older than TRASH_DAYS leave the trash (and their files go)
@@ -378,6 +378,14 @@ async function switchCar(id, { initial = false } = {}) {
   renderPins();
 }
 
+/** a fill-up, Undo or Mark done from Discord changes the odometer on the server: take it, or this tab's next car save would put the old one back */
+async function syncMileage() {
+  const c = car, n = (v) => parseInt(String(v ?? '').replace(/\D/g, ''), 10);
+  try {
+    const s = await api('/api/cars/' + c.id);
+    if (c === car && !isNaN(n(s.mileage)) && n(s.mileage) !== n(car.mileage)) car.mileage = String(n(s.mileage));
+  } catch { /* offline: the next poll tries again */ }
+}
 /** re-draw what depends on the workspace; remote = someone else's save arrived (or a merge) */
 function refreshAfterChange(remote, quiet = false) {
   if (['notes', 'checklists', 'shopping', 'outliner', 'history', 'projects', 'quick', 'toolbox'].includes(state.left)) renderLeft();
