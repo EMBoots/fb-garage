@@ -16,6 +16,27 @@ import _env
 import server
 
 
+class Image(unittest.TestCase):
+    def test_dockerfile_copies_every_module(self):
+        """The image copies the server's .py files by name: a new module missing there crashes the container on start."""
+        import ast
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        local = {f[:-3] for f in os.listdir(root) if f.endswith(".py")}
+        need, todo = {"server"}, ["server"]
+        while todo:   # everything server.py imports from the repo root, and what those import
+            tree = ast.parse(open(os.path.join(root, todo.pop() + ".py"), encoding="utf-8").read())
+            for n in ast.walk(tree):
+                names = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module else []
+                for m in names:
+                    m = m.split(".")[0]
+                    if m in local and m not in need:
+                        need.add(m)
+                        todo.append(m)
+        docker = open(os.path.join(root, "Dockerfile"), encoding="utf-8").read()
+        copied = {w[:-3] for line in docker.splitlines() if line.startswith("COPY ") for w in line.split() if w.endswith(".py")}
+        self.assertEqual(sorted(need - copied), [], "add these to the Dockerfile's COPY line")
+
+
 class Recalls(unittest.TestCase):
     def test_parse(self):
         doc = {"Count": 3, "results": [
