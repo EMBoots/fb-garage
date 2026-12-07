@@ -1962,8 +1962,11 @@ def main():
             print("=" * 64, flush=True)
             print(f"  First-time setup: open the site and enter this setup code: {SETUP['code']}", flush=True)
             print("=" * 64, flush=True)
-    if locations.migrate():   # once: people / group sharing → locations (owner request 40)
-        print("Moved tool and part sharing into locations (data/locations.json).", flush=True)
+    try:
+        if locations.migrate():   # once: people / group sharing → locations (owner request 40)
+            print("Moved tool and part sharing into locations (data/locations.json).", flush=True)
+    except Exception as e:   # a conversion problem must not keep the site down; it's tried again on the next start
+        print(f"[locations] converting the old sharing failed, will retry on the next start: {e!r}", flush=True)
     ThreadingHTTPServer.allow_reuse_address = False  # on Windows, True lets two servers share a port silently
     ThreadingHTTPServer.daemon_threads = True
     try:

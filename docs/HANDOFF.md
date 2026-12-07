@@ -260,7 +260,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Spare parts**: on the Toolbox board with their car, in a location / bin (`place` / `bin`), "also fits" other cars (ticked, or the same part number on that car), Bought not put away yet (Put in / Fitted), Fitted lately (Back in the toolbox), "You already have … in <location>" on the shopping list | done |
 | **Locations** (request 40): your garage + shared places (owner or none, members, bins); Toolbox page = location cards, stats, filter row, a board of bins (drag between bins / onto a location card), Details inspector (where it is, owned by, details, also fits, projects, delete); Location settings; up to 5 per non-admin; old sharing converted once at start (`locations.migrate`) | done (scratch copy with seeded people / groups / shares; desktop, 375 px, light theme; rights checked through the API) |
 | **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
-| Automated tests | `tests/` (53, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| Automated tests | `tests/` (54, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -1313,6 +1313,10 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - **Splitting main.js** (request 38): a regex-based mover must allow `$` in names (`$`, `$$`), must not strip "comments" (`image/*` in a
   string looks like one), and must treat `...name` as a use of `name`. Everything else it reported as an assignment to an imported binding
   was a false positive (`car=` inside URL strings) except one (`garage = …` → `setGarage`).
+- **The Dockerfile copies the server's `.py` files by name.** Request 40's `locations.py` wasn't on that line, so the first image with it
+  crashed on `import locations` and the site was down (cloudflared: "connection refused") until it was added. `tests/test_server.py`
+  `Image` now fails when a module server.py imports (directly or not) isn't copied. `main()` also catches a failing
+  `locations.migrate()` so a conversion problem can't keep the site down (it retries on the next start).
 - Patch scripts that convert `\n` to the file's CRLF must do it once: converting a block that already has CRLF gives `\r\r\n` (git then
   shows the whole file changed). Check with a `\r\r` count of 0.
 
