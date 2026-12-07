@@ -1201,3 +1201,32 @@ table.sp-mini td:last-child { text-align: right; }
   .fu-table, .sh-table { display: block; overflow-x: auto; }
   .sp-bar { width: 60px; }
 }
+
+/* ---- owner request 39: Quick items dashboard (left panel), maintenance page buttons, spare parts in the toolbox ---- */
+.qi { display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 30px; }
+.qi-card { background: var(--panel); border: 1px solid var(--line-d); border-radius: 5px; overflow: hidden; }
+.qi-h { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: none; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.qi-h:hover { background: var(--hover); }
+.qi-h svg { color: var(--text2); flex: none; }
+.qi-h > span:not(.mt-count):not(.qi-go) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-go { color: var(--text3); font-weight: 400; }
+.qi-b { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 4px; }
+.qi-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; cursor: pointer; padding: 1px 0; }
+.qi-row:hover > span:first-child { text-decoration: underline; }
+.qi-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-v { color: var(--text2); white-space: nowrap; flex: none; }
+.qi-v.bad { color: var(--red); font-weight: 600; }
+.qi-v.warn { color: var(--orange-t); font-weight: 600; }
+.qi-sub { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
+.qi-stats { display: flex; gap: 4px; }
+.qi-stats > div { flex: 1; background: var(--field); border-radius: 4px; padding: 4px 6px; min-width: 0; }
+.qi-stats b { display: block; font-size: 14px; }
+.qi-stats span { display: block; font-size: 10px; color: var(--text3); }
+.qi-tc .field { flex: 1; min-width: 0; }
+.qi-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mt-top { align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.mt-top h1 { margin: 0; }
+a.stat { color: inherit; text-decoration: none; cursor: pointer; }
+a.stat:hover { background: var(--hover); }
+#tbshelf { margin-top: 6px; }
+#tbshelf .sh-h { font-size: 12px; margin: 10px 0 4px; }

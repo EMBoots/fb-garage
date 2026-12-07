@@ -158,6 +158,11 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     (`ws.fuel`, `ui/fuel.js`), printable **service record** (`ui/records.js`), **spending report** with CSV (`ui/spending.js`), **trouble-code
     lookup** with OBD-I GM codes for the 1994 Fleetwood (`obd.js`, `ui/codes.js`), **spare parts shelf** (`ui/shelf.js`) and **main.js split
     into modules** (`app/js/ui/*.js`, §7 Module map) (§2, §5, §7, §11, §13).
+39. **Easier navigation**: a **Quick items** dashboard in the left panel, just above Full-text search, holding Maintenance schedule,
+    Safety recalls, Quick specs, Fuel & mileage and Trouble codes; **Spending report** and **Service record (print / PDF)** under the
+    maintenance tab (buttons on the Maintenance page and under the Maintenance card in Quick items); the **spare parts shelf merged into
+    the Toolbox** (a section of the Toolbox page + the left Toolbox panel). Those items left the Garage menu, which got a Quick items entry
+    (`ui/quick.js`, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -236,12 +241,13 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Activity feed** per car (Garage › Activity…, Car settings › Recent activity on shared cars) | done (two accounts) |
 | **Invite links** (Manage accounts › Invites → `login.html?invite=`) with roles | done |
 | **Garage mode** (checklist › Garage mode): full screen, one step at a time, big Back / Skip / Done, step photos + camera, dots, swipe / keys, screen kept on (Wake Lock), specs overlay, end screen → Log in history | done (wake lock / full screen refused in the browser pane, handled; not yet on a real phone) |
-| **Quick specs** (Garage › Quick specs, Car tab panel, garage mode, service record): preset rows + own rows, fill in from the manuals (suggestions with their page) | done (manual search stubbed for the Fleetwood's numbers) |
-| **Fuel & mileage** (Garage › Fuel & mileage): fill-ups, MPG between full tanks, cost per mile, odometer bump | done |
-| **Service record** (Garage menu, history page): printable / Save as PDF history with totals, specs, VIN, receipts | done (print page checked in an iframe: the pane blocks pop-ups from scripted clicks) |
-| **Spending report** (Garage › Spending report): history + shopping + fuel by category / year / month, all cars, CSV | done |
-| **Trouble codes** (Garage › Trouble codes): OBD-II P-codes by range + common GM OBD-I two-digit codes, causes in check order, manual hits, → troubleshooting chart | done |
-| **Spare parts shelf** (Garage › Spare parts shelf): parts on hand by location, sort bought items, Fitted → history, "already on the shelf" on the shopping list | done |
+| **Quick items** (left tab `quick`, above Full-text search): cards for maintenance (+ spending report, service record), recalls, specs, fuel, trouble codes | done (desktop, 375 px, light theme) |
+| **Quick specs** (Quick items, Car tab panel, garage mode, service record): preset rows + own rows, fill in from the manuals (suggestions with their page) | done (manual search stubbed for the Fleetwood's numbers) |
+| **Fuel & mileage** (Quick items): fill-ups, MPG between full tanks, cost per mile, odometer bump | done |
+| **Service record** (Maintenance page, Quick items › Maintenance, history page): printable / Save as PDF history with totals, specs, VIN, receipts | done (print page checked in an iframe: the pane blocks pop-ups from scripted clicks) |
+| **Spending report** (Maintenance page, Quick items › Maintenance): history + shopping + fuel by category / year / month, all cars, CSV | done |
+| **Trouble codes** (Quick items): OBD-II P-codes by range + common GM OBD-I two-digit codes, causes in check order, manual hits, → troubleshooting chart | done |
+| **Spare parts** (a section of the Toolbox page for the open car, and the left Toolbox panel): parts on hand by location, sort bought items, Fitted → history, "already on the shelf" on the shopping list | done |
 | Automated tests | `tests/` (38, stdlib unittest, ~15 s) + CI step; UI still tested by hand |
 
 ---
@@ -785,6 +791,11 @@ in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - New doc tab: wire it in main.js `tabInfo`, `renderDoc`, `validTab` and the `refreshAfterChange` list; menus are in main.js too.
 - After moving code, check for missing imports (a name used but not imported shows only when that code runs). The split used a scratch
   script that compared each module's identifiers against every module's exports; `node --check` on each file catches syntax only.
+**Quick items** (request 39, `ui/quick.js` `leftQuick`): one `.qi-card` per page (`data-open` → its `open…`), redrawn by
+`refreshAfterChange` and `carChanged` while `state.left === 'quick'`; asks for the recalls once per car (`loadRecalls`). The **shelf**
+has no doc tab any more: `renderShelf(el, t)` draws the spare parts section into `#tbshelf` on the Toolbox page (`renderToolbox`), and
+`openShelf(id?)` = `openToolbox({ shelf: id || true })` (scrolls there, flashes the row). Saved tabs of type `shelf` are dropped by
+`validTab`. The Toolbox doc is now redrawn on workspace changes too (refresh lists in `refreshAfterChange`).
 **Request 38 pages:** `garageMode(cid, onClose)` / `closeGarageMode` / `refreshGarageMode` (overlay `.gm`, z-index 90, full screen on
 `documentElement` so toasts and the photo viewer still show; Wake Lock re-requested on `visibilitychange`); `SPECS`, `specRows`,
 `specsCard(limit)`, `openSpecs` (fill: manual search per spec's queries, then its `near` + `re` regexes on the page text; `parts` specs use
@@ -808,7 +819,7 @@ different car part), `shelfNote` / `shelfWarn` on the shopping list.
   Eldorado gets the 1992-2002 model, whose years would have ruled out a 1991 manual) or within 2 years of the car's year. A manual name without a year matches on make + model.
 - Garage: `switchCar(id)`, `carChanged({model})`, `saveGarage` (debounced PUT), `openAddCar()`, `removeCar()`.
 - Chrome: `bindChrome()` (splitters, collapse, menus), `togglePanel('left'|'right')`, `openMenu(name, anchor)`.
-- Left panel modes (`LEFT_TABS`): outliner, manual, search, projects, notes, checklists, history, shopping, toolbox (`leftOutliner`, `leftManual`, …,
+- Left panel modes (`LEFT_TABS`): outliner, manual, quick (Quick items, `leftQuick` in ui/quick.js), search, projects, notes, checklists, history, shopping, toolbox (`leftOutliner`, `leftManual`, …,
   `leftToolbox`); `setLeft(mode)`.
 - Properties tabs (`PROP_TABS`): `propsPart`, `propsCar`, `propsPaint`; `setProp(tab)`; `panel(parent, key, title, badge)` makes a
   collapsible sub-panel whose open state persists in localStorage key `garage:pp`.
@@ -1269,6 +1280,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 random rounds where the balance change must equal `net`), `test_backup.py`, `test_server.py` (recall parser + fallback, fetch allow-list,
 and `Smoke`: a real `server.py` on a free port with `GARAGE_ADMIN_USER`: signed-out 401s, X-Garage check, CSP header, car + save +
 activity, invite flow). `.github/workflows/docker.yml` runs them first (job `test`, also on pull requests); `build` needs it.
+**Request 39 by hand:** Quick items cards open their pages; Maintenance page › Spending report / Service record; Garage menu has
+Quick items and none of the moved items; Toolbox page › Spare parts: On the shelf, Fitted (toast), Back on the shelf, the stat jumps
+there; left Toolbox panel lists the spare parts and a click flashes the row; 375 px and the light theme.
 **Request 38 pages by hand:** garage mode on a checklist (Done / Skip / Back / keys, photo, end → Log in history, specs at 375 px);
 fuel: three fills (full, partial, full) → MPG and cost per mile, odometer raised; spending with history + shopping + fuel, a single year
 (months), All cars, CSV; specs fill (stub `/api/search` + `/api/page` if the car has no manual); codes `32`, `P0300`, `P1234` → chart;

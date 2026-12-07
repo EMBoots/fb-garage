@@ -1,8 +1,9 @@
-// shelf: spare parts you own but haven't fitted yet, and where they're kept (owner request 38). They're shopping items with
-// status "have" plus { shelf: true, loc: "garage cabinet, 2nd drawer", fitted: "" | "YYYY-MM-DD" }. Tools aren't on the shelf
-// (they go to the toolbox). Before you buy another, the shopping list says "you already have one on the shelf".
-import { $, $$, canEdit, car, esc, fmtMoney, ic, money, openTab, pname, toast, ws } from '../main.js';
+// shelf: spare parts you own but haven't fitted yet, and where they're kept (owner request 38; a section of the Toolbox page since
+// request 39). They're shopping items with status "have" plus { shelf: true, loc: "garage cabinet, 2nd drawer", fitted: "" | "YYYY-MM-DD" }.
+// Tools aren't on the shelf (they're the toolbox's own list). Before you buy another, the shopping list says "you already have one on the shelf".
+import { $, $$, canEdit, car, esc, fmtMoney, ic, money, pname, toast, ws } from '../main.js';
 import { openHistory } from './history.js';
+import { openToolbox } from './toolbox.js';
 import { partPicker } from './shopping.js';
 import { trashed } from './trash.js';
 
@@ -11,7 +12,8 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'set', 'kit', 'new', 'part', 
 const words = (s) => [...new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w)))];
 const pnKey = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-export function openShelf() { openTab({ id: 'shelf', type: 'shelf', title: 'Spare parts' }); }
+/** the Toolbox page, scrolled to the spare parts (and to one of them when `id` is given) */
+export function openShelf(id) { openToolbox({ shelf: id || true }); }
 
 /** on the shelf: in hand, not a tool, not fitted, and put on the shelf (or given a place) */
 export const onShelf = (s) => s.status === 'have' && s.kind !== 'tool' && !s.fitted && (s.shelf || s.loc);
@@ -45,6 +47,7 @@ export function shelfWarn(s) {
   if (m?.length) toast(`You already have “${m[0].name}” on the shelf${m[0].loc ? ` (${m[0].loc})` : ''}`, { label: 'Show', go: openShelf });
 }
 
+/** the spare parts section of the Toolbox page, for the open car (drawn into `el`) */
 export function renderShelf(el, t) {
   const ro = !canEdit(), items = shelfItems(), loose = unsorted();
   const fitted = ws.shopping.filter(s => s.fitted && s.kind !== 'tool').sort((a, b) => (b.fitted || '').localeCompare(a.fitted || '')).slice(0, 15);
@@ -60,15 +63,12 @@ export function renderShelf(el, t) {
         : mode === 'loose' ? '<button class="btn sm" data-a="shelve">On the shelf</button> <button class="btn sm" data-a="fitq">Fitted</button>'
         : '<button class="btn sm" data-a="back" title="Not fitted after all">Back on the shelf</button>'}</td></tr>`;
   const head = (last) => `<thead><tr><th>Part</th><th>For</th><th>Qty</th><th>${last}</th><th></th></tr></thead>`;
-  el.innerHTML = `<div class="hist shelf">
-    <h1>Spare parts · ${esc(car.name)}</h1>
-    <div class="shop-summary">
-      <div class="stat"><b>${items.length}</b><span>on the shelf</span></div>
-      <div class="stat"><b>${fmtMoney(value)}</b><span>worth</span></div>
-      <div class="stat"><b>${new Set(items.map(s => s.loc).filter(Boolean)).size}</b><span>places</span></div>
-    </div>
+  const places = new Set(items.map(s => s.loc).filter(Boolean)).size;
+  el.innerHTML = `<div class="shelf">
+    <h3 class="tb-h">${ic('box')}Spare parts · ${esc(car.name)}<span class="small faint" style="font-weight:400;margin-left:8px">${items.length} on the shelf${value ? ` · ${fmtMoney(value)} worth` : ''}${places ? ` · ${places} place${places === 1 ? '' : 's'}` : ''}</span></h3>
+    <div class="small" style="margin:-4px 0 6px">Parts for this car you have but haven't fitted yet, by where they're kept. The shopping list warns you before you buy one again.</div>
     <datalist id="sh-locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist>
-    ${ro ? '' : `<details class="fu-add" ${items.length ? '' : 'open'}><summary class="btn primary sm">+ Put a part on the shelf</summary>
+    ${ro ? '' : `<details class="fu-add"><summary class="btn primary sm">+ Put a part on the shelf</summary>
       <form class="hform sh-form" autocomplete="off"><div class="hgrid">
         <label style="grid-column:span 2">Part<input class="field" name="name" required placeholder="e.g. AC Delco PF47 oil filter"></label>
         <label>Part number<input class="field" name="pn" placeholder="optional"></label>

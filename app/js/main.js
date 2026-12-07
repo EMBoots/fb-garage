@@ -16,10 +16,10 @@ import { SCHED_ST, dueText, openMaint, renderMaint, schedList } from './ui/maint
 import { refreshGarageMode } from './ui/garagemode.js';
 import { openSpecs, renderSpecs, specsCard } from './ui/specs.js';
 import { openFuel, renderFuel } from './ui/fuel.js';
-import { serviceRecordDialog } from './ui/records.js';
-import { openSpending, renderSpending } from './ui/spending.js';
-import { openCodes, renderCodes } from './ui/codes.js';
-import { openShelf, renderShelf } from './ui/shelf.js';
+import { renderSpending } from './ui/spending.js';
+import { renderCodes } from './ui/codes.js';
+import { openShelf, shelfItems } from './ui/shelf.js';
+import { leftQuick } from './ui/quick.js';
 import { canUpload, openManuals, toggleLemon } from './ui/manuals.js';
 import { openNote, renderNote } from './ui/notes.js';
 import { openPage, renderPage, renderSection } from './ui/pages.js';
@@ -132,6 +132,7 @@ export const I = {
   gauge: '<svg viewBox="0 0 24 24"><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="m12 17 4.5-5.5"/><circle cx="12" cy="17" r="1.3"/><path d="M6.5 12.5l1.2.8M12 8.5v1.4M17.5 12.5l-1.2.8"/></svg>',
   fuel: '<svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3.5 21h13M7.5 7h5v4h-5z"/><path d="M15 10h1.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V8.5L18 6"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2.1 0 2.9 5.8 1.5 5.8 4.3 0 1.3-1.3 2.1-3 2.1-1.3 0-2.5-.6-3-1.6M12 6.3v1.5M12 16.3v1.5"/></svg>',
+  quick: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="9" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.2"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.2"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.2"/></svg>',
   code: '<svg viewBox="0 0 24 24"><path d="M4 9h3l1.5-2h5L15 9h2l2-2h1.5v8H19l-2-2h-1.5v3.5h-9L4 14z"/><path d="M9 12.5h4"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>',
@@ -146,7 +147,7 @@ export let viewer, garage, car, ws, me;
 export function setGarage(g) { garage = g; }
 export const toolbox = new Toolbox();   // the signed-in person's tools, shared by all their cars
 const LEFT_TABS = [
-  ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['search', 'Full-text search'],
+  ['outliner', 'Outliner'], ['manual', 'Manual browser'], ['quick', 'Quick items'], ['search', 'Full-text search'],
   ['projects', 'Projects'], ['notes', 'Notes'], ['checklists', 'Checklists'], ['history', 'Service history'], ['shopping', 'Shopping list'], ['toolbox', 'Toolbox'],
 ];
 const PROP_TABS = [['part', 'Part'], ['car', 'Car'], ['paint', 'Paint']];
@@ -350,11 +351,11 @@ async function switchCar(id, { initial = false } = {}) {
 
 /** re-draw what depends on the workspace; remote = someone else's save arrived (or a merge) */
 function refreshAfterChange(remote, quiet = false) {
-  if (['notes', 'checklists', 'shopping', 'outliner', 'history', 'projects'].includes(state.left)) renderLeft();
+  if (['notes', 'checklists', 'shopping', 'outliner', 'history', 'projects', 'quick', 'toolbox'].includes(state.left)) renderLeft();
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'shelf'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -386,7 +387,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'shelf'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes'].includes(t.type);
 }
 export function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -394,6 +395,7 @@ export function carChanged({ model = false } = {}) {
   $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
   $('#carswatch').style.background = car.paint.body;
   if (model) { viewer.loadCar(car); viewer.preset('all'); }
+  if (state.left === 'quick') renderLeft();
   updateVpInfo();
   updateStatus();
 }
@@ -731,14 +733,7 @@ function openMenu(name, anchor) {
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { label: 'Manuals…', go: openManuals },
       { label: 'Projects board', go: openProjects },
-      { label: 'Maintenance schedule', go: openMaint },
-      { label: 'Safety recalls', go: openRecalls },
-      { label: 'Quick specs', go: openSpecs },
-      { label: 'Fuel & mileage', go: openFuel },
-      { label: 'Spare parts shelf', go: openShelf },
-      { label: 'Trouble codes', go: () => openCodes() },
-      { label: 'Spending report', go: openSpending },
-      { label: 'Service record (print / PDF)…', go: serviceRecordDialog },
+      { label: 'Quick items', go: () => { setLeft('quick'); if (document.body.classList.contains('left-off')) togglePanel('left'); if (isPhone()) setPane('left'); } },
       { label: 'Toolbox', go: () => openToolbox() },
       ...(car ? [{ label: 'Activity…', go: openActivity }, { label: `Trash${ws?.trash.length ? ` <span class="faint">(${ws.trash.length})</span>` : ''}…`, go: openTrash }] : []),
       { sep: 1 },
@@ -828,7 +823,7 @@ export function setLeft(mode) {
 export function renderLeft() {
   const el = $('#leftpanel');
   const keepQ = el.querySelector('input.lp-q')?.value ?? '';
-  ({ outliner: leftOutliner, manual: leftManual, search: leftSearch, projects: leftProjects, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping, toolbox: leftToolbox })[state.left](el, keepQ);
+  ({ outliner: leftOutliner, manual: leftManual, quick: leftQuick, search: leftSearch, projects: leftProjects, notes: leftNotes, checklists: leftChecklists, history: leftHistory, shopping: leftShopping, toolbox: leftToolbox })[state.left](el, keepQ);
 }
 
 function linkedCounts(pid) {
@@ -1050,6 +1045,13 @@ function leftToolbox(el, keepQ = '') {
     for (const x of xs) {
       const row = h(`<div class="li li-col"><span>${x.kind === 'part' ? '<span class="faint">part · </span>' : ''}${esc(x.name || '(unnamed)')}</span><span class="sub">${[toolWhose(x), keptLabel(x.keptAt), x.brand, x.price, toolFrom(x)].filter(Boolean).map(esc).join(' · ')}</span></div>`);
       row.onclick = () => openToolbox({ focus: x.id });
+      list.append(row);
+    }
+    const sp = ws ? shelfItems().filter(x => !q || `${x.name} ${x.pn} ${x.loc} ${x.notes}`.toLowerCase().includes(q)) : [];
+    if (sp.length) list.append(h(`<div class="grp-h">${I.box} Spare parts · ${esc(car.name)}</div>`));
+    for (const x of sp.sort((a, b) => (a.loc || '').localeCompare(b.loc || '') || a.name.localeCompare(b.name))) {
+      const row = h(`<div class="li li-col"><span>${esc(x.name || '(unnamed)')}${x.qty > 1 ? ` <span class="faint">× ${esc(String(x.qty))}</span>` : ''}</span><span class="sub">${esc([x.loc || 'No place set', x.pn ? '#' + x.pn : ''].filter(Boolean).join(' · '))}</span></div>`);
+      row.onclick = () => openShelf(x.id);
       list.append(row);
     }
   };
@@ -1770,7 +1772,6 @@ function tabInfo(t) {
   if (t.type === 'fuel') return [I.fuel, 'Fuel & mileage'];
   if (t.type === 'spend') return [I.coin, 'Spending'];
   if (t.type === 'codes') return [I.code, 'Trouble codes'];
-  if (t.type === 'shelf') return [I.box, 'Spare parts'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
@@ -1814,7 +1815,7 @@ export function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
   ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, maint: renderMaint, recalls: renderRecalls,
-    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, shelf: renderShelf })[t.type](el, t);
+    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes })[t.type](el, t);
 }
 
 // ================================================================ modal

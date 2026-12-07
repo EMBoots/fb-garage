@@ -15,13 +15,17 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 
 ## Layout (Blender-style)
 - **Top bar**:
-  - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Toolbox, Manuals….
+  - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Quick items, Toolbox, Manuals….
   - Your name (top right): change password, Manage accounts (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
   - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.
-  - **Manual browser**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**, **Toolbox**.
+  - **Manual browser**, **Quick items**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**, **Toolbox**.
+  - **Quick items** (the tiles icon, just above Search) is a dashboard of the car's everyday pages, each a small card that opens the page:
+    **Maintenance schedule** (what's due, with **Spending report** and **Service record** under it), **Safety recalls** (how many are
+    open), **Quick specs** (the first few), **Fuel & mileage** (last tank and overall MPG, cost per mile) and **Trouble codes** (type a
+    code to look it up; recent ones as buttons).
 - **Tabs** over the middle area hold open pages, notes, lists and boards. With many open they shrink, then scroll (mouse wheel); middle click closes one.
 - **Viewport**:
   - Presets, X-ray, Explode and Isolate buttons.
@@ -205,7 +209,7 @@ Post-its sit in a row along the bottom of the 3D view, and dialogs fill the scre
   input → **URL** `https://<your site>/clip.html?url=` + the encoded text → **Open URLs**. Then Share › *Send to Peeg*.
 
 ## Maintenance schedule
-**Garage › Maintenance schedule** (also the button on the Service history page) lists the jobs you repeat, each with an interval in miles
+**Quick items › Maintenance schedule** (also the button on the Service history page) lists the jobs you repeat, each with an interval in miles
 and / or months: start from the common ones (oil, tire rotation, brakes, filters, fluids, plugs, belt… shown for the parts your car has) or add
 your own. Each shows when it was last done, when it's next due and whether it's **Overdue**, **Due soon** (within 10 % of its miles, at least
 300, or 30 days) or OK. **Log done** opens a service history entry ticked as counting for that item; any history entry can count for one
@@ -214,7 +218,7 @@ odometer current at the top of the page (logging a job with a higher mileage als
 and on the part's service-history post-it.
 
 ## Safety recalls
-**Garage › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
+**Quick items › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
 campaign: the part of the car it's about, the risk, the fix, and warnings like *Don't drive* or *Park outside*. Mark each one **Fixed** or
 **Doesn't apply**, or **Log the fix** in the service history (it's marked fixed when the job is saved as done). The list is by model, so
 not every recall covers your exact car; with a VIN in Car settings there's a link to check which are still open on nhtsa.gov.
@@ -254,37 +258,37 @@ allows it; the top bar says whether it does). Keys: Space / Enter = done, arrows
 button shows the car's quick specs over the step. At the end, **Log in history** fills in a job with the steps you did.
 
 ## Quick specs
-**Garage › Quick specs** (and the Quick specs panel on the Car tab) keeps the numbers you look up again and again: oil capacity and type,
+**Quick items › Quick specs** (and the Quick specs panel on the Car tab) keeps the numbers you look up again and again: oil capacity and type,
 coolant, transmission fluid, tire size and pressure, lug nut torque, plug gap, filters, bulbs, wiper sizes, plus rows of your own.
 **Fill in from the manuals** searches the car's manuals and suggests a value for each empty row with the page it came from (**Use it** /
 **Not this**); **Find in manual** lists the pages for one row. Each value keeps a link to its page. Specs are stored with the car and show in
 garage mode and on the service record.
 
 ## Fuel & mileage
-**Garage › Fuel & mileage** is a log of fill-ups: date, odometer, gallons, price per gallon or total (either one fills in the other),
+**Quick items › Fuel & mileage** is a log of fill-ups: date, odometer, gallons, price per gallon or total (either one fills in the other),
 station, full tank or not. MPG is worked out between full tanks (partial fills in between are counted in), with the overall MPG, the last
 tank, cost per mile and miles logged at the top. A fill-up with a higher odometer raises the car's mileage; a lower one asks first.
 
 ## Service record
-**Garage › Service record (print / PDF)…** (or **Service record** on the history page) makes the car's whole service history into one
+**Service record (print / PDF)…** on the Maintenance page (and under Maintenance schedule in Quick items, or **Service record** on the history page) makes the car's whole service history into one
 document for a buyer, a shop or your files: every job with date, mileage, the work, who did it and the cost, the total, and optionally
 notes and parts, jobs still planned, the quick specs, the VIN and the receipts / report photos attached to the jobs. Print it, or pick
 **Save as PDF** in the print dialog. (It opens in a new window, so allow pop-ups for Peeg.)
 
 ## Spending report
-**Garage › Spending report** adds up what the car cost: service history jobs (done and in progress), parts and supplies bought on the
+**Spending report** (on the Maintenance page, and under Maintenance schedule in Quick items) adds up what the car cost: service history jobs (done and in progress), parts and supplies bought on the
 shopping list and fuel, by category with bars, by year (one year → by month) and as a list. **All cars** puts your cars side by side.
 **Export CSV** saves the entries for a spreadsheet.
 
 ## Trouble codes
-**Garage › Trouble codes** looks up engine codes: OBD-II (P0300, P0171…) by their standard meaning and system, and for GM cars before 1996
+**Quick items › Trouble codes** looks up engine codes: OBD-II (P0300, P0171…) by their standard meaning and system, and for GM cars before 1996
 (OBD-I, like the 1994 Fleetwood) the common two-digit codes you read by jumping the ALDL connector and counting flashes (Code 32 = EGR…).
 Each code lists the likely causes in the order to check them and the manual pages that mention it. **Make a troubleshooting chart** starts a
 troubleshooting checklist with those checks already in it; charts made for a code are listed under it. Meanings vary by maker and year: the
 car's manual has the final word.
 
-## Spare parts shelf
-**Garage › Spare parts shelf** lists parts you own but haven't fitted yet, grouped by where they're kept (a cabinet, a bin, a friend's
+## Spare parts (in the Toolbox)
+The **Toolbox** page has a **Spare parts** section for the open car (and the left Toolbox panel lists them): parts you own but haven't fitted yet, grouped by where they're kept (a cabinet, a bin, a friend's
 garage). Put a part on the shelf directly, or sort the shopping items you marked **Have it** (**On the shelf** / **Fitted**). **Fitted**
 offers to log the job in the history. Before you buy something again, the shopping list says "You already have … on the shelf" (same part
 number, or the same name for the same part of the car).
