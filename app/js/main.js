@@ -7,6 +7,7 @@ import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
 import { isDiag, kids, suspects, edge } from './diag.js';
 import { changePassword, manageAccounts, renderAccounts, signOut } from './ui/accounts.js';
+import { openNotify } from './ui/notify.js';
 import { actOpen, actRows, openActivity } from './ui/activity.js';
 import { ckSum, newTroubleshooting, openChecklist, openCkBoard, renderChecklist, renderCkBoard } from './ui/checklists.js';
 import { openFinder } from './ui/finder.js';
@@ -244,8 +245,16 @@ async function boot() {
   bindKeys();
   renderVtabs();
   $('#userchip').onclick = (e) => { e.stopPropagation(); openMenu('account', $('#userchip')); };
+  // links back into Peeg: ?car=<id>&open=maint (a Discord reminder's Open in Peeg), ?discord=… (back from Link Discord)
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('car') || qs.has('open') || qs.has('discord')) history.replaceState(null, '', location.pathname);
+  const dc = qs.get('discord');
+  if (dc) toast(dc === 'linked' ? `Linked to Discord as ${qs.get('name') || 'you'}` : dc === 'cancelled' ? 'Linking Discord was cancelled' : `Couldn't link Discord: ${qs.get('msg') || 'something went wrong'}`);
   if (!garage.cars.length) return firstCar();
-  await switchCar(garage.active || garage.cars[0].id, { initial: true });
+  const want = qs.get('car');
+  await switchCar(garage.cars.some(c => c.id === want) ? want : (garage.active || garage.cars[0].id), { initial: true });
+  if (qs.get('open') === 'maint') openMaint();
+  if (dc) openNotify();
   setInterval(pullInbox, 5000);
   window.addEventListener('focus', pullInbox);
 }
@@ -764,6 +773,7 @@ function openMenu(name, anchor) {
     account: () => [
       { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
       { label: 'Change password…', go: changePassword },
+      { label: 'Notifications…', go: openNotify },
       ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),
       { sep: 1 },
       { label: 'Sign out', go: signOut },

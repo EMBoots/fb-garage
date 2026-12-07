@@ -19,6 +19,12 @@ services:
       # Daily backups go to /data/backups unless you point them at another disk / share (and mount it below):
       # GARAGE_BACKUPS: /backups
       # GARAGE_BACKUP_DAYS: "30"
+      # Discord maintenance reminders (docs/HOSTING.md › Discord reminders); values from the Discord developer portal:
+      # GARAGE_DISCORD_TOKEN: "bot token"
+      # GARAGE_DISCORD_APP_ID: "application id"
+      # GARAGE_DISCORD_PUBLIC_KEY: "public key"
+      # GARAGE_DISCORD_CLIENT_SECRET: "client secret"
+      # GARAGE_REMINDER_HOURS: "9-21"
     volumes:
       - ${GARAGE_DATA_DIR:-/volume1/docker/garage/data}:/data
       # writable: manuals uploaded in the app (Garage > Manuals…) are unpacked here

@@ -173,6 +173,13 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     → `locations.py` + `data/locations.json`, the Toolbox page as location cards + a board of bins + a **Details** inspector tab
     (`ui/toolbox.js`), spare parts with `place` / `bin` / `fits`, and an **Accounts** doc tab (`ui/accounts.js`) with a people table, a
     person inspector, role cards; groups became admin-only role bundles (§2, §5 Locations, §6, §7).
+    The first image after it crashed on start (the Dockerfile copies `.py` files by name and `locations.py` wasn't listed; §11).
+41. **Maintenance reminders on Discord** ("for service intervals … notifications either via DM or a ping in a private discord thread";
+    the owner has a private server and an app in the developer portal). Answers: **Mark done + Snooze** buttons on the messages, a
+    **Link Discord** button (OAuth) to connect accounts, and for threads "a channel called like maintenance alerts … open a thread per
+    user that all alerts would go into". → `notify.py` (reminder thread, Discord REST client, OAuth, buttons), `ed25519.py` (Discord's
+    request signatures, stdlib only), `ui/notify.js` (your name › Notifications…, Accounts › Discord) (§2, §5 Discord reminders, §6, §7).
+    No new container: the bot lives in the `garage` service, configured by four environment variables (HOSTING.md).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -260,7 +267,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Spare parts**: on the Toolbox board with their car, in a location / bin (`place` / `bin`), "also fits" other cars (ticked, or the same part number on that car), Bought not put away yet (Put in / Fitted), Fitted lately (Back in the toolbox), "You already have … in <location>" on the shopping list | done |
 | **Locations** (request 40): your garage + shared places (owner or none, members, bins); Toolbox page = location cards, stats, filter row, a board of bins (drag between bins / onto a location card), Details inspector (where it is, owned by, details, also fits, projects, delete); Location settings; up to 5 per non-admin; old sharing converted once at start (`locations.migrate`) | done (scratch copy with seeded people / groups / shares; desktop, 375 px, light theme; rights checked through the API) |
 | **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
-| Automated tests | `tests/` (54, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| **Discord reminders** (request 41): Link Discord (OAuth `identify`), DM or a private thread per person in the alerts channel, which cars; a message when a maintenance item is due soon / overdue (weekly while overdue, 9-21 h); Mark done (odometer pop-up → history entry, mileage bump) and Snooze a week buttons; Open in Peeg (`/?car=&open=maint`); Accounts › Discord setup page | done against a stand-in Discord (unit tests + the browser: link, test DM, channel check, thread message, signed Mark done over HTTP, the deep link, 375 px); **not yet against the real Discord** (discord.com can't be reached from the work laptop) |
+| Automated tests | `tests/` (66, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -316,6 +324,8 @@ docs/HANDOFF.md           this file
 docs/HOSTING.md           owner's step-by-step NAS / Portainer / Cloudflare Tunnel guide
 server.py                 HTTP server + all API endpoints (stdlib only)
 store.py                  accounts, roles, sessions, cars (owner/shares), workspaces + toolbox with merge
+notify.py                 Discord maintenance reminders: the check thread, Discord API client, Link Discord (OAuth), the buttons
+ed25519.py                Ed25519 signature check (RFC 8032 reference code) for Discord's button requests
 locations.py              locations (where tools / spare parts are kept, who sees them), spare parts across cars, the one-time conversion
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
@@ -641,6 +651,39 @@ unchanged.
 only the owner (or an admin) can take people out or delete; anyone can leave (the next member becomes owner; an empty group is deleted).
 Client: `toolbox.groups` (loaded with the toolbox and on refresh; `shared_tools_sig` covers group changes), `group(id)`.
 
+### Discord reminders: `data/notify.json` (`notify.py`, owner request 41)
+`{ config: { channel, channelName, guild, base (site address for Open in Peeg), lastRun: { at, sent, errors } }, users: { account: { id
+(Discord user id), name, username, linked, mode: off|dm|thread, cars: [carId] | null (null = the cars they own), thread, error, errorAt,
+pauseUntil } }, sent: { "account|car|item": { st: soon|overdue, key, at (epoch), msg, ch } }, snooze: { "account|car|item": "YYYY-MM-DD" } }`.
+Secrets are **only** environment variables (`env()`): `GARAGE_DISCORD_TOKEN`, `_APP_ID`, `_PUBLIC_KEY`, `_CLIENT_SECRET`. Test overrides:
+`GARAGE_DISCORD_API` (instead of https://discord.com/api/v10; also skips the gateway login), `GARAGE_DISCORD_AUTHORIZE` (the OAuth page).
+- **Due:** `status(item, ws, car)` is a Python copy of `schedStatus` (ui/maint.js): newest done history entry with the item in `sched`, else
+  `start`; JS-style month overflow (`_add_months`); soon = within max(300 mi, 10 %) or 30 days. **Keep the two in step.** `_key(s)` = the
+  last-done entry / date / mileage, so a new Log done starts the cycle again.
+- **Check** (`run()`, the `start()` thread every 15 min between `GARAGE_REMINDER_HOURS`, default 9-21 local; admins: Check everyone's
+  maintenance now): for each linked person with a mode, their cars (`_cars_of`: the chosen ones they can still open), each schedule item
+  that's soon / overdue and not snoozed: send unless the same key was already sent at that state (overdue after soon is sent; overdue is
+  repeated after `WEEK`); at most `PER_RUN` (10) per person per check; network calls happen outside `store._lock`. A failure records
+  `error` and pauses that person an hour (`pauseUntil`). Items that are fine again drop their `sent` record.
+- **Delivery** (`_deliver`): DM = `POST /users/@me/channels` then a message; thread = `POST /channels/<channel>/threads` (type 12 private,
+  not invitable, archive after a week) + `PUT …/thread-members/<id>` the first time, kept in `users[].thread`; an archived thread
+  (50083) is unarchived, a deleted one (404 / 10003) is made again. Thread messages start with `<@id>` and `allowed_mentions` only allows
+  that user. `message()` = content + embed (car, state, due text, every, last done, notes) + buttons `pg:d:<car>:<item>` (Mark done),
+  `pg:s:<car>:<item>` (Snooze a week) and a link button (only for https `base`). `_identify_once`: Discord wants a bot to have logged in on
+  its gateway once before it sends messages, so the first send after a start opens the gateway websocket (a minimal stdlib client),
+  Identifies (intents 0), waits for READY and closes.
+- **Buttons** (`interaction(raw, signature, timestamp)`): `ed25519.verify(public key, timestamp + body, signature)` or 401 (Discord also
+  sends bad signatures when you save the endpoint URL to check that). PING → `{type: 1}`. The Discord user → Peeg account (`_user_by_discord`);
+  unknown / no access → an ephemeral answer (flags 64). Snooze → `snooze()` (+7 days, clears `sent` so it comes again after) and edits the
+  message (type 7: the note added, Mark done / Snooze taken off, the link kept). Mark done → a modal (type 9, `pg:dm:…`, odometer prefilled
+  with the car's mileage, notes); its submit (type 5) → `log_done()`: a history entry like the app's Log done (`kind: maintenance`,
+  `sched: [item]`, `buyer`, `log: Marked done from Discord`) written like `patch_part` does (rev + 1, activity logged, open tabs merge it
+  on their next poll) and the car's `mileage` raised. View-only people can snooze but not mark done.
+- **Link Discord** (`link_url` / `link_finish`): a random `state` (10 min, in memory, tied to the signed-in account), redirect URI
+  `<origin>/api/discord/callback` (origin from Host + X-Forwarded-Proto), scope `identify`; the code is exchanged, `/users/@me` read, the
+  token revoked. One Discord account per Peeg account. Default mode: thread when a channel is set, else DM; cars: the ones you own.
+- Deleting an account (`DELETE /api/admin/users/<name>`) calls `notify.forget`.
+
 ### Locations: `data/locations.json` (`locations.py`, owner request 40)
 `{ "locations": { id (10 hex): { id, name, kind: home|shop|storage|other, owner: user|null, members: [user], bins: [{ id (8 hex), name }],
 home: user|null (that person's own garage), created, createdBy, updated } }, "migrated": 1 }`. Rules (module docstring):
@@ -753,7 +796,8 @@ Who changed what (above, under the workspace).
 **Auth model:** everything except `/login.html`, `/legal.html`, `/api/legal`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
 (pages redirect to `/login.html?next=…`, APIs return 401). Every POST/PUT/DELETE must send `X-Garage: 1` (CSRF guard; the
 front end's `window.fetch` wrapper in main.js adds it). The one exception is `POST /lemon/bundle/…` (a plain form in the LEMON frame), which
-is checked with `same_origin()` instead. Directory listings are disabled; manual files under `/m/` are protected.
+is checked with `same_origin()` instead, and `POST /api/discord/interactions` (Discord's button clicks: no session, checked by its Ed25519
+signature). Directory listings are disabled; manual files under `/m/` are protected.
 
 **Security headers and limits** (`Handler.end_headers`, owner request 29):
 - App pages get `Content-Security-Policy` = `app_csp()`: scripts only from Peeg, the exact CDN package folders in `server.CDN` and the inline
@@ -824,6 +868,14 @@ is checked with `same_origin()` instead. Directory listings are disabled; manual
 | POST | `/api/fun/claim` | `fun.blackjack`: +100 once an hour → same as GET; 403 with the time left otherwise |
 | POST | `/api/fun/blackjack` | `fun.blackjack`: `{ action: deal \| hit \| stand \| double \| split, bet? }` → same as GET; 403 for an action that isn't allowed now, 400 for a bad bet |
 | PUT / DELETE | `/api/groups/<id>` | **admin** since request 40: `{ name?, members? }` or `{ leave: true }` → `{ group }` (null once empty) / delete (POST `/api/groups` is admin-only too) |
+| GET / PUT | `/api/notify` | your Discord reminder settings `{ ready, linked, mode, thread, error, channel, cars: [{id, name, role, on}], hours }` / `{ mode?, cars? }` |
+| POST | `/api/notify/test` | send yourself a test message → `{ ok, where }` (400 with Discord's reason) |
+| DELETE | `/api/notify/link` | unlink your Discord account |
+| GET | `/api/discord/link` | 302 to Discord's sign-in (Link Discord) |
+| GET | `/api/discord/callback` | Discord's OAuth return → 302 to `/?discord=linked&name=` / `cancelled` / `error&msg=` (main.js shows a toast and opens Notifications) |
+| POST | `/api/discord/interactions` | **public, Ed25519-signed by Discord**: PING, Mark done / Snooze clicks, the Mark done pop-up |
+| GET / PUT | `/api/admin/notify` | admin: setup state, URLs to paste, linked people / `{ channel, base }` (the channel is checked with the bot token) |
+| POST | `/api/admin/notify/run`, `/api/admin/notify/check` | admin: check everyone's maintenance now → `{ sent, errors }` / is the token good, can it see the channel |
 | GET | `/api/locations` | `{ locations: [view], parts: [spare part], limit: 5 \| null (admins), made }` (request 40, §5 Locations) |
 | POST | `/api/locations` | `{ name, kind, members, owned }` → the new location; 403 past the limit |
 | PUT | `/api/locations/<id>` | member: `{ name?, kind?, bins?, members?, owner?, leave? }` → `{ location }` (null once empty); 403 when taking people out without the right |
@@ -862,6 +914,11 @@ has no doc tab any more: spare parts are on the Toolbox board (request 40), and 
 `codeTree(info, node)` → `newTroubleshooting`; `shelfItems`, `shelfMatch` (part number ≥ 4 chars, or ≥ 60 % of the name's words and not a
 different car part; since request 40 also other cars' spares with the same part number or `fits` this car), `shelfNote` / `shelfWarn` on
 the shopping list ("in <location › bin>", Show → the part on the Toolbox page).
+**Request 41 UI** (`ui/notify.js`): `openNotify()` (account menu › Notifications…: Link Discord → `location.href = '/api/discord/link'`,
+Unlink, the mode radios, car checkboxes, Send a test; each change PUTs and redraws) and `drawDiscord(box, t, redraw)` (Accounts section
+`discord`: the four environment checks, the portal steps with the URLs to copy, channel + site address form, Check the bot, Check
+everyone's maintenance now, linked people). `boot()` reads `?car=&open=maint` (Open in Peeg) and `?discord=` (back from linking), then
+`history.replaceState`s them away. `sw.js` skips `/api/notify` and `/api/discord`.
 **Request 40 UI.** Properties got a fourth tab, **Details** (`PROP_TABS` `inspect`): `inspect(key, draw, reveal)` in main.js remembers
 a key and a draw function (`inspector`), and `propsInspect` calls it; the Toolbox (keys `tb:t:<owner>:<id>` / `tb:p:<car>:<id>`) and the
 Accounts page (a person) use it. `refreshToolboxViews` redraws it for `tb:` keys.
@@ -1363,6 +1420,14 @@ activity, invite flow). `.github/workflows/docker.yml` runs them first (job `tes
 `test_locations.py` (request 40: location rules and limits, who sees which tools / spare parts, also fits, `patch_part` / `place_tool`
 rights, bought tools with a place, and the conversion: runs once, nobody loses sight of anything, where each thing went) and
 `test_server.py`'s `test_locations_routes`.
+`test_notify.py` (request 41): RFC 8032 vectors, the due rules, a stand-in Discord on a local port (DM once then weekly, a private thread
+per person made again when deleted, only chosen cars you can open, signed / unsigned clicks, Snooze, Mark done → history + mileage, a
+bad odometer, view-only, Link Discord incl. a wrong account / reused state / a Discord account already linked, the admin channel check).
+**Request 41 by hand:** a scratch server with `GARAGE_DISCORD_API` / `GARAGE_DISCORD_AUTHORIZE` pointing at the test's FakeDiscord run on
+its own (plus an `/oauth2/authorize` that redirects straight back): Notifications › Link Discord round trip, Send a test (DM), Accounts ›
+Discord channel save + Check the bot, thread mode + Check everyone's maintenance now (thread made, pinged), Mark done posted to
+`/api/discord/interactions` with a signature from `ed25519.sign` → the Maintenance page shows it done, `/?car=…&open=maint`, 375 px.
+**Not tested against the real Discord** (work network): the gateway login, real thread permissions and the portal's endpoint check.
 **Request 40 by hand** (scratch copy seeded with three people, a group with shared tools, a floating tool, a kept-at part and two cars,
 then converted): the board shows the converted locations / bins; drag a card between bins and onto another location card; the Details
 inspector's selects move it; New bin, Location settings (rename, add someone, bins ↑ ↓ ✕); Elsewhere; Add tool / Add spare part with a

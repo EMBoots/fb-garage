@@ -57,6 +57,8 @@
       Fun stuff play-money balance and game stats.</li>
     <li><b>Activity on a car:</b> for each change to a car's notes, lists, history, projects, maintenance items, fill-ups and photos, who made it,
       when, and the item's title. Everyone the car is shared with can see it. The last 500 changes per car are kept.</li>
+    <li><b>Discord reminders</b> (only if you link Discord under Notifications): your Discord user ID and name, whether you get reminders as a
+      direct message or in your own thread (and that thread's ID), which cars, and which reminders were sent or snoozed. Unlinking deletes it.</li>
     <li><b>Invite links:</b> who made the link, when, until when it works, the roles it gives, an optional note, and who used it. Only a hash
       of the link is stored.</li>
     <li><b>Files you upload:</b> photos and PDFs attached to service history entries, and the text read from them; photos you add to parts,
@@ -97,6 +99,9 @@
     <li><b>NHTSA</b> (the US government's free vPIC VIN decoder) when you press <i>Look up</i> next to a VIN: the server sends that VIN, and
       nothing else about you, to NHTSA and keeps the answer for up to 30 days in memory to avoid asking twice. When you open
       <i>Safety recalls</i>, the server sends NHTSA the car's year, make and model (not the VIN) and keeps the answer for a day.</li>
+    <li><b>Discord</b>, only if you link your Discord account: you sign in on Discord's own page and Discord tells Peeg your user ID and name.
+      Reminders send Discord the car's name, the maintenance item, when it's due and your mileage; when you click Mark done or Snooze, Discord
+      sends Peeg your user ID and what you typed. Discord's own privacy policy covers what it keeps.</li>
     <li>Reading text from photos and PDFs (OCR) happens in your browser; only the file and the text you keep are sent to the server.</li>
   </ul>
 

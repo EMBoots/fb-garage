@@ -16,7 +16,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
 ## Layout (Blender-style)
 - **Top bar**:
   - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Quick items, Toolbox, Manuals….
-  - Your name (top right): change password, **Accounts** (admins), sign out.
+  - Your name (top right): change password, **Notifications…** (Discord reminders), **Accounts** (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - Search (`Ctrl+K`).
 - **Left panel** (hide with `T`), with tabs for:
@@ -239,6 +239,17 @@ or more items (**Counts as** in the job form). For work done before you kept rec
 odometer current at the top of the page (logging a job with a higher mileage also raises it). Due items show on the left of Service history
 and on the part's service-history post-it.
 
+## Discord reminders
+Peeg can tell you on Discord when maintenance is due: your name › **Notifications…** › **Link Discord** (you sign in on Discord; Peeg only
+keeps your Discord name and ID), then pick **a direct message from the bot** or **pings in your own private thread** in the server's
+alerts channel (for example #maintenance-alerts; the bot makes one thread per person), and which cars. **Send a test** checks it.
+- A reminder comes when an item of the Maintenance schedule becomes **due soon**, again when it's **overdue**, then once a week while it
+  stays overdue. They go out every 15 minutes between 9:00 and 21:00 (server time; `GARAGE_REMINDER_HOURS`).
+- **Mark done** on the message asks for the odometer (and notes) and logs the job in the service history, like Log done in Peeg (it
+  raises the car's mileage too). **Snooze a week** waits a week. **Open in Peeg** opens the car's Maintenance page.
+- Only people who can edit the car can mark work done from Discord.
+- Admins set the bot up once under **Accounts › Discord** (step by step there, and in docs/HOSTING.md).
+
 ## Safety recalls
 **Quick items › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
 campaign: the part of the car it's about, the risk, the fix, and warnings like *Don't drive* or *Park outside*. Mark each one **Fixed** or
@@ -311,7 +322,7 @@ car's manual has the final word.
 
 ## Tests
 `python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
-the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), Discord reminders (with a stand-in Discord), blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
 GitHub Actions runs them before every image build; a failing test stops the build.
 
 ## Fun stuff
@@ -343,6 +354,7 @@ data/site.json                            who runs the site + contact, shown on 
 data/cars/<car>/files/                    photos / PDFs (service history, parts, notes, checklist steps) (+ index.json)
 data/cars/<car>/activity.json             who added / changed / deleted what on that car (last 500)
 data/backups/peeg-<date>-<time>.zip       daily backups (GARAGE_BACKUPS / GARAGE_BACKUP_DAYS)
+data/notify.json                          Discord reminders: who linked which Discord account, DM or thread, which cars, what was sent / snoozed
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 **Accounts** (your name › Accounts, admins) is a page with sections:
@@ -354,7 +366,7 @@ Each car has an owner and can be shared with other accounts as **Can edit** or *
   and remove) and **Blackjack**.
 - **Groups**: a way to give several people the same roles at once (everyone in the group gets them). Only admins make and change groups;
   sharing tools now goes through locations (see Toolbox).
-- **Invites**, **Sign-in log** (every attempt), **Backups** and **Site**.
+- **Invites**, **Sign-in log** (every attempt), **Backups**, **Discord** (the reminder bot's setup) and **Site**.
 **Privacy & terms** (`/legal.html`, linked from the sign-in page and Help) is public. Before you invite people outside your friends,
 fill in who runs the site and a contact address under Accounts › **Site**. The text is a reasonable starting point for a small
 private site, not legal advice.

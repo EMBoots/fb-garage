@@ -1291,3 +1291,8 @@ a.stat:hover { background: var(--hover); }
 .err { color: var(--red); }
 .tb-acts { text-align: right; white-space: nowrap; }
 @media (max-width: 760px) { .tb-acts { white-space: normal; } .tb-acts .btn { margin: 2px 0; } }
+
+/* Discord reminders (owner request 41): setup steps in Accounts › Discord */
+.nt-steps { margin: 8px 0 12px; padding-left: 20px; max-width: 760px; }
+.nt-steps li { margin: 0 0 6px; }
+.nt-steps .row { margin-top: 3px; max-width: 560px; }
