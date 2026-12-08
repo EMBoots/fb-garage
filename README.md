@@ -242,13 +242,20 @@ and on the part's service-history post-it.
 ## Discord reminders
 Peeg can tell you on Discord when maintenance is due: your name › **Notifications…** › **Link Discord** (you sign in on Discord; Peeg only
 keeps your Discord name and ID), then pick **a direct message from the bot** or **pings in your own private thread** in the server's
-alerts channel (for example #maintenance-alerts; the bot makes one thread per person), and which cars. **Send a test** checks it.
+alerts channel (for example #maintenance-alerts; the bot makes one thread per person). **Send a test** checks it.
+- **Which items:** each item on a car's **Maintenance** page has a bell (lit = you get reminders for it), and the add / edit form has
+  **Remind me on Discord** (ticked for new items while your reminders are on). Turning one on sends you a short confirmation with when
+  it's next due; **Send an example** in the form sends what its reminder looks like (the buttons greyed out). Notifications… shows how
+  many items per car are on, with **All** / **None**. Linking starts with every item on the cars you own; it's per person, so ticking an
+  item doesn't change it for others on a shared car.
 - A reminder comes when an item of the Maintenance schedule becomes **due soon**, again when it's **overdue**, then once a week while it
   stays overdue. They go out every 15 minutes between 9:00 and 21:00 (server time; `GARAGE_REMINDER_HOURS`).
 - **Mark done** on the message asks for the odometer (and notes) and logs the job in the service history, like Log done in Peeg (it
   raises the car's mileage too). **Snooze a week** waits a week. **Open in Peeg** opens the car's Maintenance page.
 - Only people who can edit the car can mark work done from Discord.
 - Admins set the bot up once under **Accounts › Discord** (step by step there, and in docs/HOSTING.md).
+- **Patch notes:** after an update the bot posts a short note about what changed in **#peeg_patches** (it finds the channel by its name,
+  or an admin sets one under Accounts › Discord). The notes are in `patches.json`, newest first.
 
 **Fuel log thread.** In the same dialog, tick **Make my fuel thread**: the bot makes you a private thread (in the fuel channel an admin
 picked, or the alerts channel) with a button per car. After filling up, tap the car and type into the short form: odometer, gallons,
@@ -362,7 +369,8 @@ data/site.json                            who runs the site + contact, shown on 
 data/cars/<car>/files/                    photos / PDFs (service history, parts, notes, checklist steps) (+ index.json)
 data/cars/<car>/activity.json             who added / changed / deleted what on that car (last 500)
 data/backups/peeg-<date>-<time>.zip       daily backups (GARAGE_BACKUPS / GARAGE_BACKUP_DAYS)
-data/notify.json                          Discord reminders: who linked which Discord account, DM or thread, which cars, what was sent / snoozed
+data/notify.json                          Discord reminders: who linked which Discord account, DM or thread, which items, what was sent / snoozed,
+                                          the last patch note posted
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 **Accounts** (your name › Accounts, admins) is a page with sections:

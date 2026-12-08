@@ -1,8 +1,10 @@
 """Discord reminders (owner request 41, notify.py): the Ed25519 check, when maintenance counts as due, who gets what through a
 stand-in Discord (DM, a thread per person, no repeats, weekly repeat, snooze), the buttons (signature, Snooze, Mark done → history)
-and Link Discord. Fuel threads (request 42): the car buttons, the fill-up form, MPG, Undo."""
+and Link Discord. Fuel threads (request 42): the car buttons, the fill-up form, MPG, Undo. Request 43: reminders per item (the
+confirmation, Example) and patch notes in #peeg_patches."""
 import json
 import os
+import tempfile
 import threading
 import time
 import unittest
@@ -21,7 +23,7 @@ FRANK = "111111111111111111"
 
 class FakeDiscord(BaseHTTPRequestHandler):
     """Just enough of Discord's API. Every request lands in `calls`; `dead` threads answer 404 Unknown Channel."""
-    calls, dead, archived, n = [], set(), set(), [0]
+    calls, dead, archived, n, channels = [], set(), set(), [0], [{"id": "888", "name": "peeg_patches", "type": 0}]
 
     def log_message(self, *a):
         pass
@@ -68,6 +70,10 @@ class FakeDiscord(BaseHTTPRequestHandler):
             if path.split("/")[2] in FakeDiscord.archived:
                 return self.answer({"id": path.split("/")[2], "type": 12, "thread_metadata": {"archived": True}})
             return self.answer({"id": path.split("/")[2], "type": 0, "guild_id": "5", "name": "maintenance-alerts"})
+        if m == "GET" and path == "/users/@me/guilds":
+            return self.answer([{"id": "5", "name": "Garage"}])
+        if m == "GET" and path == "/guilds/5/channels":
+            return self.answer([{"id": "555", "name": "maintenance-alerts", "type": 0}] + FakeDiscord.channels)
         if m == "GET" and path == "/users/@me":
             if auth.startswith("Bearer "):
                 return self.answer({"id": FRANK, "username": "frank", "global_name": "Frank"})
@@ -198,21 +204,108 @@ class Reminders(unittest.TestCase):
         notify.test("frank")
         self.assertEqual(notify._data()["users"]["frank"]["thread"], "702")
 
-    def test_only_cars_you_picked_and_can_open(self):
+    def test_only_items_you_ticked_on_cars_you_can_open(self):
         self.link("bob", "dm", did="222222222222222222")   # bob can't open frank's car
-        notify.save_me("bob", {"cars": [self.car]})
-        self.assertEqual(notify.me("bob")["cars"], [])
+        with store._lock:
+            d = notify._data()
+            d["users"]["bob"]["cars"] = [self.car]
+            notify._save(d)
+        self.assertEqual(notify.me("bob")["watch"], [])
+        with self.assertRaises(store.Denied):
+            notify.set_watch("bob", self.car, {"item": "oil", "on": True})
         FakeDiscord.calls.clear()
         notify.run()
         self.assertEqual(len(self.sends()), 1)   # frank's only
-        notify.save_me("frank", {"cars": []})
-        with store._lock:
-            d = notify._data()
-            d["sent"].clear()
-            notify._save(d)
+        self.assertEqual(notify._data()["users"]["frank"]["watch"], {self.car: ["oil", "air"]})   # made from his old car choice
+        notify.set_watch("frank", self.car, {"item": "oil", "on": False})
         FakeDiscord.calls.clear()
         notify.run()
         self.assertEqual(self.sends(), [])
+        self.assertNotIn(f"frank|{self.car}|oil", notify._data()["sent"])   # so ticking it again starts afresh
+
+    # ---- per item (request 43)
+    def test_ticking_an_item_sends_a_confirmation(self):
+        notify.set_watch("frank", self.car, {"all": False})
+        self.assertEqual(notify.watch_view("frank", self.car)["on"], [])
+        FakeDiscord.calls.clear()
+        r = notify.set_watch("frank", self.car, {"item": "oil", "on": True})
+        self.assertEqual((r["on"], r["sent"], r["error"]), (["oil"], True, None))
+        (m, path, auth, body), = self.sends()
+        self.assertIn("**Oil change** (every 3,000 mi) on the 1994 Cadillac Fleetwood", body["content"])
+        self.assertIn("overdue right now (412 mi over)", body["content"])
+        r = notify.set_watch("frank", self.car, {"item": "oil", "on": True})   # already on: no second confirmation
+        self.assertFalse(r["sent"])
+        self.assertEqual(len(self.sends()), 1)
+        # an item the app hasn't saved yet: the form's values go along
+        r = notify.set_watch("frank", self.car, {"item": "new-1", "on": True, "draft": {"title": "Wiper blades", "months": 12}})
+        self.assertEqual(r["on"], ["oil", "new-1"])
+        self.assertIn("**Wiper blades** (every 12 mo)", self.sends()[-1][3]["content"])
+        self.assertIn("hasn't been logged yet", self.sends()[-1][3]["content"])
+        # All: one message for the ones that were off
+        notify.set_watch("frank", self.car, {"all": True})
+        self.assertIn("**Air filter**", self.sends()[-1][3]["content"])
+        self.assertEqual(notify.watch_view("frank", self.car)["on"], ["oil", "air"])   # new-1 isn't saved, so it went
+        # off: nothing is sent, but the tick is kept
+        with store._lock:
+            d = notify._data()
+            d["users"]["frank"]["mode"] = "off"
+            notify._save(d)
+        FakeDiscord.calls.clear()
+        r = notify.set_watch("frank", self.car, {"item": "oil", "on": False})
+        r = notify.set_watch("frank", self.car, {"item": "oil", "on": True})
+        self.assertEqual((r["sent"], self.sends()), (False, []))
+
+    def test_example(self):
+        r = notify.example("frank", self.car, {"item": "air"})   # not due yet: shown as due soon, said to be an example
+        self.assertEqual(r["where"], "a direct message")
+        body = self.sends()[-1][3]
+        self.assertTrue(body["content"].startswith("Example reminder (nothing is due yet): Air filter is due soon"))
+        btns = body["components"][0]["components"]
+        self.assertTrue(all(b.get("disabled") for b in btns if b["style"] != 5))
+        self.assertFalse(any(b.get("custom_id", "").startswith(("pg:d:", "pg:s:")) for b in btns))
+        self.assertEqual(notify._data()["sent"], {})   # it doesn't count as the reminder
+        notify.example("frank", self.car, {"item": "", "draft": {"title": "Brake fluid", "months": 24}})
+        self.assertIn("Brake fluid is due soon", self.sends()[-1][3]["content"])
+        with self.assertRaises(store.Denied):
+            notify.example("bob", self.car, {"item": "air"})
+
+    # ---- patch notes (request 43)
+    def notes(self, *ids):
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump([{"id": i, "date": "2026-12-07", "text": f"note {i}"} for i in ids], f)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        notify.PATCHES = f.name
+
+    def test_patch_notes(self):
+        old = notify.PATCHES
+        self.addCleanup(setattr, notify, "PATCHES", old)
+        posts = lambda: [c[3]["content"] for c in FakeDiscord.calls if c[0] == "POST" and c[1] == "/channels/888/messages"]
+        self.notes("b", "a")
+        self.assertEqual(notify.post_patches(), 1)   # the very first time: only the newest
+        self.assertEqual(posts(), ["note b"])
+        cfg = notify._data()["config"]
+        self.assertEqual((cfg["patchChannel"], cfg["patchChannelName"], cfg["patchLast"]), ("888", "peeg_patches", "b"))
+        self.assertEqual(notify.post_patches(), 0)
+        self.notes("d", "c", "b", "a")   # an update with two new ones: oldest first
+        self.assertEqual(notify.post_patches(), 2)
+        self.assertEqual(posts(), ["note b", "note c", "note d"])
+        # no channel: an error for the admin page, tried again an hour later (or right away by hand)
+        with store._lock:
+            d = notify._data()
+            d["config"].update(patchChannel=None, patchLast="c")
+            notify._save(d)
+        FakeDiscord.channels = []
+        self.addCleanup(setattr, FakeDiscord, "channels", [{"id": "888", "name": "peeg_patches", "type": 0}])
+        self.assertEqual(notify.post_patches(), 0)
+        self.assertIn("no #peeg_patches", notify._data()["config"]["patchError"])
+        FakeDiscord.channels = [{"id": "889", "name": "peeg-patches", "type": 0}]
+        self.assertEqual(notify.post_patches(), 0)   # not yet
+        self.assertEqual(notify.post_patches(force=True), 1)
+        self.assertEqual(notify._data()["config"]["patchError"], None)
+        # an admin can name the channel instead
+        v = notify.admin_save({"patchChannel": "123456789012345678"}, "https://garage.example")
+        self.assertEqual((v["config"]["patchChannel"], v["config"]["patchAuto"]), ("123456789012345678", False))
 
     # ---- buttons
     def click(self, body, key=SECRET, ts=None):

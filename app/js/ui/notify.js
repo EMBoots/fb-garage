@@ -1,14 +1,21 @@
 // notify: maintenance reminders on Discord (owner request 41; server side in notify.py). Your name › Notifications… opens
-// openNotify(): link your Discord account (OAuth, /api/discord/link), pick a DM or your own thread in the alerts channel, which cars,
-// send a test; and the fuel log thread (owner request 42): a private thread with a button per car that opens a fill-up form in Discord.
+// openNotify(): link your Discord account (OAuth, /api/discord/link), pick a DM or your own thread in the alerts channel, send a test;
+// which maintenance items is ticked per item on the Maintenance page (request 43; here: a count per car with All / None); and the fuel log thread (owner request 42): a private thread with a button per car that opens a fill-up form in Discord.
 // Admins set the bot up in Accounts › Discord (drawDiscord, used by ui/accounts.js).
 import { $, $$, api, closeModal, esc, me, openModal, toast } from '../main.js';
 import { fmtWhen } from './accounts.js';
 
 const hours = (d) => `${d.hours[0]}:00 and ${d.hours[1]}:00`;
 
-export async function openNotify() {
+let onClose = null;
+export async function openNotify(after) {
+  onClose = typeof after === 'function' ? after : null;
   openModal('Notifications', '<div id="nt"><span class="spinner"></span></div>');
+  if (onClose) {   // e.g. the Maintenance page redraws its bells once the dialog is gone
+    const box = $('#nt'), cb = onClose;
+    const mo = new MutationObserver(() => { if (!document.contains(box)) { mo.disconnect(); cb(); } });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
   try { drawNotify(await api('/api/notify')); } catch (e) { const b = $('#nt'); if (b) b.innerHTML = `<p class="err small">${esc(e.message)}</p>`; }
 }
 
@@ -38,8 +45,12 @@ function drawNotify(d) {
               ['thread', `Pings in my own private thread${d.channel ? ` in #${esc(d.channel)}` : ''}`, d.channel ? (d.thread ? 'Your thread is made already.' : 'The bot makes it the first time it has something for you.') : 'An admin hasn\'t picked the alerts channel yet.']]
         .map(([k, n, sub]) => `<label class="rl"><input type="radio" name="nt-mode" value="${k}" ${d.mode === k ? 'checked' : ''} ${k === 'thread' && !d.channel ? 'disabled' : ''}><span>${n}${sub ? `<span class="small">${sub}</span>` : ''}</span></label>`).join('')}</div>
       <label>For</label>
-      <div>${d.cars.length ? d.cars.map(c => `<label class="rl"><input type="checkbox" data-car="${esc(c.id)}" ${c.on ? 'checked' : ''} ${on ? '' : 'disabled'}><span>${esc(c.name)}${c.role !== 'owner' ? ' <span class="faint small" style="display:inline">(shared with you)</span>' : ''}</span></label>`).join('')
-        : '<span class="small faint">No cars yet.</span>'}</div>` : ''}
+      <div>${d.watch.length ? d.watch.map(c => `<div class="nt-car"><div class="row" style="gap:6px"><b style="font-weight:500">${esc(c.name)}</b>${c.role !== 'owner' ? ' <span class="faint small">(shared with you)</span>' : ''}
+          <span class="small faint">${c.items.length} of ${c.total} item${c.total === 1 ? '' : 's'}</span><span class="spacer"></span>
+          <button class="btn sm" data-wall="${esc(c.id)}" ${on && c.items.length < c.total ? '' : 'disabled'}>All</button><button class="btn sm" data-wnone="${esc(c.id)}" ${on && c.items.length ? '' : 'disabled'}>None</button></div>
+          ${c.items.length ? `<div class="small faint">${c.items.map(esc).join(', ')}</div>` : ''}</div>`).join('')
+        : '<span class="small faint">None of your cars has a maintenance schedule yet.</span>'}
+        <div class="small faint" style="margin-top:4px">Pick single items with the bell on a car's Maintenance page (or <b>Remind me on Discord</b> when you add one).</div></div>` : ''}
     </div>
     ${d.error ? `<p class="err small" style="margin:10px 0 0">The last try didn't go through${d.errorAt ? ` (${esc(fmtWhen(d.errorAt))})` : ''}: ${esc(d.error)}</p>` : ''}
     ${on ? `<div class="row" style="margin-top:12px;gap:8px"><button class="btn" id="nt-test">Send a test</button>
@@ -53,7 +64,13 @@ function drawNotify(d) {
     try { await api('/api/notify/link', { method: 'DELETE' }); drawNotify(await api('/api/notify')); } catch (e) { toast(e.message); }
   };
   $$('input[name=nt-mode]', box).forEach(i => i.onchange = () => save({ mode: i.value }));
-  $$('input[data-car]', box).forEach(i => i.onchange = () => save({ cars: $$('input[data-car]:checked', box).map(x => x.dataset.car) }));
+  const all = async (id, v) => {
+    try { const r = await api('/api/notify/watch', { method: 'PUT', body: { car: id, all: v } }); if (r.error) toast(r.error); else if (r.sent) toast('Confirmation sent'); }
+    catch (e) { toast(e.message); }
+    drawNotify(await api('/api/notify').catch(() => d));
+  };
+  $$('[data-wall]', box).forEach(b => b.onclick = () => all(b.dataset.wall, true));
+  $$('[data-wnone]', box).forEach(b => b.onclick = () => all(b.dataset.wnone, false));
   const fon = $('#nt-fuel', box);
   if (fon) fon.onchange = () => save({ fuel: fon.checked });
   $$('input[data-fcar]', box).forEach(i => i.onchange = () => save({ fuelCars: $$('input[data-fcar]:checked', box).map(x => x.dataset.fcar) }));
@@ -110,6 +127,7 @@ export async function drawDiscord(box, t, redraw) {
     <form id="nt-cfg" class="form-grid acc-form" autocomplete="off">
       <label>Alerts channel ID</label><div><input class="field mono" name="channel" placeholder="e.g. 1234567890123456789" value="${esc(c.channel || '')}">${c.channelName ? `<div class="small faint">#${esc(c.channelName)}</div>` : ''}</div>
       <label>Fuel log channel ID</label><div><input class="field mono" name="fuelChannel" placeholder="empty = the alerts channel" value="${esc(c.fuelChannel || '')}"><div class="small faint">${c.fuelChannelName ? `#${esc(c.fuelChannelName)}. ` : ''}Where people's fuel threads go (e.g. <b>#fuel-log</b>). Leave it empty to put them in the alerts channel.</div></div>
+      <label>Patch notes channel ID</label><div><input class="field mono" name="patchChannel" placeholder="empty = finds #peeg_patches" value="${esc(c.patchAuto === false ? c.patchChannel || '' : '')}"><div class="small faint">${c.patchChannelName ? `#${esc(c.patchChannelName)}${c.patchAuto !== false ? ' (found by its name)' : ''}. ` : ''}After an update the bot posts a short note about it there. Leave it empty and it looks for a channel called <b>#peeg_patches</b> (give the bot access if it's private).</div></div>
       <label>Site address</label><div><input class="field" name="base" placeholder="https://garage.example.com" value="${esc(c.base || location.origin)}"><div class="small faint">For the Open in Peeg button (Discord only shows https links).</div></div>
       <label></label><div class="row" style="gap:8px"><button class="btn primary">Save</button><span class="small" id="nt-msg"></span></div>
     </form>
@@ -117,6 +135,13 @@ export async function drawDiscord(box, t, redraw) {
       <button class="btn" id="nt-run" ${r.token ? '' : 'disabled'}>Check everyone's maintenance now</button>
       <span class="small faint" id="nt-out">${c.lastRun ? `Last check ${esc(fmtWhen(c.lastRun.at))}: ${c.lastRun.sent} sent${c.lastRun.errors ? `, ${c.lastRun.errors} failed` : ''}.` : 'Not checked yet.'}
         It runs every 15 minutes between ${a.hours[0]}:00 and ${a.hours[1]}:00.</span></div>
+    <h3 class="tb-h">Patch notes</h3>
+    <p class="small" style="margin:0 0 6px">${c.patchLast ? `Last posted: <b>${esc(c.patchLast)}</b>${c.patchAt ? ` (${esc(fmtWhen(c.patchAt))})` : ''}.` : 'Nothing posted yet.'}
+      ${a.patches.length && a.patches[0].id !== c.patchLast ? ` Waiting to post: <b>${esc(a.patches[0].id)}</b>.` : ''}</p>
+    ${c.patchError ? `<p class="err small" style="margin:0 0 6px">${esc(c.patchError)}</p>` : ''}
+    ${a.patches.length ? `<blockquote class="small nt-patch">${esc(a.patches[0].text)}</blockquote>` : ''}
+    <div class="row" style="gap:8px;margin:6px 0 10px"><button class="btn sm" id="nt-patch" ${r.token && a.patches.length && a.patches[0].id !== c.patchLast ? '' : 'disabled'}>Post it now</button>
+      <span class="small faint">The bot also does this by itself a minute or two after Peeg starts.</span></div>
     <h3 class="tb-h">Linked people</h3>
     ${a.people.length ? `<div class="tbl-wrap"><table class="stable"><thead><tr><th>Person</th><th>Discord</th><th>Sends as</th><th>Fuel thread</th><th>Problem</th></tr></thead><tbody>${a.people.map(p => `<tr>
       <td>${esc(p.user)}</td><td class="small">${esc(p.name || '')}</td><td class="small">${esc(MODE[p.mode] || p.mode)}${p.mode === 'thread' && !p.thread ? ' <span class="faint">(not made yet)</span>' : ''}</td>
@@ -132,15 +157,19 @@ export async function drawDiscord(box, t, redraw) {
     e.preventDefault();
     const f = e.target, msg = $('#nt-msg', box);
     msg.textContent = 'Saving…';
-    try { await api('/api/admin/notify', { method: 'PUT', body: { channel: f.channel.value.trim(), fuelChannel: f.fuelChannel.value.trim(), base: f.base.value.trim() } }); redraw(); }
+    try { await api('/api/admin/notify', { method: 'PUT', body: { channel: f.channel.value.trim(), fuelChannel: f.fuelChannel.value.trim(), patchChannel: f.patchChannel.value.trim(), base: f.base.value.trim() } }); redraw(); }
     catch (er) { msg.textContent = er.message; msg.className = 'small err'; }
+  };
+  $('#nt-patch', box).onclick = async () => {
+    try { const x = await api('/api/admin/notify/patch', { method: 'POST', body: {} }); toast(x.posted ? 'Posted' : x.config.patchError || 'Nothing to post'); redraw(); }
+    catch (er) { toast(er.message); }
   };
   const out = $('#nt-out', box);
   $('#nt-check', box).onclick = async () => {
     out.textContent = 'Asking Discord…';
     try {
       const x = await api('/api/admin/notify/check', { method: 'POST', body: {} });
-      out.textContent = x.error ? x.error : `The bot is ${x.bot}${c.channel ? (x.channel ? ` and can see #${x.channel}` : ', but it can\'t see the alerts channel') : '. Pick the alerts channel next'}${c.fuelChannel ? (x.fuelChannel ? ` and #${x.fuelChannel}` : ', not the fuel channel') : ''}.`;
+      out.textContent = x.error ? x.error : `The bot is ${x.bot}${c.channel ? (x.channel ? ` and can see #${x.channel}` : ', but it can\'t see the alerts channel') : '. Pick the alerts channel next'}${c.fuelChannel ? (x.fuelChannel ? ` and #${x.fuelChannel}` : ', not the fuel channel') : ''}${x.patchChannel ? `; patch notes go to #${x.patchChannel}` : '; no #peeg_patches found'}.`;
       out.className = 'small' + (x.error ? ' err' : '');
     } catch (er) { out.textContent = er.message; out.className = 'small err'; }
   };

@@ -1,0 +1,7 @@
+[
+  {
+    "id": "2026-12-07-discord-items",
+    "date": "2026-12-07",
+    "text": "Peeg update: you can pick which maintenance items ping you on Discord now. There's a \"Remind me on Discord\" checkbox when you add or edit one, and a little bell on each row of the Maintenance page. Turning one on sends you a quick confirmation so you know it took, and there's an Example button if you want to see what a reminder looks like before anything's actually due.\n\nAlso this channel is a thing now. Whenever Peeg gets an update a quick note about it will show up here."
+  }
+]

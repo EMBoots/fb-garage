@@ -1482,6 +1482,8 @@ class Handler(SimpleHTTPRequestHandler):
                                    "limit": None if store.is_admin(user) else locations.LOC_MAX, "made": locations.made_by(user)})
         if u.path == "/api/notify":   # your Discord reminder settings (owner request 41)
             return self.send_json(notify.me(user))
+        if u.path == "/api/notify/watch":   # ?car= → which of its maintenance items you get reminders for (request 43)
+            return self.send_json(notify.watch_view(user, q.get("car", "")))
         if u.path == "/api/discord/link":   # Link Discord: off to Discord's sign-in, back at /api/discord/callback
             try:
                 return self.redirect(notify.link_url(user, self.origin()))
@@ -1726,6 +1728,13 @@ class Handler(SimpleHTTPRequestHandler):
         body = self.body_json()
         if u.path == "/api/notify/test":   # send yourself a test reminder
             return self.send_json(notify.test(user))
+        if u.path == "/api/notify/example":   # { car, item, draft? } → what that item's reminder looks like (request 43)
+            b = body if isinstance(body, dict) else {}
+            return self.send_json(notify.example(user, str(b.get("car") or ""), b))
+        if u.path == "/api/admin/notify/patch":   # post the patch notes that haven't gone to #peeg_patches yet
+            self.need_admin(user)
+            n = notify.post_patches(force=True)
+            return self.send_json({"posted": n, **notify.admin_view(self.origin())})
         if u.path == "/api/admin/notify/run":   # check everyone's maintenance now (ignores the hours)
             self.need_admin(user)
             return self.send_json(notify.run())
@@ -1836,8 +1845,11 @@ class Handler(SimpleHTTPRequestHandler):
         if m:
             self.need_admin(user)
             return self.send_json(store.admin_save_group(m.group(1), body if isinstance(body, dict) else {}))
-        if u.path == "/api/notify":   # { mode: off | dm | thread, cars: [carId] | null }
+        if u.path == "/api/notify":   # { mode: off | dm | thread, fuel, fuelCars }
             return self.send_json(notify.save_me(user, body))
+        if u.path == "/api/notify/watch":   # { car, item, on, draft? } | { car, all } (request 43)
+            b = body if isinstance(body, dict) else {}
+            return self.send_json(notify.set_watch(user, str(b.get("car") or ""), b))
         if u.path == "/api/admin/notify":   # { channel, base }
             self.need_admin(user)
             return self.send_json(notify.admin_save(body, self.origin()))

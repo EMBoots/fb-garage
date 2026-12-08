@@ -1,11 +1,12 @@
 // maint: split out of main.js (owner request 38); shared helpers and state come from main.js
-import { $, $$, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { $, $$, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 import { partPicker } from './shopping.js';
 import { overdue } from './projects.js';
 import { trashed } from './trash.js';
 import { openSpending } from './spending.js';
 import { serviceRecordDialog } from './records.js';
+import { openNotify } from './notify.js';
 
 // ================================================================ maintenance schedule (owner request 37)
 // Items repeat every N miles and / or M months; the newest done history entry that counts for an item (`sched: [id]`) is its
@@ -56,6 +57,38 @@ export function schedList() {
     .sort((a, b) => SCHED_RANK[a.s.st] - SCHED_RANK[b.s.st] || (a.s.leftMi ?? 1e9) - (b.s.leftMi ?? 1e9) || (a.s.leftDays ?? 1e9) - (b.s.leftDays ?? 1e9));
 }
 export const schedDue = () => schedList().filter(r => r.s.st === 'overdue' || r.s.st === 'soon');
+
+// ---- Discord reminders per item (request 43): `DC.v` = { setUp, linked, mode, on: [item ids] } for the open car (notify.watch_view)
+const DC = { car: null, v: null, loading: false };
+const dcOn = () => DC.v && DC.v.linked && DC.v.mode !== 'off';
+async function loadDc(force) {
+  if (DC.loading || (!force && DC.car === car.id)) return;
+  DC.loading = true;
+  const id = car.id;
+  try { DC.v = await api('/api/notify/watch?car=' + encodeURIComponent(id)); } catch { DC.v = null; }
+  DC.car = id;
+  DC.loading = false;
+  if (id === car.id) refreshMaint();
+}
+const draftOf = (x) => ({ title: x.title, miles: x.miles, months: x.months, notes: x.notes, start: x.start });
+/** turn reminders for one item on / off; the server sends a confirmation when it's turned on */
+async function setDc(x, on, quiet) {
+  try {
+    const r = await api('/api/notify/watch', { method: 'PUT', body: { car: car.id, item: x.id, on, draft: draftOf(x) } });
+    if (DC.v) DC.v.on = r.on;
+    if (r.error) toast(`Reminders on for “${x.title}”, but the confirmation didn't go through: ${r.error}`);
+    else if (!quiet || r.sent) toast(on ? `Discord reminders on for “${x.title}”${r.sent ? ' (confirmation sent)' : ''}` : `No more Discord reminders for “${x.title}”`);
+  } catch (e) { toast(e.message); }
+  refreshMaint();
+}
+async function sendExample(x, btn) {
+  const was = btn.innerHTML;
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try { const r = await api('/api/notify/example', { method: 'POST', body: { car: car.id, item: x.id || '', draft: draftOf(x) } }); toast(`Sent an example to ${r.where}`); }
+  catch (e) { toast(e.message); }
+  btn.disabled = false; btn.innerHTML = was;
+}
+const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
 export function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
 function logSched(x) {
   openHistory({ draft: { title: x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id] } });
@@ -70,6 +103,9 @@ function schedForm(x = {}) {
       <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>
     </div>
     <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="Oil type and amount, filter part number…">${esc(x.notes || '')}</textarea></label>
+    ${DC.v?.setUp ? `<div class="sf-dc"><label class="rl"><input type="checkbox" name="dc" ${dcOn() ? '' : 'disabled'} ${(x.id ? DC.v.on.includes(x.id) : dcOn()) ? 'checked' : ''}><span>${ic('bell')}Remind me on Discord
+        <span class="small">${dcOn() ? 'A ping when it\'s due soon, again when it\'s overdue. Turning it on sends a confirmation.' : esc(dcHint())}</span></span></label>
+      <button type="button" class="btn sm" data-a="example" ${dcOn() ? '' : 'disabled'} title="Sends you what this item's reminder looks like (its buttons greyed out)">Send an example</button></div>` : ''}
     <p class="small faint" style="margin:0">Logging the job in the service history (<b>Log done</b>) resets it. <b>Last done (before logging)</b> is for work done before you kept records here.</p>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${x.id ? 'Save' : 'Add'}</button></div></form>`);
   const pp = partPicker({ value: x.part || '', placeholder: 'Car part (optional)' });
@@ -83,13 +119,16 @@ function editSched(x) {
   const f = schedForm(x);
   $('#sf').append(f);
   $('[data-a=cancel]', f).onclick = closeModal;
+  const ex = $('[data-a=example]', f);
+  if (ex) ex.onclick = () => { const v = f.read(); sendExample({ ...v, id: x.id, title: v.title || 'Maintenance' }, ex); };
   f.onsubmit = (e) => {
     e.preventDefault();
     const v = f.read();
     if (!v.title) return;
-    if (x.id) ws.updateSched(x.id, v); else ws.addSched(v);
+    const it = x.id ? (ws.updateSched(x.id, v), ws.schedItem(x.id)) : ws.addSched(v);
     closeModal();
     refreshMaint();
+    if (f.dc && !f.dc.disabled && it && f.dc.checked !== DC.v.on.includes(it.id)) setDc(it, f.dc.checked);
   };
 }
 function refreshMaint() {
@@ -98,7 +137,9 @@ function refreshMaint() {
   if (state.left === 'history') renderLeft();
 }
 export function renderMaint(el, t) {
+  loadDc();
   const rows = schedList(), ro = !canEdit();
+  const dc = DC.car === car.id && DC.v?.setUp ? DC.v : null;
   const n = (st) => rows.filter(r => r.s.st === st).length;
   const have = new Set(ws.schedule.map(x => x.title.toLowerCase()));
   const parts = new Set(carParts().map(p => p.id));
@@ -113,6 +154,8 @@ export function renderMaint(el, t) {
       <div class="stat ${n('soon') ? 'mt-warn' : ''}"><b>${n('soon')}</b><span>due soon</span></div>
       <div class="stat"><b>${n('ok')}</b><span>OK</span></div>
       <div class="stat"><b>${n('unknown')}</b><span>not logged yet</span></div>
+      ${dc ? `<div class="stat mt-dc">${dc.linked ? `<b>${dc.mode === 'off' ? 'off' : `${rows.filter(r => dc.on.includes(r.x.id)).length} of ${rows.length}`}</b><span>${dc.mode === 'off' ? 'Discord reminders · ' : 'on Discord · '}<a href="#" id="mt-nt">settings</a></span>`
+        : `<b>${ic('bell')}</b><span><a href="#" id="mt-nt">Get reminders on Discord</a></span>`}</div>` : ''}
       <form class="stat mt-odo" id="mt-odo"><b><input class="field" name="odo" inputmode="numeric" value="${esc(numOf(car.mileage) != null ? numOf(car.mileage).toLocaleString() : '')}" placeholder="—" ${ro ? 'disabled' : ''}></b><span>odometer (mi) · Enter to save</span></form>
     </div>
     ${rows.length ? `<table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
@@ -121,7 +164,7 @@ export function renderMaint(el, t) {
       <td class="small">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
       <td class="small">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
       <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
-      <td style="text-align:right;white-space:nowrap">${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
+      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
     : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
     ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
     ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
@@ -143,16 +186,20 @@ export function renderMaint(el, t) {
     const x = ws.schedItem(tr.dataset.id);
     const b = (a) => $(`[data-a=${a}]`, tr);
     if (b('log')) b('log').onclick = () => logSched(x);
+    if (b('dc')) b('dc').onclick = () => setDc(x, !DC.v.on.includes(x.id));
     if (b('edit')) b('edit').onclick = () => editSched(x);
     if (b('del')) b('del').onclick = () => { ws.deleteSched(x.id); renderMaint(el, t); trashed(x.id, `“${x.title}”`); };
   });
   $$('[data-h]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); openHistory({ focus: a.dataset.h }); });
   $$('[data-p]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); selectPart(a.dataset.p, { focus: true }); });
+  const nt = $('#mt-nt', el);
+  if (nt) nt.onclick = (e) => { e.preventDefault(); openNotify(() => loadDc(true)); };
   if (ro) return;
   $('#mt-add', el).onclick = () => editSched({});
   $$('[data-pre]', el).forEach(b => b.onclick = () => {
     const [title, miles, months, part] = presets[+b.dataset.pre];
-    ws.addSched({ title, miles, months, part: parts.has(part) ? part : null });
+    const it = ws.addSched({ title, miles, months, part: parts.has(part) ? part : null });
     renderMaint(el, t);
+    if (dcOn()) setDc(it, true, true);   // new items are on, like ones made with the form
   });
 }
