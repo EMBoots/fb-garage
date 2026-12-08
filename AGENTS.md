@@ -62,6 +62,13 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   owner's work laptop: test with the stand-in in `tests/test_notify.py` (`GARAGE_DISCORD_API`). Keep `notify.status` in step with
   `schedStatus` in ui/maint.js, and `notify.fuel_rows` with `fuelRows` in ui/fuel.js (fuel threads, request 42). Discord's buttons write
   workspaces on the server (`_write_ws`), so open tabs only see them on their next poll (`syncMileage` picks up the odometer).
+- **Patch notes** (owner request 43): every update you push to main adds an entry at the **top** of `patches.json`
+  (`{ "id": "YYYY-MM-DD-short-name", "date", "text" }`; ids must be new, never reuse or edit an old one). The bot posts it in
+  #peeg_patches after the new image starts (`notify.post_patches`). Write it the way the owner talks: very casual, short, a sentence or
+  three about what changed for the people using it, no technical detail, no emojis, no file or function names. Several features in one
+  push = one entry. Small internal fixes nobody would notice can skip it.
+- **Discord reminders per item** (request 43): `users[].watch` in notify.json is the per-person list of maintenance items; `run()` only
+  sends those. The Maintenance page's bell / the form's Remind me on Discord PUT `/api/notify/watch` (a confirmation when turned on).
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

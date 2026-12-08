@@ -1060,6 +1060,16 @@ select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 .mt-odo { display: flex; flex-direction: column; }
 .mt-odo .field { font-size: 15px; font-weight: 600; height: 22px; width: 120px; font-variant-numeric: tabular-nums; }
 .mt-table td { vertical-align: top; }
+.mt-bell { padding: 0 6px; }
+.mt-bell .li-ic { margin: 0; }
+.mt-bell.on, .mt-bell.on .li-ic { color: var(--orange-t); border-color: var(--orange-t); }
+.mt-dc b .li-ic svg { width: 16px; height: 16px; }
+.sf-dc { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.hform .sf-dc .rl { flex: 1; min-width: 220px; flex-direction: row; gap: 7px; font-size: 12px; color: var(--text); }
+.sf-dc .rl input { margin-top: 2px; }
+.nt-car { padding: 4px 0 6px; border-bottom: 1px solid var(--line); }
+.nt-car:last-of-type { border-bottom: 0; }
+.nt-patch { margin: 0; padding: 6px 10px; border-left: 2px solid var(--orange); background: var(--field); white-space: pre-wrap; max-width: 620px; }
 .mt-chip { gap: 4px; padding-right: 7px; cursor: pointer; }
 .mt-chip input { margin: 0; }
 .sticky .mt-due { color: #b3261e; font-weight: 700; }

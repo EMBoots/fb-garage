@@ -6,6 +6,14 @@ a direct message from the bot, or pings in their own private thread of the alert
 bot the first time). Messages carry Mark done (asks for the odometer, logs the job in the service history) and Snooze a week
 buttons; Discord sends those clicks to /api/discord/interactions, signed with the app's key (ed25519.py).
 
+Which items (request 43): each person ticks "Remind me on Discord" per maintenance item (`users[].watch`); the first time someone
+without a `watch` list is seen it's made from their old car choice (every item on those cars), so nobody went quiet. Ticking an item
+sends a confirmation; Example sends what its reminder looks like (buttons greyed out).
+
+Patch notes (request 43): patches.json (in the repo, newest first) holds a short note per Peeg update. After a start the bot posts the
+ones it hasn't posted yet in #peeg_patches (found by name in the bot's servers, or the channel an admin set); the very first time only
+the newest one.
+
 Fuel log (owner request 42): anyone linked can turn on their own private fuel thread (in the fuel channel, or the alerts channel
 when no separate one is set). The bot posts a button per car there; a tap opens a short form (odometer, gallons, cost, full tank?,
 notes) that logs the fill-up in the car's fuel log like the app does, and the answer (with MPG) carries the car buttons again, so
@@ -21,9 +29,11 @@ GARAGE_DISCORD_TOKEN (bot token), GARAGE_DISCORD_APP_ID, GARAGE_DISCORD_PUBLIC_K
 GARAGE_DISCORD_API overrides https://discord.com/api/v10 (tests; also skips the gateway login). GARAGE_REMINDER_HOURS = "9-21"
 (local hours reminders may go out; the container's TZ). GARAGE_REMINDERS=off stops the thread.
 
-data/notify.json = { "config": { channel, channelName, guild, fuelChannel, fuelChannelName, base, lastRun, keptOpen },
+data/notify.json = { "config": { channel, channelName, guild, fuelChannel, fuelChannelName, base, lastRun, keptOpen,
+                                   patchChannel, patchChannelName, patchAuto, patchLast, patchAt, patchError, patchTry },
                      "users": { account: { id, name, linked, mode: off|dm|thread, cars: [carId] | null (= the cars you own),
                                            thread, error, errorAt, pauseUntil,
+                                           watch: { carId: [item id] } (request 43; cars is only its seed now),
                                            fuel: bool, fuelCars: [carId] | null (= the cars you own), fuelThread, fuelMsg, fuelError } },
                      "sent": { "account|car|item": { st, key, at, msg, ch } }, "snooze": { "account|car|item": "YYYY-MM-DD" } }
 """
@@ -57,6 +67,9 @@ PER_RUN = 10   # at most this many reminders per person per check (the first che
 PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 14) | (1 << 16) | (1 << 34) | (1 << 36) | (1 << 38)
 ID_RE = re.compile(r"\d{15,22}")
 COLORS = {"overdue": 0xE5484D, "soon": 0xFFCD05}
+ITEM_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+PATCHES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "patches.json")
+PATCH_NAMES = ("peeg_patches", "peeg-patches")
 
 
 # ---------------------------------------------------------------- settings
@@ -317,10 +330,10 @@ def _key(s):
 
 
 # ---------------------------------------------------------------- messages
-def message(car, item, s, base, mention=None):
+def message(car, item, s, base, mention=None, example=False):
     name = car.get("name") or car.get("id")
     over = s["st"] == "overdue"
-    lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s)}"]
+    lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s) or '(example)'}"]
     if _every(item):
         lines.append("Every " + _every(item))
     last = s["last"]
@@ -334,11 +347,17 @@ def message(car, item, s, base, mention=None):
     title = str(item.get("title") or "Maintenance")
     buttons = [{"type": 2, "style": 3, "label": "Mark done", "custom_id": f"pg:d:{car['id']}:{item['id']}"},
                {"type": 2, "style": 2, "label": "Snooze a week", "custom_id": f"pg:s:{car['id']}:{item['id']}"}]
+    if example:   # what a reminder looks like: the buttons are shown greyed out, so nothing gets logged or snoozed
+        buttons = [dict(b, custom_id=f"pg:x:{i}", disabled=True) for i, b in enumerate(buttons)]
     if base and base.startswith("https://"):
         buttons.append({"type": 2, "style": 5, "label": "Open in Peeg", "url": f"{base}/?car={urllib.parse.quote(car['id'])}&open=maint"})
-    return {"content": (f"<@{mention}> " if mention else "") + f"{title} is {'overdue' if over else 'due soon'} on the {name}"[:1900],
+    text = f"{title} is {'overdue' if over else 'due soon'} on the {name}"
+    if example:
+        text = f"Example reminder (nothing is due yet): {text}" if s.get("example") else f"Example reminder: {text}"
+    return {"content": ((f"<@{mention}> " if mention else "") + text)[:1900],
             "embeds": [{"title": title[:250], "description": "\n".join(lines)[:3000], "color": COLORS[s["st"]],
-                        "author": {"name": str(name)[:250]}, "footer": {"text": "Peeg maintenance"}}],
+                        "author": {"name": str(name)[:250]},
+                        "footer": {"text": "Peeg maintenance · example, the buttons are off" if example else "Peeg maintenance"}}],
             "components": [{"type": 1, "components": buttons}],
             "allowed_mentions": {"users": [mention]} if mention else {"parse": []}}
 
@@ -402,6 +421,151 @@ def _cars_of(user, rec):
     return [c for c in rec["cars"] if c in ok]
 
 
+def _items(ws):
+    return [x for x in ws.get("schedule") or [] if isinstance(x, dict) and isinstance(x.get("id"), str) and ITEM_RE.fullmatch(x["id"])]
+
+
+def _seed_watch(user):
+    """The first time: tick every item on the cars the person had picked (before request 43 that's what they got reminders for)."""
+    with store._lock:
+        d = _data()
+        rec = d["users"].get(user)
+        if not rec or isinstance(rec.get("watch"), dict) or not store.user_exists(user):
+            return
+        w = {}
+        for cid in _cars_of(user, rec):
+            ids = [x["id"] for x in _items(store.get_workspace(cid))]
+            if ids:
+                w[cid] = ids
+        rec["watch"] = w
+        _save(d)
+
+
+def _draft(body, sid):
+    """An item that isn't saved on the server yet (the form's values), for the confirmation / example text."""
+    x = body.get("draft")
+    if not isinstance(x, dict):
+        return None
+    st = x.get("start") if isinstance(x.get("start"), dict) else None
+    return {"id": sid or "example", "title": str(x.get("title") or "Maintenance")[:120], "miles": _num(x.get("miles")) or "",
+            "months": _num(x.get("months")) or "", "notes": str(x.get("notes") or "")[:300],
+            "start": {"date": str(st.get("date") or "")[:10], "mileage": str(st.get("mileage") or "")[:12]} if st else None}
+
+
+def _open_car(user, car_id):
+    car = store.load_car(car_id) if isinstance(car_id, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", car_id) else None
+    if not car or not store.access(user, car):
+        raise store.Denied("you can't open that car")
+    return car
+
+
+def watch_view(user, car_id):
+    """The Maintenance page: can you get reminders, and which of this car's items you get them for."""
+    _open_car(user, car_id)
+    _seed_watch(user)
+    rec = _data()["users"].get(user) or {}
+    r = ready()
+    return {"setUp": r["send"] and (r["link"] or bool(rec.get("id"))), "linked": bool(rec.get("id")),
+            "mode": rec.get("mode", "off") if rec.get("id") else "off", "on": list((rec.get("watch") or {}).get(car_id) or [])}
+
+
+def set_watch(user, car_id, body):
+    """{ item, on, draft? } or { all: bool } → reminders for those of the car's items; newly ticked ones get a confirmation."""
+    body = body if isinstance(body, dict) else {}
+    car = _open_car(user, car_id)
+    _seed_watch(user)
+    ws = store.get_workspace(car_id)
+    items = {x["id"]: x for x in _items(ws)}
+    sid = str(body.get("item") or "")
+    if "all" not in body:
+        if not ITEM_RE.fullmatch(sid):
+            raise ValueError("which item?")
+        if sid not in items:   # just added in the app and not saved yet
+            d = _draft(body, sid)
+            if not d:
+                raise ValueError("that maintenance item isn't saved yet")
+            items[sid] = d
+    with store._lock:
+        d = _data()
+        rec = d["users"].get(user)
+        if not rec or not rec.get("id"):
+            raise ValueError("link your Discord account first (your name › Notifications…)")
+        w = rec.setdefault("watch", {})
+        cur = [i for i in w.get(car_id) or [] if i in items]
+        if "all" in body:
+            new = list(items) if body["all"] else []
+        elif body.get("on"):
+            new = cur if sid in cur else cur + [sid]
+        else:
+            new = [i for i in cur if i != sid]
+        if new:
+            w[car_id] = new
+        else:
+            w.pop(car_id, None)
+        mode = rec.get("mode", "off")
+        _save(d)
+    added = [items[i] for i in new if i not in cur]
+    out = {"on": new, "mode": mode, "sent": False, "error": None}
+    if added and mode in ("dm", "thread"):
+        try:
+            _confirm(user, car, added, ws)
+            out["sent"] = True
+        except Exception as x:
+            out["error"] = _explain(x)
+            _set_user(user, error=out["error"], errorAt=store.now())
+    return out
+
+
+def _send_to(user, payload_of):
+    """Send `payload_of(mention)` the way the person gets reminders. Returns where it went."""
+    token = env()["token"]
+    if not token:
+        raise ValueError("the bot isn't set up yet (GARAGE_DISCORD_TOKEN)")
+    d = _data()
+    rec = copy.deepcopy(d["users"].get(user) or {})
+    if not rec.get("id"):
+        raise ValueError("link your Discord account first (your name › Notifications…)")
+    if rec.get("mode") not in ("dm", "thread"):
+        raise ValueError("reminders are off: pick a direct message or your thread under your name › Notifications…")
+    _deliver(user, rec, payload_of(rec["id"] if rec["mode"] == "thread" else None), token, d["config"])
+    return "your thread" if rec["mode"] == "thread" else "a direct message"
+
+
+def _confirm(user, car, items, ws):
+    name = car.get("name") or car["id"]
+    if len(items) == 1:
+        x = items[0]
+        s = status(x, ws, car)
+        every = f" (every {_every(x)})" if _every(x) else ""
+        now = {"overdue": f"It's overdue right now ({due_text(s)}), so the first reminder comes with the next check.",
+               "soon": f"It's due soon ({due_text(s)}), so the first reminder comes with the next check.",
+               "ok": f"Next due {due_text(s)}." if due_text(s) else "",
+               "unknown": "It hasn't been logged yet: put in when it was last done (or Log done) so Peeg knows when it's due."}[s["st"]]
+        text = f"Reminders on: you'll get a ping here when **{x.get('title') or 'Maintenance'}**{every} on the {name} is due soon or overdue. {now}"
+    else:
+        names = ", ".join(str(x.get("title") or "Maintenance") for x in items[:12]) + (f" and {len(items) - 12} more" if len(items) > 12 else "")
+        text = f"Reminders on for {len(items)} items on the {name}: {names}. You'll get a ping here when one is due soon or overdue."
+    _send_to(user, lambda m: {"content": ((f"<@{m}> " if m else "") + text.strip())[:1900],
+                              "allowed_mentions": {"users": [m]} if m else {"parse": []}})
+
+
+def example(user, car_id, body):
+    """Send what this item's reminder looks like (Mark done / Snooze greyed out)."""
+    body = body if isinstance(body, dict) else {}
+    car = _open_car(user, car_id)
+    ws = store.get_workspace(car_id)
+    sid = str(body.get("item") or "")
+    item = next((x for x in _items(ws) if x["id"] == sid), None) if sid else None
+    item = _draft(body, sid if ITEM_RE.fullmatch(sid) else None) or item
+    if not item:
+        raise ValueError("which item?")
+    s = status(item, ws, car)
+    if s["st"] not in ("soon", "overdue"):
+        s = dict(s, st="soon", example=True)
+    where = _send_to(user, lambda m: message(car, item, s, _data()["config"].get("base"), m, example=True))
+    return {"ok": True, "where": where}
+
+
 def _fuel_channel(cfg):
     return cfg.get("fuelChannel") or cfg.get("channel")
 
@@ -427,15 +591,25 @@ def ready():
 
 def me(user):
     """What the Notifications dialog shows."""
+    _seed_watch(user)
     d = _data()
     rec = d["users"].get(user) or {}
     cars = store.cars_for(user)["cars"]
+    w = rec.get("watch") or {}
+    watch = []
+    for c in cars:
+        items = _items(store.get_workspace(c["id"]))
+        on = set(w.get(c["id"]) or [])
+        if items:
+            watch.append({"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "total": len(items),
+                          "items": [str(x.get("title") or "Maintenance")[:80] for x in items if x["id"] in on]})
     chosen = set(_cars_of(user, rec)) if rec else {c["id"] for c in cars if c["role"] == "owner"}
     fuel = {c["id"] for c in _fuel_cars(user, rec)}
     return {"ready": ready(), "linked": {"id": rec["id"], "name": rec.get("name")} if rec.get("id") else None,
             "mode": rec.get("mode", "off"), "thread": bool(rec.get("thread")), "error": rec.get("error"), "errorAt": rec.get("errorAt"),
             "channel": d["config"].get("channelName") if d["config"].get("channel") else None,
             "cars": [{"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "on": c["id"] in chosen} for c in cars],
+            "watch": watch,
             "hours": list(_hours()),
             "fuel": {"on": bool(rec.get("fuel")), "thread": bool(rec.get("fuelThread")), "error": rec.get("fuelError"),
                      "channel": _fuel_channel_name(d["config"]),
@@ -786,6 +960,7 @@ def link_finish(user, state, code, origin=None):
         if origin and not d["config"].get("base"):
             d["config"]["base"] = origin
         _save(d)
+    _seed_watch(user)   # every item on the cars they own; they untick what they don't want
     return name
 
 
@@ -794,7 +969,9 @@ def admin_view(origin):
     d = _data()
     e = env()
     return {"ready": ready(), "appId": e["app_id"],
-            "config": {k: d["config"].get(k) for k in ("channel", "channelName", "guild", "fuelChannel", "fuelChannelName", "base", "lastRun")},
+            "config": {k: d["config"].get(k) for k in ("channel", "channelName", "guild", "fuelChannel", "fuelChannelName", "base", "lastRun",
+                                                      "patchChannel", "patchChannelName", "patchAuto", "patchLast", "patchAt", "patchError")},
+            "patches": [{"id": n["id"], "date": n.get("date"), "text": n["text"]} for n in _patches()[:3]],
             "urls": {"interactions": origin + "/api/discord/interactions", "redirect": origin + "/api/discord/callback",
                      "invite": f"https://discord.com/oauth2/authorize?client_id={e['app_id']}&scope=bot&permissions={PERMISSIONS}" if e["app_id"] else None},
             "hours": list(_hours()),
@@ -832,6 +1009,9 @@ def admin_save(body, origin):
     if "fuelChannel" in body:   # empty = fuel threads go in the alerts channel
         ch = str(body["fuelChannel"] or "").strip()
         upd.update(fuelChannel=ch or None, fuelChannelName=_channel_info(ch)[0] if ch else None)
+    if "patchChannel" in body:   # empty = find #peeg_patches by its name
+        ch = str(body["patchChannel"] or "").strip()
+        upd.update(patchChannel=ch or None, patchChannelName=_channel_info(ch)[0] if ch else None, patchAuto=not ch, patchError=None, patchTry=0)
     if "base" in body:
         b = str(body["base"] or "").strip().rstrip("/")
         if b and not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d+)?", b):
@@ -862,7 +1042,7 @@ def admin_save(body, origin):
 def admin_check():
     """Is the bot token good, and can it see the alerts channel?"""
     e, d = env(), _data()
-    out = {"bot": None, "channel": None, "fuelChannel": None, "error": None}
+    out = {"bot": None, "channel": None, "fuelChannel": None, "patchChannel": None, "error": None}
     if not e["token"]:
         out["error"] = "GARAGE_DISCORD_TOKEN isn't set"
         return out
@@ -874,9 +1054,79 @@ def admin_check():
             out["channel"] = c.get("name")
         if d["config"].get("fuelChannel"):
             out["fuelChannel"] = call("GET", f"/channels/{d['config']['fuelChannel']}", token=e["token"]).get("name")
+        pc = d["config"].get("patchChannel") or _find_patch_channel(e["token"])[0]
+        if pc:
+            out["patchChannel"] = call("GET", f"/channels/{pc}", token=e["token"]).get("name")
     except Exception as x:
         out["error"] = _explain(x)
     return out
+
+
+# ---------------------------------------------------------------- patch notes (request 43)
+def _patches():
+    """patches.json: [{ id, date, text }], newest first."""
+    try:
+        with open(PATCHES, encoding="utf-8") as f:
+            notes = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [n for n in notes if isinstance(n, dict) and isinstance(n.get("id"), str) and str(n.get("text") or "").strip()]
+
+
+def _find_patch_channel(token):
+    """#peeg_patches in one of the bot's servers → (id, name), or (None, None)."""
+    for g in call("GET", "/users/@me/guilds", token=token) or []:
+        for c in call("GET", f"/guilds/{g['id']}/channels", token=token) or []:
+            if str(c.get("name") or "").lower() in PATCH_NAMES and c.get("type") in (0, 5):
+                return str(c["id"]), c["name"]
+    return None, None
+
+
+def post_patches(force=False):
+    """Post the patch notes the bot hasn't posted yet, oldest first (only the newest one the very first time). Returns how many."""
+    token = env()["token"]
+    notes = _patches()
+    if not token or not notes:
+        return 0
+    cfg = _data()["config"]
+    ids = [n["id"] for n in notes]
+    todo = notes[:ids.index(cfg["patchLast"])] if cfg.get("patchLast") in ids else notes[:1]
+    if not todo or (not force and (cfg.get("patchTry") or 0) > time.time() - 3600):   # after a failure: try again in an hour
+        return 0
+    posted = 0
+    try:
+        _identify_once(token)
+        ch = cfg.get("patchChannel")
+        if not ch:
+            ch, name = _find_patch_channel(token)
+            if not ch:
+                raise ValueError("there's no #peeg_patches channel the bot can see (make it, or set the channel under Accounts › Discord)")
+            with store._lock:
+                d = _data()
+                d["config"].update(patchChannel=ch, patchChannelName=name, patchAuto=True)
+                _save(d)
+        for n in reversed(todo):
+            try:
+                call("POST", f"/channels/{ch}/messages", {"content": str(n["text"]).strip()[:1900], "allowed_mentions": {"parse": []}}, token=token)
+            except DiscordError as e:
+                if (e.status == 404 or e.code == 10003) and cfg.get("patchAuto", True):   # the channel was deleted: look for it again next time
+                    with store._lock:
+                        d = _data()
+                        d["config"].update(patchChannel=None, patchChannelName=None)
+                        _save(d)
+                raise
+            posted += 1
+            with store._lock:
+                d = _data()
+                d["config"].update(patchLast=n["id"], patchAt=store.now(), patchError=None, patchTry=0)
+                _save(d)
+    except Exception as x:
+        with store._lock:
+            d = _data()
+            d["config"].update(patchError=_explain(x), patchTry=time.time())
+            _save(d)
+        print(f"[patch notes] {_explain(x)}", flush=True)
+    return posted
 
 
 # ---------------------------------------------------------------- the check
@@ -887,6 +1137,9 @@ def run(now=None):
     if not token:
         return {"sent": 0, "errors": 0, "skipped": "no bot token"}
     today = now.date().isoformat()
+    for u, r in list(_data()["users"].items()):
+        if not isinstance(r.get("watch"), dict):
+            _seed_watch(u)
     d = _data()
     cfg, users, sent, snooze = d["config"], d["users"], d["sent"], d["snooze"]
     total = {"sent": 0, "errors": 0}
@@ -897,15 +1150,17 @@ def run(now=None):
         if (rec.get("pauseUntil") or 0) > time.time():
             continue
         jobs = []
-        for cid in _cars_of(user, rec):
-            car = store.load_car(cid)
+        for cid, ticked in (rec.get("watch") or {}).items():
+            car = store.load_car(cid) if isinstance(ticked, list) else None
             if not car or not store.access(user, car):
                 continue
             ws = store.get_workspace(cid)
-            for item in ws.get("schedule") or []:
-                if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", item["id"]):
-                    continue
+            for item in _items(ws):
                 k = f"{user}|{cid}|{item['id']}"
+                if item["id"] not in ticked:
+                    if k in sent:
+                        clear.add(k)
+                    continue
                 s = status(item, ws, car, now)
                 if s["st"] not in ("soon", "overdue"):
                     if k in sent:
@@ -955,6 +1210,11 @@ def run(now=None):
 def _loop():
     time.sleep(90)
     while True:
+        try:
+            if post_patches():
+                print("[patch notes] posted", flush=True)
+        except Exception as e:
+            print(f"[patch notes] failed: {e!r}", flush=True)
         try:
             h0, h1 = _hours()
             if h0 <= datetime.now().hour < h1 and env()["token"]:

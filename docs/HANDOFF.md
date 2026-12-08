@@ -185,6 +185,11 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     the button opens a Discord form (odometer, gallons, cost or price per gallon, full tank?, station / notes) → the car's fuel log,
     the answer shows the MPG and has Undo + the car buttons again (§2, §5 Discord reminders › Fuel threads, §7). Found on the way: a tab
     open during a Discord Mark done / fill-up would save its old odometer back with the next car change → `syncMileage` (§7).
+43. "An immediate thing or two for the discord bot": **a checkbox per maintenance item for getting notifications in Discord**, a
+    **confirmation** when one is ticked, a **button to send a test / example** notification; and **patch notes in #peeg_patches**: "a
+    quick little blurb of whatever was updated in a given Peeg update … whenever it's applied. Keep it very casual, almost as if I wrote
+    it." → per-person `watch` lists (seeded from the old car choice, so nobody went quiet), the bell / Remind me on Discord, Send an
+    example (buttons greyed out); `patches.json` + `notify.post_patches` (§2, §5 Discord reminders, AGENTS.md Patch notes).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -274,7 +279,9 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
 | **Discord reminders** (request 41): Link Discord (OAuth `identify`), DM or a private thread per person in the alerts channel, which cars; a message when a maintenance item is due soon / overdue (weekly while overdue, 9-21 h); Mark done (odometer pop-up → history entry, mileage bump) and Snooze a week buttons; Open in Peeg (`/?car=&open=maint`); Accounts › Discord setup page | done against a stand-in Discord (unit tests + the browser: link, test DM, channel check, thread message, signed Mark done over HTTP, the deep link, 375 px); **the owner set it up on the real Discord and confirmed it works** (Dec 2026) |
 | **Fuel threads on Discord** (request 42): Notifications › Make my fuel thread, which cars; a private thread per person in the fuel channel (Accounts › Discord, empty = alerts channel) with a button per car → a form → a fill-up in the car's fuel log + odometer; answer with miles / MPG, Undo (to the trash, odometer back) and the car buttons again; daily keep-open | done against the stand-in (unit tests; signed form submits over HTTP → the Fuel page, Undo, an open tab following the odometer both ways; 375 px); **not yet against the real Discord** |
-| Automated tests | `tests/` (71, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| **Discord reminders per item** (request 43): a bell per row on the Maintenance page and Remind me on Discord in the item's form (on for new items while your reminders are on); a confirmation when turned on (when it's next due); Send an example (the item's reminder with Mark done / Snooze greyed out); Notifications shows N of M items per car with All / None | done against the stand-in (unit tests; the browser: bell off / on, form add + example, All / None, the page following the dialog, 375 px); **not yet against the real Discord** |
+| **Patch notes** (request 43): `patches.json` (newest first); after a start the bot posts the ones not posted yet in #peeg_patches (found by name, or Accounts › Discord › Patch notes channel ID); the first time only the newest; Accounts › Discord › Patch notes (last posted, problem, Post it now) | done against the stand-in (unit tests; a scratch server posted the note by itself after start) |
+| Automated tests | `tests/` (74, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -687,7 +694,23 @@ Secrets are **only** environment variables (`env()`): `GARAGE_DISCORD_TOKEN`, `_
   on their next poll) and the car's `mileage` raised. View-only people can snooze but not mark done.
 - **Link Discord** (`link_url` / `link_finish`): a random `state` (10 min, in memory, tied to the signed-in account), redirect URI
   `<origin>/api/discord/callback` (origin from Host + X-Forwarded-Proto), scope `identify`; the code is exchanged, `/users/@me` read, the
-  token revoked. One Discord account per Peeg account. Default mode: thread when a channel is set, else DM; cars: the ones you own.
+  token revoked. One Discord account per Peeg account. Default mode: thread when a channel is set, else DM; items: every one on the cars
+  you own (`_seed_watch`).
+- **Which items** (request 43): `users[].watch = { carId: [item id] }`, per person. `run()` sends only those (on cars the person can still
+  open; an unticked item's `sent` record is dropped, so ticking it again starts afresh). Someone without a `watch` (linked before request
+  43) gets one made from `cars` (null = the cars they own) with every item on them (`_seed_watch`, from `me`, `run`, the watch calls and
+  `link_finish`); `cars` isn't used for anything else now. `watch_view(user, car)` → `{ setUp, linked, mode, on }` for the Maintenance page;
+  `set_watch(user, car, {item, on, draft?} | {all})`: a newly ticked item gets a confirmation (`_confirm`: when it's next due, or "overdue
+  right now … the first reminder comes with the next check", or "hasn't been logged yet"; several at once = one message), only when the
+  person's mode is dm / thread (off: the tick is kept, nothing sent). `draft` = the form's values for an item the app hasn't saved yet
+  (`_draft`); ids not in the schedule are dropped on the next change. `example(user, car, {item, draft?})` sends `message(…, example=True)`:
+  "Example reminder", shown as due soon when nothing is due, Mark done / Snooze with `disabled` and `pg:x:<n>` ids, nothing recorded.
+- **Patch notes** (request 43): `patches.json` in the repo root (copied into the image) = `[{ id, date, text }]`, newest first.
+  `post_patches(force)` (from `_loop` every pass, before the hours check; no network when nothing is waiting): the notes above
+  `config.patchLast`, oldest first, or only the newest when `patchLast` is unset / unknown. Channel = `config.patchChannel` (admin, Patch
+  notes channel ID → `patchAuto: false`), else found with `GET /users/@me/guilds` + `/guilds/<id>/channels` by name `peeg_patches` /
+  `peeg-patches` (text or announcement) and remembered (`patchAuto: true`; a 404 forgets it). Plain `content`, no mentions. A failure sets
+  `patchError` + `patchTry` and waits an hour (Post it now = `force`). `POST /api/admin/notify/patch`.
 - Deleting an account (`DELETE /api/admin/users/<name>`) calls `notify.forget`.
 - **Fuel threads** (request 42): `users[].fuel` (on), `fuelCars` ([carId] | null = the cars you own; only cars you can edit count,
   `_fuel_cars`), `fuelThread`, `fuelMsg` (the panel message), `fuelError`; `config.fuelChannel` / `fuelChannelName` (empty → the alerts
@@ -888,8 +911,11 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 | POST | `/api/fun/claim` | `fun.blackjack`: +100 once an hour → same as GET; 403 with the time left otherwise |
 | POST | `/api/fun/blackjack` | `fun.blackjack`: `{ action: deal \| hit \| stand \| double \| split, bet? }` → same as GET; 403 for an action that isn't allowed now, 400 for a bad bet |
 | PUT / DELETE | `/api/groups/<id>` | **admin** since request 40: `{ name?, members? }` or `{ leave: true }` → `{ group }` (null once empty) / delete (POST `/api/groups` is admin-only too) |
-| GET / PUT | `/api/notify` | your Discord reminder settings `{ ready, linked, mode, thread, error, channel, cars: [{id, name, role, on}], hours }` / `{ mode?, cars? }` |
+| GET / PUT | `/api/notify` | your Discord reminder settings `{ ready, linked, mode, thread, error, channel, cars, watch: [{id, name, role, total, items: [title]}], hours, fuel }` / `{ mode?, fuel?, fuelCars? }` |
 | POST | `/api/notify/test` | send yourself a test message → `{ ok, where }` (400 with Discord's reason) |
+| GET / PUT | `/api/notify/watch` | `?car=` → `{ setUp, linked, mode, on: [item id] }` / `{ car, item, on, draft? }` or `{ car, all }` → `{ on, mode, sent, error }` (request 43) |
+| POST | `/api/notify/example` | `{ car, item, draft? }` → `{ ok, where }`: that item's reminder as an example |
+| POST | `/api/admin/notify/patch` | admin: post the waiting patch notes now → `{ posted, …admin view }` |
 | DELETE | `/api/notify/link` | unlink your Discord account |
 | GET | `/api/discord/link` | 302 to Discord's sign-in (Link Discord) |
 | GET | `/api/discord/callback` | Discord's OAuth return → 302 to `/?discord=linked&name=` / `cancelled` / `error&msg=` (main.js shows a toast and opens Notifications) |
@@ -939,6 +965,11 @@ Unlink, the mode radios, car checkboxes, Send a test; each change PUTs and redra
 `discord`: the four environment checks, the portal steps with the URLs to copy, channel + site address form, Check the bot, Check
 everyone's maintenance now, linked people). `boot()` reads `?car=&open=maint` (Open in Peeg) and `?discord=` (back from linking), then
 `history.replaceState`s them away. `sw.js` skips `/api/notify` and `/api/discord`.
+**Request 43 UI:** ui/maint.js `DC` (`loadDc` → `/api/notify/watch` once per car, then redraws), `setDc(x, on)`, `sendExample(x, btn)`;
+a `.mt-dc` stat ("N of M on Discord · settings" / Get reminders on Discord → `openNotify(after)`, which calls `after` when the dialog
+closes), a `.mt-bell` per row (lit = on; disabled while your reminders are off), and in `schedForm` the `.sf-dc` row (checkbox `dc`, Send
+an example). New items (form or preset chips) are turned on when your reminders are on. Notifications' "For" lists `watch` per car with
+All / None (`.nt-car`) instead of car checkboxes. Accounts › Discord: Patch notes channel ID, a Patch notes section (`.nt-patch`).
 **Request 42 UI:** `fuelHtml(f)` in ui/notify.js (Notifications › Fuel log: Make my fuel thread, Buttons for [cars you can edit]; PUTs
 `{fuel}` / `{fuelCars}`); Accounts › Discord has a Fuel log channel ID field and a Fuel thread column. main.js `syncMileage()` runs on
 every `remote` workspace event before the redraw: it takes the car's server-side `mileage` when it differs, because Discord's Mark done /
@@ -1456,6 +1487,13 @@ Not testable from the work network (no discord.com), but the owner set it up on 
 keep-open (archived → opened, deleted → made again), no channel → refused, the form's fields, a fill-up then MPG (price per gallon too),
 a partial fill, refused inputs (odometer text / lower than the last fill-up, gallons, cost), Undo (trash, tombstone, odometer back),
 view-only, moving the fuel channel.
+`test_notify.py` request 43 (in `Reminders`): only ticked items on cars you can open (and the seed from the old car choice), the
+confirmation (overdue now / not logged yet / a draft item / All in one), nothing sent while reminders are off, Example (greyed-out
+buttons, no `sent` record, a draft), patch notes (only the newest the first time, then the new ones oldest first, the channel found by
+name, no channel → error + an hour's wait, Post it now, an admin's channel).
+**Request 43 by hand:** the same scratch setup with the real `patches.json`: the bell off / on (a confirmation at the stand-in), the form's
+Remind me on Discord + Send an example, Notifications All / None and the page following it, the note posted to #peeg_patches 90 s after
+start, Accounts › Discord's Patch notes section, 375 px.
 **Request 42 by hand:** the same scratch setup; Accounts › Discord with both channel IDs, Notifications › Make my fuel thread (thread +
 panel at the stand-in), signed `pg:f` / `pg:fm` posts → the Fuel page shows the fill-ups with the same MPG as the app's own maths; Undo;
 an open tab's odometer followed the server up and back down (`syncMileage`); the dialog at 375 px.
