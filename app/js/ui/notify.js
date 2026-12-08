@@ -1,6 +1,7 @@
 // notify: maintenance reminders on Discord (owner request 41; server side in notify.py). Your name › Notifications… opens
 // openNotify(): link your Discord account (OAuth, /api/discord/link), pick a DM or your own thread in the alerts channel, send a test;
-// which maintenance items is ticked per item on the Maintenance page (request 43; here: a count per car with All / None); and the fuel log thread (owner request 42): a private thread with a button per car that opens a fill-up form in Discord.
+// which maintenance items is ticked per item on the Maintenance page (request 43; here: a count per car with All / None), a shared thread
+// per car for everyone it's shared with (request 44); and the fuel log thread (owner request 42): a private thread with a button per car that opens a fill-up form in Discord.
 // Admins set the bot up in Accounts › Discord (drawDiscord, used by ui/accounts.js).
 import { $, $$, api, closeModal, esc, me, openModal, toast } from '../main.js';
 import { fmtWhen } from './accounts.js';
@@ -48,7 +49,7 @@ function drawNotify(d) {
       <div>${d.watch.length ? d.watch.map(c => `<div class="nt-car"><div class="row" style="gap:6px"><b style="font-weight:500">${esc(c.name)}</b>${c.role !== 'owner' ? ' <span class="faint small">(shared with you)</span>' : ''}
           <span class="small faint">${c.items.length} of ${c.total} item${c.total === 1 ? '' : 's'}</span><span class="spacer"></span>
           <button class="btn sm" data-wall="${esc(c.id)}" ${on && c.items.length < c.total ? '' : 'disabled'}>All</button><button class="btn sm" data-wnone="${esc(c.id)}" ${on && c.items.length ? '' : 'disabled'}>None</button></div>
-          ${c.items.length ? `<div class="small faint">${c.items.map(esc).join(', ')}</div>` : ''}</div>`).join('')
+          ${c.items.length ? `<div class="small faint">${c.items.map(esc).join(', ')}</div>` : ''}${sharedLine(c)}</div>`).join('')
         : '<span class="small faint">None of your cars has a maintenance schedule yet.</span>'}
         <div class="small faint" style="margin-top:4px">Pick single items with the bell on a car's Maintenance page (or <b>Remind me on Discord</b> when you add one).</div></div>` : ''}
     </div>
@@ -71,6 +72,12 @@ function drawNotify(d) {
   };
   $$('[data-wall]', box).forEach(b => b.onclick = () => all(b.dataset.wall, true));
   $$('[data-wnone]', box).forEach(b => b.onclick = () => all(b.dataset.wnone, false));
+  $$('input[data-wshare]', box).forEach(i => i.onchange = async () => {
+    if (!i.checked && !confirm('Turn the shared thread off? Reminders for this car go back to each person\'s own DM or thread.')) { i.checked = true; return; }
+    try { const r = await api('/api/notify/shared', { method: 'PUT', body: { car: i.dataset.wshare, on: i.checked } }); if (r.error) toast(`Discord said: ${r.error}`); else toast(i.checked ? 'Shared thread on' : 'Shared thread off'); }
+    catch (e) { toast(e.message); }
+    drawNotify(await api('/api/notify').catch(() => d));
+  });
   const fon = $('#nt-fuel', box);
   if (fon) fon.onchange = () => save({ fuel: fon.checked });
   $$('input[data-fcar]', box).forEach(i => i.onchange = () => save({ fuelCars: $$('input[data-fcar]:checked', box).map(x => x.dataset.fcar) }));
@@ -80,6 +87,17 @@ function drawNotify(d) {
     try { const x = await api('/api/notify/test', { method: 'POST', body: {} }); toast(`Sent a test to ${x.where}`); drawNotify(await api('/api/notify')); }
     catch (e) { toast(e.message); drawNotify(await api('/api/notify').catch(() => d)); }
   };
+}
+
+/** a car's shared thread in the Notifications dialog (request 44): only for cars with more than one person, or one that has it on */
+function sharedLine(c) {
+  const s = c.shared;
+  if (!s || (!s.on && s.people.length < 2)) return '';
+  const others = s.people.filter(p => !p.me).map(p => esc(p.name)).join(', ');
+  const sub = s.on ? `Its reminders go in one thread for everyone with Discord reminders on and tag whoever has the item's bell on${s.by ? ` (turned on by ${esc(s.by)})` : ''}.`
+    : !s.can ? 'Someone who can edit the car can turn it on.' : !s.channel ? 'An admin hasn\'t picked the alerts channel yet.' : 'Instead of a separate message to each of you.';
+  return `<label class="rl nt-sh"><input type="checkbox" data-wshare="${esc(c.id)}" ${s.on ? 'checked' : ''} ${s.can && (s.on || s.channel) ? '' : 'disabled'}>
+    <span>Shared thread with ${others || 'the people it\'s shared with'}<span class="small">${sub}</span>${s.error ? `<span class="small err">${esc(s.error)}</span>` : ''}</span></label>`;
 }
 
 /** the Fuel log part of the Notifications dialog */
@@ -147,7 +165,12 @@ export async function drawDiscord(box, t, redraw) {
       <td>${esc(p.user)}</td><td class="small">${esc(p.name || '')}</td><td class="small">${esc(MODE[p.mode] || p.mode)}${p.mode === 'thread' && !p.thread ? ' <span class="faint">(not made yet)</span>' : ''}</td>
       <td class="small">${p.fuel ? (p.fuelThread ? 'on' : 'on <span class="faint">(not made yet)</span>') : '<span class="faint">off</span>'}</td>
       <td class="small">${p.error ? `<span class="err">${esc(p.error)}</span>` : '<span class="faint">–</span>'}</td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="faint small">Nobody has linked Discord yet.</p>'}`;
+      : '<p class="faint small">Nobody has linked Discord yet.</p>'}
+    <h3 class="tb-h">Shared threads</h3>
+    ${a.shared.length ? `<div class="tbl-wrap"><table class="stable"><thead><tr><th>Car</th><th>Turned on by</th><th>People in it</th><th>Problem</th></tr></thead><tbody>${a.shared.map(x => `<tr>
+      <td>${esc(x.name)}</td><td class="small">${esc(x.by || '')}</td><td class="small">${x.made ? x.members : '<span class="faint">not made yet</span>'}</td>
+      <td class="small">${x.error ? `<span class="err">${esc(x.error)}</span>` : '<span class="faint">–</span>'}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="faint small">No car has a shared thread. Anyone who can edit a shared car can make one on its Maintenance page.</p>'}`;
   $$('[data-copy]', box).forEach(b => b.onclick = async () => {
     const i = $('#' + b.dataset.copy, box); i.select();
     try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); }

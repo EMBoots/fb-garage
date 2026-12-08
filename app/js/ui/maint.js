@@ -58,7 +58,8 @@ export function schedList() {
 }
 export const schedDue = () => schedList().filter(r => r.s.st === 'overdue' || r.s.st === 'soon');
 
-// ---- Discord reminders per item (request 43): `DC.v` = { setUp, linked, mode, on: [item ids] } for the open car (notify.watch_view)
+// ---- Discord reminders per item (request 43): `DC.v` = { setUp, linked, mode, on: [item ids], shared } for the open car (notify.watch_view);
+// `shared` (request 44) = the car's shared thread { on, can, channel, by, made, people: [{ user, name, linked, on, me }], error }
 const DC = { car: null, v: null, loading: false };
 const dcOn = () => DC.v && DC.v.linked && DC.v.mode !== 'off';
 async function loadDc(force) {
@@ -88,6 +89,30 @@ async function sendExample(x, btn) {
   catch (e) { toast(e.message); }
   btn.disabled = false; btn.innerHTML = was;
 }
+/** the car's shared Discord thread (request 44): one thread for everyone with the car, tagging whoever has the item's bell on */
+async function setShared(on, btn) {
+  if (!on && !confirm('Turn the shared thread off? Reminders for this car go back to each person\'s own DM or thread.')) return;
+  btn.disabled = true;
+  try {
+    const r = await api('/api/notify/shared', { method: 'PUT', body: { car: car.id, on } });
+    toast(r.error ? `Shared thread ${on ? 'on' : 'off'}, but Discord said: ${r.error}` : on ? 'Shared thread on: the bot said hi in it and tagged everyone' : 'Shared thread off');
+  } catch (e) { toast(e.message); }
+  loadDc(true);
+}
+function sharedHtml(dc) {
+  const s = dc.shared;
+  if (!s || (!s.on && s.people.length < 2)) return '';
+  const names = (l) => l.map(p => p.me ? 'you' : esc(p.name)).join(', ');
+  const inIt = s.people.filter(p => p.on), out = s.people.filter(p => !p.on);
+  if (s.on) return `<div class="mt-share on">${ic('people')}<span><b>Shared Discord thread.</b> This car's reminders go in one thread for ${inIt.length ? names(inIt) : 'nobody yet'}
+      and tag whoever has the item's bell on${s.by ? ` (turned on by ${esc(s.by)})` : ''}.${out.length ? ` <span class="faint">Not in it (Discord reminders off or not linked): ${names(out)}.</span>` : ''}
+      ${s.error ? `<span class="err">${esc(s.error)}</span>` : ''}</span>${s.can ? '<button class="btn sm" data-sh="0">Turn off</button>' : ''}</div>`;
+  if (!s.can) return '';
+  const why = !dc.linked ? 'Link Discord first (your name › Notifications…)' : !s.channel ? 'An admin hasn\'t picked the alerts channel yet' : '';
+  return `<div class="mt-share">${ic('people')}<span>Shared with ${names(s.people.filter(p => !p.me))}. <span class="faint">Make one Discord thread for everyone with the car:
+      its reminders tag whoever has that item's bell on, instead of going out separately.</span></span>
+    <button class="btn sm" data-sh="1" ${why ? `disabled title="${esc(why)}"` : ''}>Make a shared thread</button></div>`;
+}
 const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
 export function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
 function logSched(x) {
@@ -103,7 +128,7 @@ function schedForm(x = {}) {
       <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>
     </div>
     <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="Oil type and amount, filter part number…">${esc(x.notes || '')}</textarea></label>
-    ${DC.v?.setUp ? `<div class="sf-dc"><label class="rl"><input type="checkbox" name="dc" ${dcOn() ? '' : 'disabled'} ${(x.id ? DC.v.on.includes(x.id) : dcOn()) ? 'checked' : ''}><span>${ic('bell')}Remind me on Discord
+    ${DC.v?.setUp ? `<div class="sf-dc"><label class="rl"><input type="checkbox" name="dc" ${dcOn() ? '' : 'disabled'} ${(x.id ? DC.v.on.includes(x.id) : dcOn()) ? 'checked' : ''}><span>${ic('bell')}${DC.v.shared?.on ? 'Tag me in the car\'s shared Discord thread' : 'Remind me on Discord'}
         <span class="small">${dcOn() ? 'A ping when it\'s due soon, again when it\'s overdue. Turning it on sends a confirmation.' : esc(dcHint())}</span></span></label>
       <button type="button" class="btn sm" data-a="example" ${dcOn() ? '' : 'disabled'} title="Sends you what this item's reminder looks like (its buttons greyed out)">Send an example</button></div>` : ''}
     <p class="small faint" style="margin:0">Logging the job in the service history (<b>Log done</b>) resets it. <b>Last done (before logging)</b> is for work done before you kept records here.</p>
@@ -158,13 +183,14 @@ export function renderMaint(el, t) {
         : `<b>${ic('bell')}</b><span><a href="#" id="mt-nt">Get reminders on Discord</a></span>`}</div>` : ''}
       <form class="stat mt-odo" id="mt-odo"><b><input class="field" name="odo" inputmode="numeric" value="${esc(numOf(car.mileage) != null ? numOf(car.mileage).toLocaleString() : '')}" placeholder="—" ${ro ? 'disabled' : ''}></b><span>odometer (mi) · Enter to save</span></form>
     </div>
+    ${dc ? sharedHtml(dc) : ''}
     ${rows.length ? `<table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
       <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
       <td class="small">${esc(everyText(x))}</td>
       <td class="small">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
       <td class="small">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
       <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
-      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
+      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.shared?.on ? (dc.on.includes(x.id) ? 'You get tagged in the shared thread: click to stop' : 'Tag me in the shared thread when it\'s due') : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
     : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
     ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
     ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
@@ -194,6 +220,7 @@ export function renderMaint(el, t) {
   $$('[data-p]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); selectPart(a.dataset.p, { focus: true }); });
   const nt = $('#mt-nt', el);
   if (nt) nt.onclick = (e) => { e.preventDefault(); openNotify(() => loadDc(true)); };
+  $$('[data-sh]', el).forEach(b => b.onclick = () => setShared(b.dataset.sh === '1', b));
   if (ro) return;
   $('#mt-add', el).onclick = () => editSched({});
   $$('[data-pre]', el).forEach(b => b.onclick = () => {

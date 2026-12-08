@@ -248,6 +248,10 @@ alerts channel (for example #maintenance-alerts; the bot makes one thread per pe
   it's next due; **Send an example** in the form sends what its reminder looks like (the buttons greyed out). Notifications… shows how
   many items per car are on, with **All** / **None**. Linking starts with every item on the cars you own; it's per person, so ticking an
   item doesn't change it for others on a shared car.
+- **Shared thread for a shared car:** on the Maintenance page of a car that's shared, **Make a shared thread** (or the checkbox under
+  Notifications…) gives the car one private thread in the alerts channel for everyone who can open it and has Discord reminders on.
+  The car's reminders then go there instead of to each person, and each one tags whoever has that item's bell on. Snooze in the shared
+  thread snoozes it for everybody. Anyone who can edit the car can turn it on or off; people taken off the car leave the thread.
 - A reminder comes when an item of the Maintenance schedule becomes **due soon**, again when it's **overdue**, then once a week while it
   stays overdue. They go out every 15 minutes between 9:00 and 21:00 (server time; `GARAGE_REMINDER_HOURS`).
 - **Mark done** on the message asks for the odometer (and notes) and logs the job in the service history, like Log done in Peeg (it

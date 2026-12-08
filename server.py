@@ -1850,6 +1850,9 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/notify/watch":   # { car, item, on, draft? } | { car, all } (request 43)
             b = body if isinstance(body, dict) else {}
             return self.send_json(notify.set_watch(user, str(b.get("car") or ""), b))
+        if u.path == "/api/notify/shared":   # { car, on } → the car's shared reminder thread (request 44)
+            b = body if isinstance(body, dict) else {}
+            return self.send_json(notify.set_shared(user, str(b.get("car") or ""), bool(b.get("on"))))
         if u.path == "/api/admin/notify":   # { channel, base }
             self.need_admin(user)
             return self.send_json(notify.admin_save(body, self.origin()))

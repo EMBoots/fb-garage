@@ -69,6 +69,9 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   push = one entry. Small internal fixes nobody would notice can skip it.
 - **Discord reminders per item** (request 43): `users[].watch` in notify.json is the per-person list of maintenance items; `run()` only
   sends those. The Maintenance page's bell / the form's Remind me on Discord PUT `/api/notify/watch` (a confirmation when turned on).
+- **Shared threads** (request 44): `cars[carId]` in notify.json. A car with one `on` gets its reminders in that thread (`_run_shared`,
+  keys `@car|item` in `sent` / `snooze`) and is skipped in each person's own pass; confirmations / examples for it go there too
+  (`_send_to(…, car)`). Members = `_members` (can open the car, linked, mode not off), brought up to date before each post (`_sync_members`).
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

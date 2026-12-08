@@ -172,6 +172,8 @@ The bot runs inside the `garage` container (no extra container): it only needs f
    one posted, any problem, and **Post it now**.
 9. Reminders per item: on each car's Maintenance page, the bell on a row (or **Remind me on Discord** in the item's form) turns that
    item's reminders on or off for you, with a confirmation message. Everyone who had reminders before keeps them for every item.
+10. Shared threads (nothing to set up): on a shared car's Maintenance page, **Make a shared thread** makes one thread for the car in the
+    alerts channel with everyone in it; its reminders tag whoever has the item's bell on. Accounts › Discord lists them under Shared threads.
 
 Troubleshooting: "won't let the bot DM you" = the person must share a server with the bot and allow DMs from its members; the Interactions
 URL won't save = the public key in the stack doesn't match the portal's, or the site isn't reachable; Link Discord says "Invalid OAuth2

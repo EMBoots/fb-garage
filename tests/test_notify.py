@@ -1,7 +1,7 @@
 """Discord reminders (owner request 41, notify.py): the Ed25519 check, when maintenance counts as due, who gets what through a
 stand-in Discord (DM, a thread per person, no repeats, weekly repeat, snooze), the buttons (signature, Snooze, Mark done → history)
 and Link Discord. Fuel threads (request 42): the car buttons, the fill-up form, MPG, Undo. Request 43: reminders per item (the
-confirmation, Example) and patch notes in #peeg_patches."""
+confirmation, Example) and patch notes in #peeg_patches. Request 44: a shared thread per car."""
 import json
 import os
 import tempfile
@@ -19,6 +19,7 @@ import notify
 SECRET = bytes(range(32))
 PUBLIC = ed25519.public_key(SECRET)
 FRANK = "111111111111111111"
+BOB = "222222222222222222"
 
 
 class FakeDiscord(BaseHTTPRequestHandler):
@@ -50,7 +51,7 @@ class FakeDiscord(BaseHTTPRequestHandler):
         if m == "POST" and path.endswith("/threads"):
             FakeDiscord.n[0] += 1
             return self.answer({"id": f"70{FakeDiscord.n[0]}", "type": 12})
-        if m == "PUT" and "/thread-members/" in path:
+        if m in ("PUT", "DELETE") and "/thread-members/" in path:
             return self.answer({}, 200)
         if m == "POST" and path.endswith("/messages"):
             ch = path.split("/")[2]
@@ -254,6 +255,109 @@ class Reminders(unittest.TestCase):
         r = notify.set_watch("frank", self.car, {"item": "oil", "on": False})
         r = notify.set_watch("frank", self.car, {"item": "oil", "on": True})
         self.assertEqual((r["sent"], self.sends()), (False, []))
+
+    # ---- a shared thread per car (request 44)
+    def shared_setup(self):
+        with store._lock:
+            d = notify._data()
+            d["config"]["channel"] = "555"
+            notify._save(d)
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "edit"}])
+        self.link("bob", "dm", did=BOB)
+        notify.set_watch("bob", self.car, {"item": "oil", "on": True})   # frank has both items (his old car choice)
+        FakeDiscord.calls.clear()
+
+    def test_shared_thread_tags_whoever_has_the_bell_on(self):
+        self.shared_setup()
+        v = notify.watch_view("bob", self.car)["shared"]
+        self.assertEqual((v["on"], v["can"], [x["user"] for x in v["people"] if x["on"]]), (False, True, ["frank", "bob"]))
+        r = notify.set_shared("bob", self.car, True)
+        self.assertEqual((r["on"], r["sent"], r["error"]), (True, True, None))
+        made = [c for c in FakeDiscord.calls if c[1] == "/channels/555/threads"]
+        self.assertEqual((len(made), made[0][3]["type"], made[0][3]["name"]), (1, 12, "1994 Cadillac Fleetwood · maintenance"))
+        added = {c[1].rsplit("/", 1)[1] for c in FakeDiscord.calls if c[0] == "PUT" and "/thread-members/" in c[1]}
+        self.assertEqual(added, {FRANK, BOB})
+        hello = self.sends()[-1]
+        self.assertEqual(hello[1], "/channels/701/messages")
+        self.assertTrue(hello[3]["content"].startswith(f"<@{FRANK}> <@{BOB}> This is the shared maintenance thread"))
+        self.assertEqual(hello[3]["allowed_mentions"], {"users": [FRANK, BOB]})
+        # the overdue oil change: one message in the thread tagging both; no DMs
+        FakeDiscord.calls.clear()
+        self.assertEqual(notify.run()["sent"], 1)
+        (m, path, auth, body), = self.sends()
+        self.assertEqual(path, "/channels/701/messages")
+        self.assertTrue(body["content"].startswith(f"<@{FRANK}> <@{BOB}> Oil change is overdue"))
+        self.assertEqual(body["allowed_mentions"], {"users": [FRANK, BOB]})
+        ids = [b["custom_id"] for b in body["components"][0]["components"] if "custom_id" in b]
+        self.assertEqual(ids, [f"pg:d:{self.car}:oil", f"pg:z:{self.car}:oil"])
+        self.assertEqual(notify.run()["sent"], 0)   # once
+        # bob's bell off: frank alone gets tagged the next time
+        notify.set_watch("bob", self.car, {"item": "oil", "on": False})
+        with store._lock:
+            d = notify._data()
+            d["sent"][f"@{self.car}|oil"]["at"] -= notify.WEEK + 1
+            notify._save(d)
+        FakeDiscord.calls.clear()
+        notify.run()
+        self.assertTrue(self.sends()[-1][3]["content"].startswith(f"<@{FRANK}> Oil change"))
+        # bob's ticks still go to the shared thread (the confirmation too)
+        FakeDiscord.calls.clear()
+        r = notify.set_watch("bob", self.car, {"item": "air", "on": True})
+        self.assertTrue(r["sent"])
+        self.assertEqual(self.sends()[-1][1], "/channels/701/messages")
+        self.assertTrue(self.sends()[-1][3]["content"].startswith(f"<@{BOB}> Reminders on"))
+        self.assertEqual(notify.example("frank", self.car, {"item": "air"})["where"], "the car's shared thread")
+
+    def test_shared_snooze_people_and_off(self):
+        self.shared_setup()
+        notify.set_shared("frank", self.car, True)
+        notify.run()
+        # Snooze in the shared thread is for everybody; a view-only person can't
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "view"}])
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:z:{self.car}:oil"}, "user": {"id": BOB}})
+        self.assertIn("only view", a["data"]["content"])
+        with self.assertRaises(store.Denied):
+            notify.set_shared("bob", self.car, False)
+        code, a = self.click({"type": 3, "data": {"custom_id": f"pg:z:{self.car}:oil"}, "user": {"id": FRANK}})
+        self.assertIn("Snoozed until", a["data"]["content"])
+        self.assertIn(f"@{self.car}|oil", notify._data()["snooze"])
+        # bob is taken off the car: out of the thread at the next check
+        store.set_shares("frank", self.car, [])
+        FakeDiscord.calls.clear()
+        notify.run()
+        self.assertTrue(any(c[0] == "DELETE" and c[1] == f"/channels/701/thread-members/{BOB}" for c in FakeDiscord.calls))
+        self.assertEqual(notify._data()["cars"][self.car]["members"], [FRANK])
+        # off: a note, the thread archived, and reminders go back to frank's DM
+        FakeDiscord.calls.clear()
+        r = notify.set_shared("frank", self.car, False)
+        self.assertTrue(r["sent"])
+        self.assertIn("turned the shared thread off", self.sends()[-1][3]["content"])
+        self.assertTrue(any(c[0] == "PATCH" and c[1] == "/channels/701" and c[3] == {"archived": True} for c in FakeDiscord.calls))
+        with store._lock:
+            d = notify._data()
+            d["snooze"].clear()
+            notify._save(d)
+        FakeDiscord.calls.clear()
+        self.assertEqual(notify.run()["sent"], 1)
+        self.assertEqual(self.sends()[-1][1], "/channels/900/messages")
+        # on again: the same thread is used
+        FakeDiscord.calls.clear()
+        notify.set_shared("frank", self.car, True)
+        self.assertFalse([c for c in FakeDiscord.calls if c[1] == "/channels/555/threads"])
+        self.assertEqual(self.sends()[-1][1], "/channels/701/messages")
+
+    def test_shared_needs_channel_and_link(self):
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "edit"}])
+        with self.assertRaises(ValueError):   # no alerts channel yet
+            notify.set_shared("frank", self.car, True)
+        with store._lock:
+            d = notify._data()
+            d["config"]["channel"] = "555"
+            notify._save(d)
+        with self.assertRaises(ValueError):   # bob hasn't linked Discord
+            notify.set_shared("bob", self.car, True)
+        self.assertEqual(notify.set_shared("frank", self.car, True)["error"], None)   # bob isn't in it, frank is
+        self.assertEqual(notify.admin_view("https://x.example")["shared"][0]["car"], self.car)
 
     def test_example(self):
         r = notify.example("frank", self.car, {"item": "air"})   # not due yet: shown as due soon, said to be an example
