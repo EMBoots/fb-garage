@@ -10,6 +10,10 @@ Which items (request 43): each person ticks "Remind me on Discord" per maintenan
 without a `watch` list is seen it's made from their old car choice (every item on those cars), so nobody went quiet. Ticking an item
 sends a confirmation; Example sends what its reminder looks like (buttons greyed out).
 
+Shared threads (request 44): someone who can edit a car can give it one shared private thread in the alerts channel. Everyone who
+can open the car, has linked Discord and hasn't turned reminders off is in it; its reminders go there (instead of each person's DM or
+own thread) and tag the people who have that item's bell on. Snooze there snoozes it for everybody (`snooze["@car|item"]`).
+
 Patch notes (request 43): patches.json (in the repo, newest first) holds a short note per Peeg update. After a start the bot posts the
 ones it hasn't posted yet in #peeg_patches (found by name in the bot's servers, or the channel an admin set); the very first time only
 the newest one.
@@ -35,7 +39,9 @@ data/notify.json = { "config": { channel, channelName, guild, fuelChannel, fuelC
                                            thread, error, errorAt, pauseUntil,
                                            watch: { carId: [item id] } (request 43; cars is only its seed now),
                                            fuel: bool, fuelCars: [carId] | null (= the cars you own), fuelThread, fuelMsg, fuelError } },
-                     "sent": { "account|car|item": { st, key, at, msg, ch } }, "snooze": { "account|car|item": "YYYY-MM-DD" } }
+                     "cars": { carId: { on, by, at, thread, members: [Discord id], error, errorAt, pauseUntil } } (request 44),
+                     "sent": { "account|car|item" or "@car|item": { st, key, at, msg, ch } },
+                     "snooze": { "account|car|item" or "@car|item": "YYYY-MM-DD" } }
 """
 import base64
 import calendar
@@ -94,7 +100,7 @@ def _path():
 def _data():
     d = store.read_json(_path(), {})
     d = d if isinstance(d, dict) else {}
-    for k in ("config", "users", "sent", "snooze"):
+    for k in ("config", "users", "cars", "sent", "snooze"):
         if not isinstance(d.get(k), dict):
             d[k] = {}
     return d
@@ -330,7 +336,14 @@ def _key(s):
 
 
 # ---------------------------------------------------------------- messages
-def message(car, item, s, base, mention=None, example=False):
+def _tags(mention):
+    """None, one Discord id or a list of them → (the "<@id> " prefix, allowed_mentions)."""
+    ids = [m for m in ([mention] if isinstance(mention, str) else mention or []) if m]
+    return "".join(f"<@{m}> " for m in ids), ({"users": ids[:100]} if ids else {"parse": []})
+
+
+def message(car, item, s, base, mention=None, example=False, shared=False):
+    """A reminder. `mention` = who to ping (a thread); `shared` = it goes in the car's shared thread (Snooze is for everybody)."""
     name = car.get("name") or car.get("id")
     over = s["st"] == "overdue"
     lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s) or '(example)'}"]
@@ -346,7 +359,7 @@ def message(car, item, s, base, mention=None, example=False):
         lines.append(str(item["notes"]).strip()[:300])
     title = str(item.get("title") or "Maintenance")
     buttons = [{"type": 2, "style": 3, "label": "Mark done", "custom_id": f"pg:d:{car['id']}:{item['id']}"},
-               {"type": 2, "style": 2, "label": "Snooze a week", "custom_id": f"pg:s:{car['id']}:{item['id']}"}]
+               {"type": 2, "style": 2, "label": "Snooze a week", "custom_id": f"pg:{'z' if shared else 's'}:{car['id']}:{item['id']}"}]
     if example:   # what a reminder looks like: the buttons are shown greyed out, so nothing gets logged or snoozed
         buttons = [dict(b, custom_id=f"pg:x:{i}", disabled=True) for i, b in enumerate(buttons)]
     if base and base.startswith("https://"):
@@ -354,12 +367,13 @@ def message(car, item, s, base, mention=None, example=False):
     text = f"{title} is {'overdue' if over else 'due soon'} on the {name}"
     if example:
         text = f"Example reminder (nothing is due yet): {text}" if s.get("example") else f"Example reminder: {text}"
-    return {"content": ((f"<@{mention}> " if mention else "") + text)[:1900],
+    pre, allowed = _tags(mention)
+    return {"content": (pre + text)[:1900],
             "embeds": [{"title": title[:250], "description": "\n".join(lines)[:3000], "color": COLORS[s["st"]],
                         "author": {"name": str(name)[:250]},
                         "footer": {"text": "Peeg maintenance · example, the buttons are off" if example else "Peeg maintenance"}}],
             "components": [{"type": 1, "components": buttons}],
-            "allowed_mentions": {"users": [mention]} if mention else {"parse": []}}
+            "allowed_mentions": allowed}
 
 
 def _deliver(user, rec, payload, token, cfg):
@@ -375,15 +389,24 @@ def _deliver(user, rec, payload, token, cfg):
 
 def _thread_post(user, rec, field, channel, label, payload, token):
     """Post in the person's private thread `rec[field]` of `channel`, making it (or making it again) when needed."""
+    def put(tid):
+        rec[field] = tid
+        _set_user(user, **{field: tid})
+    return _post_in_thread(lambda: rec.get(field), put, channel, f"{_display(user)} · {label}", [rec["id"]], payload, token)
+
+
+def _post_in_thread(get, put, channel, name, members, payload, token):
+    """Post in the private thread `get()` of `channel`; make it (adding `members`) when there's none or it was deleted, open it
+    again when Discord archived it. `put(id)` stores a new thread id (None = it's gone)."""
     for _ in range(3):
-        tid = rec.get(field)
+        tid = get()
         if not tid:
-            th = call("POST", f"/channels/{channel}/threads", {"name": f"{_display(user)} · {label}"[:100], "type": 12,
+            th = call("POST", f"/channels/{channel}/threads", {"name": name[:100], "type": 12,
                                                                "invitable": False, "auto_archive_duration": 10080}, token=token)
             tid = th["id"]
-            call("PUT", f"/channels/{tid}/thread-members/{rec['id']}", token=token)
-            rec[field] = tid
-            _set_user(user, **{field: tid})
+            for m in members:
+                call("PUT", f"/channels/{tid}/thread-members/{m}", token=token)
+            put(tid)
         try:
             return call("POST", f"/channels/{tid}/messages", payload, token=token), tid
         except DiscordError as e:
@@ -391,11 +414,158 @@ def _thread_post(user, rec, field, channel, label, payload, token):
                 call("PATCH", f"/channels/{tid}", {"archived": False}, token=token)
                 continue
             if e.status == 404 or e.code == 10003:   # someone deleted the thread: make a new one
-                rec[field] = None
-                _set_user(user, **{field: None})
+                put(None)
                 continue
             raise
     raise ValueError("couldn't post in the thread")
+
+
+# ---------------------------------------------------------------- shared threads (request 44)
+def _car_people(car):
+    """Everyone who can open the car: the owner first, then the people it's shared with."""
+    out = [car.get("owner")] + [s.get("user") for s in car.get("shares") or [] if isinstance(s, dict)]
+    return [u for u in dict.fromkeys(out) if u and store.user_exists(u)]
+
+
+def _members(d, car):
+    """[(account, Discord id)] of the people in a car's shared thread: they can open the car, linked Discord, reminders not off."""
+    out = []
+    for u in _car_people(car):
+        r = d["users"].get(u) or {}
+        if r.get("id") and r.get("mode") in ("dm", "thread"):
+            out.append((u, r["id"]))
+    return out
+
+
+def _shared_on(d, car_id):
+    r = d["cars"].get(car_id)
+    return bool(r and r.get("on"))
+
+
+def _set_car(car_id, **fields):
+    with store._lock:
+        d = _data()
+        if car_id in d["cars"]:
+            d["cars"][car_id].update(fields)
+            _save(d)
+
+
+def _sync_members(car_id, srec, want, token):
+    """Add the people who should be in the shared thread and take out the ones who shouldn't (unshared, unlinked, turned off)."""
+    tid = srec.get("thread")
+    if not tid:
+        return
+    have = list(srec.get("members") or [])
+    add, drop = [m for m in want if m not in have], [m for m in have if m not in want]
+    if not add and not drop:
+        return
+    for attempt in range(2):
+        try:
+            for m in add:
+                call("PUT", f"/channels/{tid}/thread-members/{m}", token=token)
+            for m in drop:
+                try:
+                    call("DELETE", f"/channels/{tid}/thread-members/{m}", token=token)
+                except DiscordError as e:
+                    if e.status != 404:
+                        raise
+            break
+        except DiscordError as e:
+            if e.code == 50083 and not attempt:   # archived: open it, then try again
+                call("PATCH", f"/channels/{tid}", {"archived": False}, token=token)
+                continue
+            if e.status == 404 or e.code == 10003:   # deleted: the next post makes it again with everyone in it
+                srec["thread"], srec["members"] = None, []
+                _set_car(car_id, thread=None, members=[])
+                return
+            raise
+    srec["members"] = list(want)
+    _set_car(car_id, members=list(want))
+
+
+def _shared_post(car, want, payload, token):
+    """Post in the car's shared thread (made with `want` in it the first time; members brought up to date first)."""
+    cid = car["id"]
+    d = _data()
+    if not d["config"].get("channel"):
+        raise ValueError("no alerts channel is set yet (an admin sets it under Accounts › Discord)")
+    _identify_once(token)
+    srec = copy.deepcopy(d["cars"].get(cid) or {})
+    _sync_members(cid, srec, want, token)
+
+    def put(tid):
+        srec["thread"], srec["members"] = tid, list(want) if tid else []
+        _set_car(cid, thread=tid, members=srec["members"])
+    name = f"{car.get('name') or cid} · maintenance"
+    return _post_in_thread(lambda: srec.get("thread"), put, d["config"]["channel"], name, want, payload, token)
+
+
+def set_shared(user, car_id, on):
+    """Turn a car's shared thread on / off (anyone who can edit the car). On: a hello in the thread that tags everyone in it."""
+    car = _open_car(user, car_id)
+    if store.access(user, car) not in ("owner", "edit"):
+        raise store.Denied("you can only view that car, so you can't change where its reminders go")
+    token = env()["token"]
+    if not token:
+        raise ValueError("the bot isn't set up yet (GARAGE_DISCORD_TOKEN)")
+    for u in _car_people(car):
+        _seed_watch(u)
+    with store._lock:
+        d = _data()
+        if not (d["users"].get(user) or {}).get("id"):
+            raise ValueError("link your Discord account first (your name › Notifications…)")
+        if on and not d["config"].get("channel"):
+            raise ValueError("an admin hasn't picked the alerts channel yet (Accounts › Discord)")
+        was = _shared_on(d, car_id)
+        r = d["cars"].setdefault(car_id, {})
+        r.update(on=bool(on), by=user, at=store.now(), error=None, pauseUntil=0)
+        # start afresh in the new place: what was already sent the other way is sent once more, here or to each person
+        gone = ("|" + car_id + "|") if on else ("@" + car_id + "|")
+        for k in [k for k in d["sent"] if (gone in k if on else k.startswith(gone))]:
+            del d["sent"][k]
+        _save(d)
+        members = _members(d, car)
+    out = {"on": bool(on), "sent": False, "error": None}
+    if bool(on) == was:
+        return out
+    name = car.get("name") or car_id
+    try:
+        if on:
+            ids = [m for _, m in members]
+            text = (f"This is the shared maintenance thread for the **{name}**, turned on by {_display(user)}. Its reminders land here now "
+                    "and tag whoever has that item's bell on in Peeg (the Maintenance page). Mark done and Snooze work for everyone here.")
+            if not ids:
+                text += " Nobody with the car has Discord reminders on yet, so nobody gets tagged for now."
+            pre, allowed = _tags(ids)
+            _shared_post(car, ids, {"content": (pre + text)[:1900], "allowed_mentions": allowed}, token)
+        else:
+            tid = (_data()["cars"].get(car_id) or {}).get("thread")
+            if tid:
+                text = f"{_display(user)} turned the shared thread off: reminders for the {name} go back to each person's own DM or thread."
+                try:
+                    call("POST", f"/channels/{tid}/messages", {"content": text, "allowed_mentions": {"parse": []}}, token=token)
+                    call("PATCH", f"/channels/{tid}", {"archived": True}, token=token)
+                except DiscordError as e:
+                    if not (e.status == 404 or e.code in (10003, 50083)):
+                        raise
+        out["sent"] = True
+    except Exception as x:
+        out["error"] = _explain(x)
+        _set_car(car_id, error=out["error"], errorAt=store.now())
+    return out
+
+
+def _shared_view(user, car, d):
+    """What the Maintenance page / Notifications show about a car's shared thread."""
+    r = d["cars"].get(car["id"]) or {}
+    people = []
+    for u in _car_people(car):
+        x = d["users"].get(u) or {}
+        people.append({"user": u, "name": _display(u), "linked": bool(x.get("id")), "on": bool(x.get("id")) and x.get("mode") in ("dm", "thread"),
+                       "me": u == user})
+    return {"on": bool(r.get("on")), "can": store.access(user, car) in ("owner", "edit"), "channel": bool(d["config"].get("channel")),
+            "by": _display(r["by"]) if r.get("by") else None, "made": bool(r.get("thread")), "people": people,
+            "error": r.get("error") if r.get("on") else None}
 
 
 # ---------------------------------------------------------------- people
@@ -461,12 +631,14 @@ def _open_car(user, car_id):
 
 def watch_view(user, car_id):
     """The Maintenance page: can you get reminders, and which of this car's items you get them for."""
-    _open_car(user, car_id)
+    car = _open_car(user, car_id)
     _seed_watch(user)
-    rec = _data()["users"].get(user) or {}
+    d = _data()
+    rec = d["users"].get(user) or {}
     r = ready()
     return {"setUp": r["send"] and (r["link"] or bool(rec.get("id"))), "linked": bool(rec.get("id")),
-            "mode": rec.get("mode", "off") if rec.get("id") else "off", "on": list((rec.get("watch") or {}).get(car_id) or [])}
+            "mode": rec.get("mode", "off") if rec.get("id") else "off", "on": list((rec.get("watch") or {}).get(car_id) or []),
+            "shared": _shared_view(user, car, d)}
 
 
 def set_watch(user, car_id, body):
@@ -516,8 +688,8 @@ def set_watch(user, car_id, body):
     return out
 
 
-def _send_to(user, payload_of):
-    """Send `payload_of(mention)` the way the person gets reminders. Returns where it went."""
+def _send_to(user, payload_of, car=None):
+    """Send `payload_of(mention)` the way the person gets reminders (for `car`: its shared thread when it has one). Returns where it went."""
     token = env()["token"]
     if not token:
         raise ValueError("the bot isn't set up yet (GARAGE_DISCORD_TOKEN)")
@@ -527,6 +699,9 @@ def _send_to(user, payload_of):
         raise ValueError("link your Discord account first (your name › Notifications…)")
     if rec.get("mode") not in ("dm", "thread"):
         raise ValueError("reminders are off: pick a direct message or your thread under your name › Notifications…")
+    if car and _shared_on(d, car["id"]):
+        _shared_post(car, [m for _, m in _members(d, car)], payload_of(rec["id"]), token)
+        return "the car's shared thread"
     _deliver(user, rec, payload_of(rec["id"] if rec["mode"] == "thread" else None), token, d["config"])
     return "your thread" if rec["mode"] == "thread" else "a direct message"
 
@@ -546,7 +721,7 @@ def _confirm(user, car, items, ws):
         names = ", ".join(str(x.get("title") or "Maintenance") for x in items[:12]) + (f" and {len(items) - 12} more" if len(items) > 12 else "")
         text = f"Reminders on for {len(items)} items on the {name}: {names}. You'll get a ping here when one is due soon or overdue."
     _send_to(user, lambda m: {"content": ((f"<@{m}> " if m else "") + text.strip())[:1900],
-                              "allowed_mentions": {"users": [m]} if m else {"parse": []}})
+                              "allowed_mentions": {"users": [m]} if m else {"parse": []}}, car)
 
 
 def example(user, car_id, body):
@@ -562,7 +737,7 @@ def example(user, car_id, body):
     s = status(item, ws, car)
     if s["st"] not in ("soon", "overdue"):
         s = dict(s, st="soon", example=True)
-    where = _send_to(user, lambda m: message(car, item, s, _data()["config"].get("base"), m, example=True))
+    where = _send_to(user, lambda m: message(car, item, s, _data()["config"].get("base"), m, example=True), car)
     return {"ok": True, "where": where}
 
 
@@ -602,7 +777,8 @@ def me(user):
         on = set(w.get(c["id"]) or [])
         if items:
             watch.append({"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "total": len(items),
-                          "items": [str(x.get("title") or "Maintenance")[:80] for x in items if x["id"] in on]})
+                          "items": [str(x.get("title") or "Maintenance")[:80] for x in items if x["id"] in on],
+                          "shared": _shared_view(user, c, d)})
     chosen = set(_cars_of(user, rec)) if rec else {c["id"] for c in cars if c["role"] == "owner"}
     fuel = {c["id"] for c in _fuel_cars(user, rec)}
     return {"ready": ready(), "linked": {"id": rec["id"], "name": rec.get("name")} if rec.get("id") else None,
@@ -977,7 +1153,10 @@ def admin_view(origin):
             "hours": list(_hours()),
             "people": [{"user": u, "name": r.get("name"), "mode": r.get("mode", "off"), "thread": bool(r.get("thread")),
                         "error": r.get("error") or r.get("fuelError"), "fuel": bool(r.get("fuel")), "fuelThread": bool(r.get("fuelThread")),
-                        "linked": r.get("linked")} for u, r in sorted(d["users"].items()) if store.user_exists(u)]}
+                        "linked": r.get("linked")} for u, r in sorted(d["users"].items()) if store.user_exists(u)],
+            "shared": [{"car": cid, "name": (store.load_car(cid) or {}).get("name") or cid, "by": r.get("by"), "made": bool(r.get("thread")),
+                        "members": len(r.get("members") or []), "error": r.get("error")}
+                       for cid, r in sorted(d["cars"].items()) if r.get("on") and store.load_car(cid)]}
 
 
 def _channel_info(ch):
@@ -1022,6 +1201,8 @@ def admin_save(body, origin):
         if upd.get("channel") != d["config"].get("channel") and "channel" in upd:
             for r in d["users"].values():   # threads belong to the old channel
                 r["thread"] = None
+            for r in d["cars"].values():
+                r["thread"], r["members"] = None, []
         was = _fuel_channel(d["config"])
         d["config"].update(upd)
         if _fuel_channel(d["config"]) != was:
@@ -1151,6 +1332,8 @@ def run(now=None):
             continue
         jobs = []
         for cid, ticked in (rec.get("watch") or {}).items():
+            if _shared_on(d, cid):   # its reminders go in the car's shared thread (below)
+                continue
             car = store.load_car(cid) if isinstance(ticked, list) else None
             if not car or not store.access(user, car):
                 continue
@@ -1193,6 +1376,7 @@ def run(now=None):
                     dd["users"][user]["error"] = None
                 _save(dd)
             time.sleep(0.3 if os.environ.get("GARAGE_DISCORD_API") else 1.2)   # stay well under Discord's per-channel limit
+    _run_shared(d, now, today, token, total, clear)
     with store._lock:
         dd = _data()
         for k in clear:
@@ -1205,6 +1389,54 @@ def run(now=None):
         dd["config"]["lastRun"] = {"at": store.now(), **total}
         _save(dd)
     return total
+
+
+def _run_shared(d, now, today, token, total, clear):
+    """The shared threads (request 44): one message per due item, tagging the people in the thread who have its bell on."""
+    for cid, srec in sorted(d["cars"].items()):
+        if not srec.get("on") or (srec.get("pauseUntil") or 0) > time.time():
+            continue
+        car = store.load_car(cid)
+        if not car:
+            continue
+        members = _members(d, car)
+        want = [m for _, m in members]
+        jobs = []
+        ws = store.get_workspace(cid)
+        for item in _items(ws):
+            k = f"@{cid}|{item['id']}"
+            tags = [m for u, m in members if item["id"] in ((d["users"][u].get("watch") or {}).get(cid) or [])]
+            s = status(item, ws, car, now) if tags else {"st": "off"}
+            if s["st"] not in ("soon", "overdue"):
+                if k in d["sent"]:
+                    clear.add(k)
+                continue
+            if (d["snooze"].get(k) or "") > today:
+                continue
+            prev, key = d["sent"].get(k), _key(s)
+            if prev and prev.get("key") == key and prev.get("st") in (s["st"], "overdue"):
+                if not (s["st"] == "overdue" and time.time() - (prev.get("at") or 0) >= WEEK):
+                    continue
+            jobs.append((k, item, s, key, tags))
+        jobs.sort(key=lambda j: j[2]["st"] != "overdue")
+        try:
+            if not jobs and srec.get("thread"):   # nothing to say, but someone may have been unshared or turned reminders off
+                _sync_members(cid, copy.deepcopy(srec), want, token)
+            for k, item, s, key, tags in jobs[:PER_RUN]:
+                msg, ch = _shared_post(car, want, message(car, item, s, d["config"].get("base"), tags, shared=True), token)
+                total["sent"] += 1
+                with store._lock:
+                    dd = _data()
+                    dd["sent"][k] = {"st": s["st"], "key": key, "at": time.time(), "msg": (msg or {}).get("id"), "ch": ch}
+                    dd["snooze"].pop(k, None)
+                    if cid in dd["cars"]:
+                        dd["cars"][cid]["error"] = None
+                    _save(dd)
+                time.sleep(0.3 if os.environ.get("GARAGE_DISCORD_API") else 1.2)
+        except Exception as x:
+            total["errors"] += 1
+            _set_car(cid, error=_explain(x), errorAt=store.now(), pauseUntil=time.time() + 3600)
+            print(f"[reminders] shared thread of {cid}: {_explain(x)}", flush=True)
 
 
 def _loop():
@@ -1235,12 +1467,13 @@ def start():
 
 
 # ---------------------------------------------------------------- buttons (Discord → /api/discord/interactions)
-def snooze(user, car_id, sid, days=7):
+def snooze(user, car_id, sid, days=7, shared=False):
     until = (date.today() + timedelta(days=days)).isoformat()
+    k = f"@{car_id}|{sid}" if shared else f"{user}|{car_id}|{sid}"   # shared: for everybody in the car's thread
     with store._lock:
         d = _data()
-        d["snooze"][f"{user}|{car_id}|{sid}"] = until
-        d["sent"].pop(f"{user}|{car_id}|{sid}", None)   # once the snooze is over it's sent again
+        d["snooze"][k] = until
+        d["sent"].pop(k, None)   # once the snooze is over it's sent again
         _save(d)
     return until
 
@@ -1330,7 +1563,7 @@ def interaction(raw, signature, timestamp):
 def _act(it):
     data = it.get("data") or {}
     cid = str(data.get("custom_id") or "")
-    m = re.fullmatch(r"pg:(d|s|dm):([a-z0-9][a-z0-9_-]{0,40}):([A-Za-z0-9_-]{1,40})", cid)
+    m = re.fullmatch(r"pg:(d|s|z|dm):([a-z0-9][a-z0-9_-]{0,40}):([A-Za-z0-9_-]{1,40})", cid)
     f = re.fullmatch(r"pg:(f|fm|fu):([a-z0-9][a-z0-9_-]{0,40})(?::([A-Za-z0-9_-]{1,40}))?(?::(\d{1,9}))?", cid)
     if not (m or f):
         return _reply("That button isn't one of Peeg's any more.")
@@ -1349,8 +1582,10 @@ def _act(it):
     item = next((x for x in ws.get("schedule") or [] if isinstance(x, dict) and x.get("id") == sid), None)
     if not item:
         return _update(it, "This maintenance item was deleted in Peeg.")
-    if act == "s":
-        until = snooze(user, car_id, sid)
+    if act == "z" and role not in ("owner", "edit"):
+        return _reply("You can only view that car, so you can't snooze its reminders for everyone.")
+    if act in ("s", "z"):
+        until = snooze(user, car_id, sid, shared=act == "z")
         return _update(it, f"Snoozed until {date.fromisoformat(until).strftime('%a %b %d').replace(' 0', ' ')} by {_display(user)}.")
     if role not in ("owner", "edit"):
         return _reply("You can only view that car, so you can't log work on it.")

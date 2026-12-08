@@ -190,6 +190,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     quick little blurb of whatever was updated in a given Peeg update … whenever it's applied. Keep it very casual, almost as if I wrote
     it." → per-person `watch` lists (seeded from the old car choice, so nobody went quiet), the bell / Remind me on Discord, Send an
     example (buttons greyed out); `patches.json` + `notify.post_patches` (§2, §5 Discord reminders, AGENTS.md Patch notes).
+44. "Shared threads that tag the people the car is shared with for maintenance" → a shared thread per car (anyone who can edit it turns
+    it on): everyone who can open the car, has linked Discord and has reminders on is in it; the car's reminders go there instead of to
+    each person and tag whoever has that item's bell on (the bells stay per person); Snooze there is for everybody, view-only people
+    can't; people unshared / unlinked / turned off are taken out at the next check (§2, §5 Discord reminders › Shared threads, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -281,7 +285,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Fuel threads on Discord** (request 42): Notifications › Make my fuel thread, which cars; a private thread per person in the fuel channel (Accounts › Discord, empty = alerts channel) with a button per car → a form → a fill-up in the car's fuel log + odometer; answer with miles / MPG, Undo (to the trash, odometer back) and the car buttons again; daily keep-open | done against the stand-in (unit tests; signed form submits over HTTP → the Fuel page, Undo, an open tab following the odometer both ways; 375 px); **not yet against the real Discord** |
 | **Discord reminders per item** (request 43): a bell per row on the Maintenance page and Remind me on Discord in the item's form (on for new items while your reminders are on); a confirmation when turned on (when it's next due); Send an example (the item's reminder with Mark done / Snooze greyed out); Notifications shows N of M items per car with All / None | done against the stand-in (unit tests; the browser: bell off / on, form add + example, All / None, the page following the dialog, 375 px); **not yet against the real Discord** |
 | **Patch notes** (request 43): `patches.json` (newest first); after a start the bot posts the ones not posted yet in #peeg_patches (found by name, or Accounts › Discord › Patch notes channel ID); the first time only the newest; Accounts › Discord › Patch notes (last posted, problem, Post it now) | done against the stand-in (unit tests; a scratch server posted the note by itself after start) |
-| Automated tests | `tests/` (74, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| **Shared threads on Discord** (request 44): Make a shared thread on a shared car's Maintenance page (or Notifications › the car's checkbox): one private thread in the alerts channel for everyone with the car and reminders on; its reminders tag whoever has the item's bell on; shared Snooze; Turn off (a note, thread archived, reminders back to each person); Accounts › Discord › Shared threads | done against the stand-in (unit tests; the browser: make / turn off / on again, the check posting one tagged message, the dialog, Accounts, 375 px); **not yet against the real Discord** |
+| Automated tests | `tests/` (77, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -705,6 +710,19 @@ Secrets are **only** environment variables (`env()`): `GARAGE_DISCORD_TOKEN`, `_
   person's mode is dm / thread (off: the tick is kept, nothing sent). `draft` = the form's values for an item the app hasn't saved yet
   (`_draft`); ids not in the schedule are dropped on the next change. `example(user, car, {item, draft?})` sends `message(…, example=True)`:
   "Example reminder", shown as due soon when nothing is due, Mark done / Snooze with `disabled` and `pg:x:<n>` ids, nothing recorded.
+- **Shared threads** (request 44): `cars: { carId: { on, by, at, thread, members: [Discord id], error, errorAt, pauseUntil } }`.
+  `set_shared(user, car, on)` (`PUT /api/notify/shared`; owner / edit, linked, an alerts channel): on → a hello in the thread tagging
+  everyone in it; off → a note and `PATCH archived: true` (the thread id is kept, so on again reuses it). Turning it on drops the people's
+  own `sent` records for the car, turning it off drops the shared ones, so whatever is due is said once more in the new place. Members
+  (`_members`): everyone who can open the car (`_car_people`: owner, then shares), has linked Discord and mode dm / thread.
+  `_shared_post(car, want, payload)` brings the thread's members up to date first (`_sync_members`: PUT / DELETE thread-members, opens an
+  archived thread, forgets a deleted one) and makes the thread with everyone in it when there's none (`_post_in_thread`, the same loop as
+  `_thread_post`). `run()` skips such cars in each person's pass; `_run_shared` sends one message per due item tagging the members with
+  that item in their `watch` (`message(…, mention=[ids], shared=True)`: Snooze is `pg:z:<car>:<item>` → `snooze(…, shared=True)` =
+  `snooze["@car|item"]`, editors only); an item nobody has on isn't sent. A failure sets the car's `error` and pauses it an hour.
+  Confirmations / examples for that car go in the shared thread (`_send_to(…, car)`, "the car's shared thread"). `watch_view` and `me`
+  carry `shared` (`_shared_view`: on, can, channel, by, made, people [{user, name, linked, on, me}], error); `admin_view.shared` lists them.
+  A new alerts channel clears every shared thread too.
 - **Patch notes** (request 43): `patches.json` in the repo root (copied into the image) = `[{ id, date, text }]`, newest first.
   `post_patches(force)` (from `_loop` every pass, before the hours check; no network when nothing is waiting): the notes above
   `config.patchLast`, oldest first, or only the newest when `patchLast` is unset / unknown. Channel = `config.patchChannel` (admin, Patch
@@ -915,6 +933,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 | POST | `/api/notify/test` | send yourself a test message → `{ ok, where }` (400 with Discord's reason) |
 | GET / PUT | `/api/notify/watch` | `?car=` → `{ setUp, linked, mode, on: [item id] }` / `{ car, item, on, draft? }` or `{ car, all }` → `{ on, mode, sent, error }` (request 43) |
 | POST | `/api/notify/example` | `{ car, item, draft? }` → `{ ok, where }`: that item's reminder as an example |
+| PUT | `/api/notify/shared` | `{ car, on }` → `{ on, sent, error }`: the car's shared thread (request 44; owner / edit) |
 | POST | `/api/admin/notify/patch` | admin: post the waiting patch notes now → `{ posted, …admin view }` |
 | DELETE | `/api/notify/link` | unlink your Discord account |
 | GET | `/api/discord/link` | 302 to Discord's sign-in (Link Discord) |
@@ -965,6 +984,10 @@ Unlink, the mode radios, car checkboxes, Send a test; each change PUTs and redra
 `discord`: the four environment checks, the portal steps with the URLs to copy, channel + site address form, Check the bot, Check
 everyone's maintenance now, linked people). `boot()` reads `?car=&open=maint` (Open in Peeg) and `?discord=` (back from linking), then
 `history.replaceState`s them away. `sw.js` skips `/api/notify` and `/api/discord`.
+**Request 44 UI:** ui/maint.js `sharedHtml(dc)` (a `.mt-share` row under the stats: "Shared with …" + Make a shared thread, or "Shared
+Discord thread …" + Turn off; only for a car with more than one person or one that has it on), `setShared(on, btn)`; the bell's title and
+the form's checkbox say "tag me in the shared thread" while it's on. ui/notify.js `sharedLine(c)` (a checkbox per car under For, `.nt-sh`)
+and a Shared threads table in Accounts › Discord.
 **Request 43 UI:** ui/maint.js `DC` (`loadDc` → `/api/notify/watch` once per car, then redraws), `setDc(x, on)`, `sendExample(x, btn)`;
 a `.mt-dc` stat ("N of M on Discord · settings" / Get reminders on Discord → `openNotify(after)`, which calls `after` when the dialog
 closes), a `.mt-bell` per row (lit = on; disabled while your reminders are off), and in `schedForm` the `.sf-dc` row (checkbox `dc`, Send
@@ -1491,6 +1514,9 @@ view-only, moving the fuel channel.
 confirmation (overdue now / not logged yet / a draft item / All in one), nothing sent while reminders are off, Example (greyed-out
 buttons, no `sent` record, a draft), patch notes (only the newest the first time, then the new ones oldest first, the channel found by
 name, no channel → error + an hour's wait, Post it now, an admin's channel).
+**Request 44 by hand:** the same scratch setup with a car shared with bob (edit, linked, thread mode) and sam (view, not linked): Make a
+shared thread (thread + both added + the hello at the stand-in), Check everyone's maintenance now → one message in it tagging both and no
+DMs, Accounts › Discord › Shared threads, the Notifications checkbox off (note + archived), on again from the page at 375 px (same thread).
 **Request 43 by hand:** the same scratch setup with the real `patches.json`: the bell off / on (a confirmation at the stand-in), the form's
 Remind me on Discord + Send an example, Notifications All / None and the page following it, the note posted to #peeg_patches 90 s after
 start, Accounts › Discord's Patch notes section, 375 px.
