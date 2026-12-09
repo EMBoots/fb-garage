@@ -145,7 +145,7 @@ function drawFun(el, t, quiet) {
 
 export function showShortcuts() {
   openModal('Keyboard shortcuts', `<table class="oem" style="font-size:12px">${[
-    ['Ctrl K', 'Search everything'], ['T / N', 'Hide or show the left / properties panel'], ['X', 'X-ray body panels'], ['E', 'Explode'], ['I or /', 'Isolate selected part'],
+    ['/ or Ctrl K', 'Search, or go to any page or board'], ['T / N', 'Hide or show the left / properties panel'], ['X', 'X-ray body panels'], ['E', 'Explode'], ['I or numpad /', 'Isolate selected part'],
     ['F', 'Frame selected part'], ['Home', 'Frame whole car'], ['1 / Ctrl 1', 'Front / back view'], ['3 / Ctrl 3', 'Passenger / driver side view'], ['7 / Ctrl 7', 'Top / bottom view'],
     ['Esc', 'Deselect / close'], ['Click', 'Select a part'], ['Double-click', 'Zoom to part'], ['Left drag', 'Orbit'], ['Right drag', 'Pan'], ['Wheel', 'Zoom'],
   ].map(([k, v]) => `<tr><td style="width:110px"><span class="kbd">${k}</span></td><td>${v}</td></tr>`).join('')}</table>`, true);

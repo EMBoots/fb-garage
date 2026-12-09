@@ -80,12 +80,12 @@ export async function renderSpending(el, t) {
     if (!cats.length) return '';
     return cats.map(([k, label]) => `<tr><td>${esc(label)}</td>${cols.map(([c]) => `<td class="num">${cell(sum(x => x.cat === k && colOf(x) === c))}</td>`).join('')}<td class="num"><b>${cell(sum(x => x.cat === k))}</b></td>
         <td class="sp-bar"><span style="width:${total ? sum(x => x.cat === k) / total * 100 : 0}%"></span></td></tr>`).join('')
-      + (cats.length > 1 ? `<tr class="sp-sub"><td>${esc(g)}</td>${cols.map(([c]) => `<td class="num">${cell(sum(x => CAT[x.cat].group === g && colOf(x) === c))}</td>`).join('')}<td class="num"><b>${cell(sum(x => CAT[x.cat].group === g))}</b></td><td></td></tr>` : '');
+      + (cats.length > 1 ? `<tr class="sp-sub"><td>${esc(g)} total</td>${cols.map(([c]) => `<td class="num">${cell(sum(x => CAT[x.cat].group === g && colOf(x) === c))}</td>`).join('')}<td class="num"><b>${cell(sum(x => CAT[x.cat].group === g))}</b></td><td></td></tr>` : '');
   }).join('');
   const byCar = t.scope === 'all' ? garage.cars.map(c => [c, sum(x => x.car.id === c.id)]).filter(([, n]) => n) : [];
   const nOwn = items.filter(x => x.by).length;
   el.innerHTML = `<div class="hist spend">
-    <h1>Spending · ${t.scope === 'all' ? 'all cars' : esc(car.name)}</h1>
+    <h1>Spending report · ${t.scope === 'all' ? 'all cars' : esc(car.name)}</h1>
     <div class="row" style="margin:6px 0 12px;flex-wrap:wrap">
       <div class="grp"><button class="btn sm ${t.scope === 'car' ? 'on' : ''}" data-scope="car">This car</button><button class="btn sm ${t.scope === 'all' ? 'on' : ''}" data-scope="all">All my cars (${garage.cars.length})</button></div>
       <select class="field" id="spy" style="width:auto"><option value="">All years</option>${years.map(y => `<option ${y === t.year ? 'selected' : ''}>${y}</option>`).join('')}</select>

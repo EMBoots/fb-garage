@@ -44,11 +44,12 @@ function schedStatus(x) {
 }
 export function dueText(s) {
   if (s.st === 'unknown') return s.last ? 'Set how often' : 'Log when it was last done';
-  const out = [];
-  if (s.leftMi != null) out.push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : `in ${s.leftMi.toLocaleString()} mi`);
+  // whichever comes first: once either side is past, only the late part is said ("333 days late", not "in 6,588 mi or 333 days late")
+  const out = [], late = [];
+  if (s.leftMi != null) (s.leftMi < 0 ? late : out).push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : `in ${s.leftMi.toLocaleString()} mi`);
   else if (s.dueMiles != null) out.push(`at ${s.dueMiles.toLocaleString()} mi`);
-  if (s.leftDays != null) out.push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
-  return out.join(' or ');
+  if (s.leftDays != null) (s.leftDays < 0 ? late : out).push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
+  return late.length ? late.join(' and ') : out.join(' or ');
 }
 const everyText = (x) => [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
 /** schedule items with their status, most urgent first */
@@ -171,7 +172,7 @@ export function renderMaint(el, t) {
   const presets = SCHED_PRESETS.filter(([title, , , part]) => !have.has(title.toLowerCase()) && (!part || parts.has(part)))
     .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
   el.innerHTML = `<div class="hist maint">
-    <div class="row mt-top"><h1>Maintenance · ${esc(car.name)}</h1><span class="spacer"></span>
+    <div class="row mt-top"><h1>Maintenance schedule · ${esc(car.name)}</h1><span class="spacer"></span>
       <button class="btn sm" id="mt-spend">${ic('coin')}Spending report</button>
       <button class="btn sm" id="mt-rec" title="The whole service history as one document to print or save as PDF">${ic('page')}Service record (print / PDF)…</button></div>
     <div class="shop-summary">
@@ -184,13 +185,13 @@ export function renderMaint(el, t) {
       <form class="stat mt-odo" id="mt-odo"><b><input class="field" name="odo" inputmode="numeric" value="${esc(numOf(car.mileage) != null ? numOf(car.mileage).toLocaleString() : '')}" placeholder="—" ${ro ? 'disabled' : ''}></b><span>odometer (mi) · Enter to save</span></form>
     </div>
     ${dc ? sharedHtml(dc) : ''}
-    ${rows.length ? `<table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
+    ${rows.length ? `<div class="tbl-wrap"><table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
       <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
-      <td class="small">${esc(everyText(x))}</td>
-      <td class="small">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
-      <td class="small">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
+      <td class="small" data-l="Every">${esc(everyText(x))}</td>
+      <td class="small" data-l="Last done">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
+      <td class="small" data-l="Next due">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
       <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
-      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.shared?.on ? (dc.on.includes(x.id) ? 'You get tagged in the shared thread: click to stop' : 'Tag me in the shared thread when it\'s due') : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table>`
+      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.shared?.on ? (dc.on.includes(x.id) ? 'You get tagged in the shared thread: click to stop' : 'Tag me in the shared thread when it\'s due') : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
     ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
     ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>

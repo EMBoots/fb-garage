@@ -28,7 +28,7 @@ export function leftQuick(el) {
 
   el.innerHTML = `<div class="lp-body qi">
     <div class="qi-card">
-      ${head('maint', 'maint', 'Maintenance schedule', n('overdue') + n('soon') ? ` <span class="mt-count">${n('overdue') + n('soon')} due</span>` : '')}
+      ${head('maint', 'maint', 'Maintenance schedule', n('overdue') + n('soon') ? ` <span class="mt-count">${[n('overdue') ? `${n('overdue')} overdue` : '', n('soon') ? `${n('soon')} due soon` : ''].filter(Boolean).join(' · ')}</span>` : '')}
       <div class="qi-b">
         ${!rows.length ? '<div class="small faint">Nothing scheduled yet. Open it to add the jobs you repeat.</div>'
           : !due.length ? `<div class="small faint">Nothing due · ${rows.length} item${rows.length === 1 ? '' : 's'}</div>`

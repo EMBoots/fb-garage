@@ -1,7 +1,7 @@
 // records: the car's service record as one printable document (owner request 38): every job with date, mileage, the work, who did
 // it and the cost, plus the receipts / report photos attached to the entries. Printed from a new window (Save as PDF in the dialog).
 import { $, car, closeModal, esc, fmtMoney, ic, money, openModal, pname, toast, ws } from '../main.js';
-import { BY, KIND, STATUS, fileUrl, fmtDate } from './history.js';
+import { BY, KIND, STATUS, costText, fileUrl, fmtDate } from './history.js';
 import { specRows } from './specs.js';
 
 const R_CSS = `body{font:12.5px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:860px;margin:18px auto;padding:0 14px}
@@ -62,7 +62,7 @@ export function serviceRecordHtml(opt) {
     return `<tr class="job"><td style="white-space:nowrap">${esc(e.date ? fmtDate(e.date) : '—')}</td><td class="num">${esc(e.mileage ? Number(String(e.mileage).replace(/\D/g, '')).toLocaleString() : '')}</td>
       <td><b>${esc(e.title || '(untitled job)')}</b><span class="tag">${esc(KIND[e.kind] || e.kind || '')}</span>${e.status !== 'done' ? `<span class="tag">${esc(STATUS[e.status] || e.status)}</span>` : ''}
         ${det ? `<div class="det">${esc(det)}</div>` : ''}${(e.docs || []).length ? `<div class="det">${e.docs.length} file${e.docs.length === 1 ? '' : 's'} attached</div>` : ''}</td>
-      <td>${esc(who(e))}</td>${opt.cost ? `<td class="num">${esc(e.cost || '')}</td>` : ''}</tr>`;
+      <td>${esc(who(e))}</td>${opt.cost ? `<td class="num">${esc(costText(e.cost))}</td>` : ''}</tr>`;
   }).join('');
   const receipts = opt.docs ? jobs.filter(e => (e.docs || []).length).map(e => `<div class="rc"><h3>${esc(e.date ? fmtDate(e.date) : '')} · ${esc(e.title || '')}</h3>
     ${e.docs.map(d => { const src = docImg(d); return `${src ? `<img src="${esc(fileUrl(src))}" alt="${esc(d.name || '')}">` : ''}${String(d.type || '').includes('pdf') ? `<div class="pdf">PDF: ${esc(d.name || '')}${d.pages ? ` (${d.pages} page${d.pages === 1 ? '' : 's'}; first page shown)` : ''}</div>` : ''}`; }).join('')}</div>`).join('') : '';

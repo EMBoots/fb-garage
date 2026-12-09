@@ -18,7 +18,10 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Quick items, Toolbox, Manuals….
   - Your name (top right): change password, **Notifications…** (Discord reminders), **Accounts** (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
-  - Search (`Ctrl+K`).
+  - **Search, Spotlight style** (`/`, `Ctrl+K`, or click the search box): a panel in the middle of the screen with a Top hit, results
+    grouped by kind (pages and boards, parts, projects, checklists, cars, manual, notes, glovebox, history) and a preview of the
+    highlighted one. With nothing typed it shows what you opened from it lately and every page; words like "mpg", "radio" or "dealer"
+    find the page they belong to. Arrow keys, Enter, Esc (clears, then closes).
 - **Left panel** (hide with `T`), with tabs for:
   - **Outliner**: layers with eye toggles (Ctrl-click an eye to show only that layer), and parts with note / checklist / shopping badges.
   - **Manual browser**, **Quick items**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**, **Toolbox**.

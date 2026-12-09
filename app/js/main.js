@@ -12,7 +12,7 @@ import { actOpen, actRows, openActivity } from './ui/activity.js';
 import { ckSum, newTroubleshooting, openChecklist, openCkBoard, renderChecklist, renderCkBoard } from './ui/checklists.js';
 import { openFinder } from './ui/finder.js';
 import { canBlackjack, openFun, renderFun, showClipperHelp, showPhoneHelp, showShortcuts } from './ui/fun.js';
-import { BY, STATUS, docSnippet, fmtDate, fmtMiles, historyHit, leftHistory, openHistory, partHistory, renderHistory } from './ui/history.js';
+import { BY, STATUS, fmtDate, fmtMiles, leftHistory, openHistory, partHistory, renderHistory } from './ui/history.js';
 import { SCHED_ST, dueText, openMaint, renderMaint, schedList } from './ui/maint.js';
 import { refreshGarageMode } from './ui/garagemode.js';
 import { openSpecs, renderSpecs, specsCard } from './ui/specs.js';
@@ -29,9 +29,10 @@ import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, renderP
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
-import { gloveHits, openGlovebox, renderGlovebox } from './ui/glovebox.js';
+import { openGlovebox, renderGlovebox } from './ui/glovebox.js';
 import { openQuotes, renderQuotes } from './ui/quotes.js';
 import { openWrapped, wrappedNudge, wrappedYear } from './ui/wrapped.js';
+import { openSpotlight, toggleSpotlight } from './ui/spotlight.js';
 
 
 // ================================================================ helpers
@@ -235,7 +236,7 @@ async function boot() {
   [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load(), toolbox.load()]);
   toolbox.addEventListener('change', () => refreshToolboxViews());
   toolbox.addEventListener('remote', () => refreshToolboxViews());
-  toolbox.addEventListener('error', (e) => toast('Toolbox save failed: ' + e.detail));
+  toolbox.addEventListener('error', (e) => toast('Couldn’t save the toolbox: ' + e.detail));
   window.addEventListener('focus', () => toolbox.refresh());
   $('#username').textContent = me.user + (me.admin ? ' · admin' : '');
 
@@ -279,14 +280,14 @@ async function pullInbox() {
 
 // ================================================================ garage / cars
 // the user's car order + last open car
-const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: { active: garage.active, order: garage.cars.map(c => c.id) } }).catch(e => toast('Garage save failed: ' + e.message)), 500);
+const saveGarage = debounce(() => api('/api/garage', { method: 'PUT', body: { active: garage.active, order: garage.cars.map(c => c.id) } }).catch(e => toast('Couldn’t save your car list: ' + e.message)), 500);
 // the car itself (details, paint, manuals…) – shared by everyone who has access to it
 const CAR_LOCAL = ['role', 'owner', 'shares', 'id'];
 const saveCar = debounce((c) => {
   const body = Object.fromEntries(Object.entries(c).filter(([k]) => !CAR_LOCAL.includes(k)));
   const key = 'peeg:pending:car:' + c.id;
   api('/api/cars/' + c.id, { method: 'PUT', body }).then(() => { try { localStorage.removeItem(key); } catch { /* ignore */ } }).catch(e => {
-    if (!(e instanceof TypeError) && navigator.onLine !== false) return toast('Car save failed: ' + e.message);
+    if (!(e instanceof TypeError) && navigator.onLine !== false) return toast('Couldn’t save the car: ' + e.message);
     try { localStorage.setItem(key, JSON.stringify(body)); } catch { /* full */ }   // no connection: sent when it's back
     toast("No connection: the car's details are kept here and saved when it's back");
   });
@@ -331,7 +332,7 @@ function firstCar() {
   openAddCar();
 }
 
-async function switchCar(id, { initial = false } = {}) {
+export async function switchCar(id, { initial = false } = {}) {
   if (ws && ws.status === 'unsaved') await ws.save();
   ws?.stopSync();
   car = garage.cars.find(c => c.id === id) || garage.cars[0];
@@ -411,7 +412,7 @@ function refreshAfterChange(remote, quiet = false) {
   renderTabs();
   updateStatus();
   if (remote) refreshGarageMode();
-  if (remote && !editing && !quiet) toast('Updated with changes from another session');
+  if (remote && !editing && !quiet) toast('Updated with changes saved elsewhere');
 }
 /** tools bought on this car's shopping list (kind Tool, ordered or in hand) go into the buyer's toolbox
  *  (the item's "bought by", else the car's owner) */
@@ -517,7 +518,7 @@ async function lookupVin(vin) {
   return api('/api/vehicle/vin?vin=' + v);
 }
 
-function openAddCar() {
+export function openAddCar() {
   // cars that have their own 3D model, by make / model
   const known = Object.entries(TEMPLATES).filter(([, t]) => t.info && !t.gen)
     .sort(([, a], [, b]) => `${a.info.make} ${a.info.model}`.localeCompare(`${b.info.make} ${b.info.model}`));
@@ -670,7 +671,7 @@ function openAddCar() {
       setProp('car');
       toast(`${c.name} added`);
       if (find) { openManuals(); toggleLemon(); }   // LEMON opens at the new car's make and year
-    } catch (e) { toast('Could not add car: ' + e.message); }
+    } catch (e) { toast('Couldn’t add the car: ' + e.message); }
   };
 }
 
@@ -735,7 +736,6 @@ export const isPhone = () => PHONE.matches;
 export function setPane(pane) {
   document.body.dataset.pane = pane;
   $$('#mnav [data-pane]').forEach(b => b.classList.toggle('on', b.dataset.pane === pane));
-  document.body.classList.remove('msearch');
   closeMenu();
 }
 function bindPhone() {
@@ -747,8 +747,7 @@ function bindPhone() {
   });
   $('#m-search').onclick = (e) => {
     e.stopPropagation();
-    const on = document.body.classList.toggle('msearch');
-    if (on) $('#gsearch').focus(); else $('#gresults').classList.add('hidden');
+    openSpotlight();
   };
   // installable app (Add to Home screen), which also puts “Peeg” in the phone's Share menu
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -791,8 +790,8 @@ function openMenu(name, anchor) {
       { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
       { label: 'Change password…', go: changePassword },
       { label: 'Notifications…', go: openNotify },
-      ...(wrappedYear() ? [{ label: `${ic('wrapped')}Peeg Wrapped ${wrappedYear()}`, go: () => openWrapped(wrappedYear()) }]
-        : me.admin ? [{ label: `${ic('wrapped')}Preview Peeg Wrapped ${new Date().getFullYear()}`, go: () => openWrapped(new Date().getFullYear(), true) }] : []),
+      ...(wrappedYear() ? [{ label: `Peeg Wrapped ${wrappedYear()}`, go: () => openWrapped(wrappedYear()) }]
+        : me.admin ? [{ label: `Preview Peeg Wrapped ${new Date().getFullYear()}`, go: () => openWrapped(new Date().getFullYear(), true) }] : []),
       ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),
       { sep: 1 },
       { label: 'Sign out', go: signOut },
@@ -824,7 +823,7 @@ function openMenu(name, anchor) {
       { label: '3D model gallery', go: () => window.open('/gallery.html', '_blank', 'noopener') },
       { sep: 1 },
       { label: 'Privacy & terms', go: () => window.open('/legal.html', '_blank', 'noopener') },
-      ...(canBlackjack() ? [{ sep: 1 }, { label: `${ic('cards')}Fun stuff`, go: openFun }] : []),
+      ...(canBlackjack() ? [{ sep: 1 }, { label: `Fun stuff`, go: openFun }] : []),
     ],
   }[name]();
   pop.innerHTML = '';
@@ -1085,6 +1084,12 @@ function leftToolbox(el, keepQ = '') { leftToolboxTree(el, keepQ); }
 
 // ================================================================ viewport UI
 function bindViewportUI() {
+  // the viewport's button bar scrolls sideways when the area is too narrow for it (mouse wheel too), with a fade at the cut-off side
+  const hdr = $('.vp-header');
+  const edges = () => { const more = hdr.scrollWidth - hdr.clientWidth; hdr.classList.toggle('more-r', more > 1 && hdr.scrollLeft < more - 1); hdr.classList.toggle('more-l', more > 1 && hdr.scrollLeft > 1); };
+  hdr.onwheel = (e) => { if (hdr.scrollWidth <= hdr.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); hdr.scrollLeft += e.deltaY; };
+  hdr.onscroll = edges;
+  new ResizeObserver(edges).observe(hdr);
   $$('#presets button').forEach(b => b.onclick = () => {
     viewer.preset(b.dataset.preset);
     $$('#presets button').forEach(x => x.classList.toggle('on', x === b));
@@ -1142,7 +1147,7 @@ export function updateStatus() {
   const pages = manual.keys.map(k => MANUAL_SHORT[k] || k).join(', ') || 'no manuals';
   $('#sb-right').textContent = `${car.name}  |  Parts ${carParts().length}  |  Notes ${ws?.notes.length ?? 0}  |  History ${ws?.history.length ?? 0}  |  Manuals: ${pages}  |  ${garage.cars.length} car${garage.cars.length > 1 ? 's' : ''} in garage`;
 }
-function linkedSummary(pid) {
+export function linkedSummary(pid) {
   const k = linkedCounts(pid);
   return [k.n && `${k.n} note${k.n > 1 ? 's' : ''}`, k.c && `${k.c} checklist${k.c > 1 ? 's' : ''}`, k.s && `${k.s} to buy`].filter(Boolean).join(' · ') || 'nothing linked';
 }
@@ -1188,7 +1193,7 @@ function onFrame() {
 }
 
 // ================================================================ post-its
-function stripMd(s) { return (s || '').replace(/\[\[(?:part|page):[^|\]]+\|([^\]]+)\]\]/g, '$1').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a).replace(/[#*_`>]/g, '').replace(/^\s*[-+]\s+\[( |x)\]\s*/gm, '• ').replace(/\n{2,}/g, '\n').trim(); }
+export function stripMd(s) { return (s || '').replace(/\[\[(?:part|page):[^|\]]+\|([^\]]+)\]\]/g, '$1').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || (/^part:/.test(a) ? pname(a.slice(5)) : /^page:/.test(a) ? 'manual page' : a)).replace(/[#*_`>]/g, '').replace(/^\s*[-+]\s+\[( |x)\]\s*/gm, '• ').replace(/\n{2,}/g, '\n').trim(); }
 
 function renderStickies() {
   const box = $('#stickies');
@@ -1396,6 +1401,7 @@ function propsPart(sc) {
     $('#go-car', box).onclick = (e) => { e.preventDefault(); setProp('car'); };
     box.closest('details').querySelector('[data-badge]').textContent = 0;
     laborBox.innerHTML = '<div class="empty">Needs a manual.</div>';
+    laborBox.closest('details').querySelector('[data-badge]')?.remove();
   } else {
     const matches = manual.matchPart(p);
     const repair = matches.filter(m => !/^(Parts and Labor|Labor Times)$/.test(m.root));
@@ -1538,7 +1544,7 @@ async function renderLabor(p, labor, box) {
 export function carQuery(q) { return `${car.year} ${car.make} ${car.model} ${q}`.trim(); }
 function renderShop(p, box) {
   box.innerHTML = `
-    <div class="btnrow" style="margin-bottom:6px">
+    <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:4px">
       <button class="btn primary" id="s-ra">Compare prices</button>
       <a class="btn" target="_blank" rel="noopener" href="${amazonUrl(carQuery(p.ra || p.name))}">Amazon ↗</a>
       <a class="btn" target="_blank" rel="noopener" href="${harborFreightUrl(p.tools[0] || p.ra || p.name)}">Harbor Freight ↗</a>
@@ -1641,7 +1647,7 @@ function propsCar(sc) {
 
   const pgAuto = `https://www.partsgeek.com/catalog/${car.year}/${String(car.make || '').toLowerCase().replace(/[^a-z0-9]+/g, '_')}/${String(car.model || '').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
   const pgp = panel(sc, 'partsgeek', 'PartsGeek catalog');
-  pgp.innerHTML = `<div class="prop"><label>Catalog</label><input class="field" id="pg-url" value="${esc(car.partsgeek || '')}" placeholder="${esc(pgAuto)}"></div>
+  pgp.innerHTML = `<div class="prop"><label>Catalog link</label><input class="field" id="pg-url" value="${esc(car.partsgeek || '')}" placeholder="${esc(pgAuto)}"></div>
     <div class="small" style="margin-left:98px">Worked out from year / make / model. Only fill this in if PartsGeek names the model differently. <a href="${extLink((car.partsgeek || pgAuto).replace('/catalog/', '/ymm/') + '.html')}" target="_blank" rel="noopener">Check ↗</a></div>`;
   $('#pg-url', pgp).onchange = (e) => { car.partsgeek = e.target.value.trim().replace(/\/+$/, ''); carChanged(); };
 
@@ -1710,7 +1716,7 @@ async function propsSharing(sc) {
     b.innerHTML = `${shares.length ? '' : '<div class="small" style="margin-bottom:6px">Only you can see this car.</div>'}
       ${shares.map(s => `<div class="prop" data-s="${esc(s.user)}"><label>${esc(s.user)}</label><div class="row" style="flex-wrap:nowrap"><select class="field" style="flex:1"><option value="edit" ${s.role === 'edit' ? 'selected' : ''}>Can edit</option><option value="view" ${s.role === 'view' ? 'selected' : ''}>View only</option></select><button class="hbtn" title="Stop sharing">✕</button></div></div>`).join('')}
       ${others.length ? `<div class="prop"><label>Share with</label><div class="row" style="flex-wrap:nowrap"><select class="field" id="sh-u" style="flex:1">${others.map(u => `<option value="${esc(u.user)}">${esc(u.user)}</option>`).join('')}</select><select class="field" id="sh-r" style="width:auto"><option value="edit">Can edit</option><option value="view">View only</option></select><button class="btn sm primary" id="sh-add">Share</button></div></div>`
-        : `<div class="small">${users.length > 1 ? 'Shared with everyone who has an account.' : 'No other accounts yet. An admin can add them under your name › Accounts.'}</div>`}
+        : `<div class="small">${users.length > 1 ? 'Everyone with an account already has this car.' : 'No other accounts yet. An admin can add them under your name › Accounts.'}</div>`}
       <div class="small" style="margin-top:6px">People you share with see it in their Garage menu. "Can edit" lets them change notes, lists, history and details; only you can share or remove the car.</div>`;
     const save = async (shares) => {
       try { const c = await api(`/api/cars/${car.id}/shares`, { method: 'PUT', body: { shares } }); car.shares = c.shares; draw(); b.closest('details').querySelector('[data-badge]').textContent = car.shares.length; }
@@ -1856,65 +1862,21 @@ export function openModal(title, html, narrow = false) {
 export function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; $('.modal-card').classList.remove('mn-side'); }
 
 // ================================================================ global search
+/** the top bar's search box only opens Spotlight (ui/spotlight.js), where the searching happens */
 function bindGlobalSearch() {
-  const inp = $('#gsearch'), dd = $('#gresults');
-  let items = [], kb = 0, seq = 0;
-  const pick = (i) => { const it = items[i]; if (!it) return; dd.classList.add('hidden'); inp.blur(); document.body.classList.remove('msearch'); it.go(); };
-  const draw = (groups) => {
-    items = [];
-    dd.innerHTML = '';
-    for (const [name, list] of groups) {
-      if (!list.length) continue;
-      dd.append(h(`<div class="dd-group">${esc(name)}</div>`));
-      for (const it of list) {
-        const idx = items.length;
-        items.push(it);
-        const el = h(`<div class="dd-item ${idx === kb ? 'kb' : ''}">${it.html}</div>`);
-        el.onmousedown = (e) => { e.preventDefault(); pick(idx); };
-        dd.append(el);
-      }
-    }
-    dd.classList.toggle('hidden', !items.length);
-  };
-  const run = debounce(async () => {
-    const q = inp.value.trim();
-    const my = ++seq;
-    kb = 0;
-    if (q.length < 2) { dd.classList.add('hidden'); return; }
-    const ql = q.toLowerCase();
-    const parts = carParts().filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6)
-      .map(p => ({ html: `${esc(pname(p.id))}<small>Part · ${esc(LAYER_BY_ID[p.layer].name)}</small>`, go: () => selectPart(p.id, { focus: true }) }));
-    const hist = ws.history.filter(e => historyHit(e, q)).slice(0, 5)
-      .map(e => { const snip = !(e.title + ' ' + e.who + ' ' + e.notes).toLowerCase().includes(ql) && docSnippet(e, ql);
-        return { html: `${esc(e.title)}<small>History · ${esc(e.date)}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${snip ? ` · ${ic('doc')}${esc(snip)}` : ''}</small>`, go: () => openHistory({ focus: e.id, q: snip ? q : '' }) }; });
-    const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4)
-      .map(n => ({ html: `${esc(n.title)}<small>Note · ${esc(stripMd(n.body).slice(0, 80))}</small>`, go: () => openNote(n.id) }));
-    const secs = manual.findNodes(q, 6).map(e => ({ html: `${esc(e.t)} ${mBadge(e.m)}<small>${esc(e.path.slice(0, -1).join(' › '))}</small>`, go: () => openNode(e.m, e.node, e.path) }));
-    const glove = gloveHits(ql).slice(0, 4).map(x => ({ html: `${esc(x.title)}<small>Glovebox${x.secret || !x.value ? '' : ' · ' + esc(String(x.value).slice(0, 40))}</small>`, go: () => openGlovebox() }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist]]);
-    const fts = await manual.search(q).catch(() => []);
-    if (my !== seq) return;
-    const ft = fts.slice(0, 8).map(r => ({ html: `${esc(r.title)} ${mBadge(r.m)}<small>${r.snippet.replace(/<(?!\/?mark>)[^>]*>/g, '')}</small>`, go: () => openPage(r.m, r.p, r.title) }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist], ['Manual text', ft]]);
-  }, 180);
-  inp.oninput = run;
-  inp.onfocus = run;
-  inp.onblur = () => setTimeout(() => dd.classList.add('hidden'), 150);
-  inp.onkeydown = (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      kb = (kb + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length);
-      $$('.dd-item', dd).forEach((x, i) => x.classList.toggle('kb', i === kb));
-    } else if (e.key === 'Enter') pick(kb);
-    else if (e.key === 'Escape') { dd.classList.add('hidden'); inp.blur(); }
-  };
+  const inp = $('#gsearch');
+  inp.readOnly = true;
+  inp.addEventListener('mousedown', (e) => { e.preventDefault(); openSpotlight(); });
+  inp.addEventListener('focus', () => { inp.blur(); openSpotlight(); });
 }
 
 function bindKeys() {
   document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#gsearch').focus(); $('#gsearch').select(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); toggleSpotlight(); return; }
     const tag = document.activeElement?.tagName;
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement?.isContentEditable) return;
+    // / = search / go to a page (the numpad's / stays Isolate, like Blender's local view)
+    if (e.key === '/' && e.code !== 'NumpadDivide' && !e.ctrlKey && !e.metaKey && !e.altKey && $('#modal').classList.contains('hidden')) { e.preventDefault(); openSpotlight(); return; }
     if (e.key === 'Escape') {
       if (!$('#menupop').classList.contains('hidden')) return closeMenu();
       if (!$('#modal').classList.contains('hidden')) return closeModal();
@@ -1926,7 +1888,7 @@ function bindKeys() {
     if (state.active !== 'garage') return;
     if (k === 'x') toggleX();
     if (k === 'e') toggleE();
-    if (k === 'i' || e.key === '/' || e.code === 'NumpadDivide') toggleI();
+    if (k === 'i' || e.code === 'NumpadDivide') toggleI();
     if (k === 'f' || e.code === 'NumpadDecimal') { if (state.part) viewer.focusPart(state.part); }
     if (e.key === 'Home') goView('iso');
     const num = e.code.replace(/^(Numpad|Digit)/, '');

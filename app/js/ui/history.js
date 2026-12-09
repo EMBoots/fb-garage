@@ -9,6 +9,9 @@ import { localDay, openProject } from './projects.js';
 import { setRecall } from './recalls.js';
 import { trashed } from './trash.js';
 
+/** a cost as typed ("$64", "186.4") shown as money ("$64.00"); anything with words in it stays as typed */
+export const costText = (c) => /^\s*\$?\s*[\d,]+(\.\d+)?\s*$/.test(c || '') ? fmtMoney(money(c)) : (c || '');
+
 // ================================================================ service history
 export const BY = { me: 'Me', shop: 'Shop', dealer: 'Dealer', 'previous-owner': 'Previous owner', other: 'Other' };
 export const KIND = { maintenance: 'Maintenance', repair: 'Repair', upgrade: 'Upgrade / mod', inspection: 'Inspection', project: 'Project', other: 'Other' };
@@ -47,7 +50,7 @@ export function leftHistory(el, q = '') {
       const y = (e.date || '').slice(0, 4) || 'Undated';
       if (y !== year) { list.append(h(`<div class="grp-h">${esc(y)}</div>`)); year = y; }
       const row = h(`<div class="li li-col"><span><span class="hdot ${esc(e.by)}"></span>${esc(e.title || '(untitled job)')}${e.status !== 'done' ? ` <span class="badge">${esc(STATUS[e.status])}</span>` : ''}</span>
-        <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.cost ? ' · ' + esc(e.cost) : ''}</span></div>`);
+        <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.cost ? ' · ' + esc(costText(e.cost)) : ''}</span></div>`);
       row.onclick = () => openHistory({ focus: e.id });
       list.append(row);
     }
@@ -268,7 +271,7 @@ export function renderHistory(el, t) {
       <div class="stat total"><b>${fmtMoney(spent)}</b><span>total spent</span>${spentSplit(all.filter(e => e.status !== 'planned').map(e => [e.buyer, money(e.cost)]))}</div>
       ${planned ? `<div class="stat"><b>${fmtMoney(planned)}</b><span>planned (estimate)</span></div>` : ''}
       <div class="stat"><b>${miles.length ? Math.max(...miles).toLocaleString() : '—'}</b><span>highest logged miles</span></div>
-      <div class="stat"><b>${all.filter(e => e.status === 'in-progress').length}</b><span>projects in progress</span></div>
+      <div class="stat"><b>${all.filter(e => e.status === 'in-progress').length}</b><span>jobs in progress</span></div>
     </div>
     <div id="hnew"></div>
     <div class="filters"><div class="grp" id="hview"><button data-v="timeline" class="${board ? '' : 'on'}">Timeline</button><button data-v="board" class="${board ? 'on' : ''}">Board</button></div>
@@ -354,7 +357,7 @@ function historyBoard(el, t, items) {
       }
       const c = h(`<div class="pj-card h-card ${esc(e.by)}" draggable="true" data-h="${esc(e.id)}">
         <div class="t">${esc(e.title || '(untitled job)')}</div>
-        <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${e.cost ? `<span class="h-cost">${esc(e.cost)}${e.buyer && carPeople().length ? ` <small class="faint">${esc(youOr(e.buyer))}</small>` : ''}</span>` : ''}</div>
+        <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${e.cost ? `<span class="h-cost">${esc(costText(e.cost))}${e.buyer && carPeople().length ? ` <small class="faint">${esc(youOr(e.buyer))}</small>` : ''}</span>` : ''}</div>
         <div class="m"><span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.project && ws.project(e.project) ? `<span>${ic('projects')}${esc(ws.project(e.project).title)}</span>` : ''}${(e.log || []).length ? `<span>${e.log.length} update${e.log.length > 1 ? 's' : ''}</span>` : ''}${(e.docs || []).length ? `<span title="Attached reports / photos">${ic('clip')}${e.docs.length}</span>` : ''}</div>
         ${(e.parts || []).length ? `<div class="chips" style="margin-top:5px">${e.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${e.parts.length > 3 ? `<span class="faint small">+${e.parts.length - 3}</span>` : ''}</div>` : ''}
       </div>`);
@@ -392,7 +395,7 @@ function historyCard(e, el, t) {
     <div class="tl-dot"></div>
     <div class="tl-head"><b>${esc(e.title || '(untitled job)')}</b>
       <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${esc(e.status)}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
-      <span class="spacer"></span><span class="tl-cost">${esc(e.cost || '')}${e.cost && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
+      <span class="spacer"></span><span class="tl-cost">${esc(costText(e.cost))}${e.cost && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.sched || []).some(id => ws.schedItem(id)) ? `<div class="small" style="margin-top:3px">${I.maint} counts as ${e.sched.map(id => ws.schedItem(id)?.title).filter(Boolean).map(esc).join(', ')}</div>` : ''}
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
