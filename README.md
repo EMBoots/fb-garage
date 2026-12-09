@@ -24,8 +24,8 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Manual browser**, **Quick items**, **Search**, **Projects**, **Notes**, **Checklists**, **Service history**, **Shopping**, **Toolbox**.
   - **Quick items** (the tiles icon, just above Search) is a dashboard of the car's everyday pages, each a small card that opens the page:
     **Maintenance schedule** (what's due, with **Spending report** and **Service record** under it), **Safety recalls** (how many are
-    open), **Quick specs** (the first few), **Fuel & mileage** (last tank and overall MPG, cost per mile) and **Trouble codes** (type a
-    code to look it up; recent ones as buttons).
+    open), **Quick specs** (the first few), **Fuel & mileage** (last tank and overall MPG, cost per mile), **Glovebox** (radio code,
+    paint code, warranty…), **Quote checker** and **Trouble codes** (type a code to look it up; recent ones as buttons).
 - **Tabs** over the middle area hold open pages, notes, lists and boards. With many open they shrink, then scroll (mouse wheel); middle click closes one.
 - **Viewport**:
   - Presets, X-ray, Explode and Isolate buttons.
@@ -339,9 +339,43 @@ Each code lists the likely causes in the order to check them and the manual page
 troubleshooting checklist with those checks already in it; charts made for a code are listed under it. Meanings vary by maker and year: the
 car's manual has the final word.
 
+## Glovebox
+**Quick items › Glovebox** (or Garage › Glovebox) is for the stuff that lives in the glovebox next to the owner's manual: the **radio code**,
+**key code**, **wheel lock key** number, **alarm / immobilizer** code, **paint code**, **warranty**, **roadside assistance**, **insurance**,
+and **how-tos and resets** you only need once a year (oil life reset, tire pressure light, setting the clock, window auto-up relearn,
+HomeLink, where the spare and jack are…), written as steps. Click a **Common ones** button or **+ Add your own**. Codes can be **hidden on
+screen** (dots until you click Show; Copy copies it): that only hides it from someone looking over your shoulder, everyone the car is
+shared with can still open it. Each entry can have photos (the radio code card, the warranty booklet). Entries show up in the search box.
+
+## Quote checker (the dealership BS checker)
+**Quick items › Quote checker** (or Garage › Quote checker): paste a shop or dealer estimate, or **Scan a photo / PDF** of it, and **Check
+it**. Each line (job + price, and hours if they're on it) is checked against what Peeg knows about the car:
+- **Service history**: was it done lately? ("Oil & filter change was done 2 months ago, 912 mi.")
+- **Maintenance schedule**: is it due? Not due yet = question it; due or overdue = it's legit.
+- **Safety recalls**: an open recall on the same part should be fixed free at a dealer.
+- **Warranty** from the Glovebox, for repairs.
+- **The manual's labor book**: hours quoted (or the price ÷ their labor rate, if you fill in the rate) against the book time.
+- **Spare parts shelf**: you might already have the part.
+- **Services shops love to sell**: fuel injection / throttle body cleaning, engine flush, nitrogen, A/C recharge without a leak fix,
+  additives, protection packages; flushes sold early (transmission, coolant, power steering, brake fluid); quick DIY jobs (air filters,
+  wipers, bulbs); and fees.
+
+Every line gets a verdict (**Question it**, **Ask about it**, **Probably fine**, **Looks legit**) and Do it / Later / Skip buttons; the top
+shows the quote, what's worth questioning, and what you said yes / no to. **What the manual says** opens the manual's best page for the
+job, **Parts prices** opens the price compare. **Copy questions for the advisor** copies the flagged lines with the reasons, and **Log what
+I approved in history** starts a planned history entry with the lines you said yes to. Checks are saved with the car. It's a second
+opinion, not a mechanic.
+
+## Peeg Wrapped
+At the end of each year (December, and through January) from **2027**, your name › **Peeg Wrapped** shows your year in the garage as
+full-screen cards, like Spotify Wrapped: jobs done (yourself vs at a shop), what you worked on most, miles and fuel (best tank), what you
+bought and where, projects finished, problems tracked down, when you wrenched (busiest month, latest night), and a garage personality,
+then a summary you can copy. Tap / click or use the arrow keys to move through it. Money and fill-ups count when they're yours; jobs and
+projects count on every car you can open. Nothing new is stored for it. Admins can preview it any time.
+
 ## Tests
 `python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
-the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), Discord reminders (with a stand-in Discord), blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), Discord reminders (with a stand-in Discord), Peeg Wrapped, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
 GitHub Actions runs them before every image build; a failing test stops the build.
 
 ## Fun stuff

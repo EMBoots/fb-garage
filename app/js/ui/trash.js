@@ -17,6 +17,7 @@ export function dropTrashFiles(entries) {
     if (x.kind === 'photos') dropFiles([{ id: r.file, thumb: r.thumb, view: r.view }]);
     if (x.kind === 'notes') dropFiles(ws.dropPhotos(p => p.note === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
     if (x.kind === 'checklists') dropFiles(ws.dropPhotos(p => p.checklist === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+    if (x.kind === 'glovebox') dropFiles(ws.dropPhotos(p => p.glove === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
   }
 }
 /** after a delete: "Moved to the trash" with Undo */

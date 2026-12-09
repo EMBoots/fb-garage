@@ -9,6 +9,8 @@ import { openCodes } from './codes.js';
 import { openSpending } from './spending.js';
 import { serviceRecordDialog } from './records.js';
 import { fmtDate } from './history.js';
+import { gloveCard, openGlovebox } from './glovebox.js';
+import { openQuotes } from './quotes.js';
 
 const head = (key, icon, title, extra = '') => `<button class="qi-h" data-open="${key}">${I[icon]}<span>${title}</span>${extra}<span class="qi-go">›</span></button>`;
 
@@ -56,12 +58,20 @@ export function leftQuick(el) {
         : '<div class="small faint">No fill-ups logged yet.</div>'}</div>
     </div>
     <div class="qi-card">
+      ${head('glovebox', 'glovebox', 'Glovebox')}
+      <div class="qi-b">${gloveCard(5)}</div>
+    </div>
+    <div class="qi-card">
+      ${head('quotes', 'bs', 'Quote checker')}
+      <div class="qi-b small faint">Got an estimate from a shop or dealer? Check each line against this car's history, schedule, recalls and the labor book.</div>
+    </div>
+    <div class="qi-card">
       ${head('codes', 'code', 'Trouble codes')}
       <div class="qi-b"><form class="lp-row qi-tc" autocomplete="off"><input class="field" name="q" placeholder="Look up a code, e.g. P0300 or 32"><button class="btn sm primary">Go</button></form>
         ${recent.length ? `<div class="qi-chips">${recent.slice(0, 6).map(c => `<button class="btn sm" data-code="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}</div>
     </div>
   </div>`;
-  const go = { maint: openMaint, spend: openSpending, record: serviceRecordDialog, recalls: openRecalls, specs: openSpecs, fuel: openFuel, codes: () => openCodes() };
+  const go = { maint: openMaint, spend: openSpending, record: serviceRecordDialog, recalls: openRecalls, specs: openSpecs, fuel: openFuel, codes: () => openCodes(), glovebox: () => openGlovebox(), quotes: () => openQuotes() };
   $$('[data-open]', el).forEach(b => (b.onclick = (e) => { e.stopPropagation(); go[b.dataset.open](); }));
   $$('[data-code]', el).forEach(b => (b.onclick = () => openCodes(b.dataset.code)));
   const f = $('.qi-tc', el);

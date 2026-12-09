@@ -194,6 +194,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     it on): everyone who can open the car, has linked Discord and has reminders on is in it; the car's reminders go there instead of to
     each person and tag whoever has that item's bell on (the bells stay per person); Snooze there is for everybody, view-only people
     can't; people unshared / unlinked / turned off are taken out at the next check (§2, §5 Discord reminders › Shared threads, §7).
+45. Three additions: **a spot for owner's-manual information** "like a radio code or anything that would typically be thrown in the owner's
+    manual that isn't the actual owner's manual" → the **Glovebox** (`ws.glovebox`, codes / paperwork / how-tos with steps, hidden on
+    screen, photos); **Peeg Wrapped** "at the end of the year like a Spotify Wrapped (start this at the end of 2027)" → `wrapped.py`,
+    story cards, out December - January from 2027; and "if there was a way … a **dealership bullshit checker** against the manual, service
+    records, etc" → the **Quote checker** (`ws.quotes`): an estimate's lines against the history, schedule, recalls, warranty, labor book,
+    spare parts and a list of known upsells (§2, §5, §6, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -286,7 +292,10 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Discord reminders per item** (request 43): a bell per row on the Maintenance page and Remind me on Discord in the item's form (on for new items while your reminders are on); a confirmation when turned on (when it's next due); Send an example (the item's reminder with Mark done / Snooze greyed out); Notifications shows N of M items per car with All / None | done against the stand-in (unit tests; the browser: bell off / on, form add + example, All / None, the page following the dialog, 375 px); **not yet against the real Discord** |
 | **Patch notes** (request 43): `patches.json` (newest first); after a start the bot posts the ones not posted yet in #peeg_patches (found by name, or Accounts › Discord › Patch notes channel ID); the first time only the newest; Accounts › Discord › Patch notes (last posted, problem, Post it now) | done against the stand-in (unit tests; a scratch server posted the note by itself after start) |
 | **Shared threads on Discord** (request 44): Make a shared thread on a shared car's Maintenance page (or Notifications › the car's checkbox): one private thread in the alerts channel for everyone with the car and reminders on; its reminders tag whoever has the item's bell on; shared Snooze; Turn off (a note, thread archived, reminders back to each person); Accounts › Discord › Shared threads | done against the stand-in (unit tests; the browser: make / turn off / on again, the check posting one tagged message, the dialog, Accounts, 375 px); **not yet against the real Discord** |
-| Automated tests | `tests/` (77, stdlib unittest, ~20 s) + CI step; UI still tested by hand |
+| **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
+| **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
+| **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
+| Automated tests | `tests/` (83, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -345,6 +354,7 @@ store.py                  accounts, roles, sessions, cars (owner/shares), worksp
 notify.py                 Discord maintenance reminders: the check thread, Discord API client, Link Discord (OAuth), the buttons
 ed25519.py                Ed25519 signature check (RFC 8032 reference code) for Discord's button requests
 locations.py              locations (where tools / spare parts are kept, who sees them), spare parts across cars, the one-time conversion
+wrapped.py                Peeg Wrapped: a person's year in the garage, worked out on request (owner request 45)
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
@@ -600,6 +610,22 @@ the new status) and `log_activity` appends, folding a "changed" into the same pe
 the same account adopts it and saves it (from its old `rev`, so the server merges); the poll and the `online` event retry. A workspace
 answer with `X-Peeg-Cache: 1` (from sw.js) → status `offline`. Car details (`saveCar`) likewise in `peeg:pending:car:<id>`
 (`flushCarPending`). `clearOffline()` (sign-out; login.html clears the caches too) removes both and the sw cache.
+**Request 45 additions** (both in `COLLECTIONS`, `TRASHABLE`, `ACTIVITY_KINDS`):
+```json
+  "glovebox": [{ "id", "kind": "radio|key|wheellock|alarm|paint|warranty|roadside|insurance|howto|other", "title", "value", "notes" (a how-to's
+                 steps, one per line), "secret": bool (dots on screen only), "by", "created", "updated" }]
+  "quotes":   [{ "id", "title", "shop", "date", "mileage", "rate" ($/h, optional), "text" (the pasted / scanned estimate),
+                 "lines": [{ "id", "text", "price": n|null, "hours": n|null, "decision": ""|"do"|"later"|"skip" }], "by", "created", "updated" }]
+  photos: + "glove": entryId (a glovebox entry's photos; dropped with it when it leaves the trash)
+```
+The quote checks themselves aren't stored: `checkLine(line, quote)` works them out on every draw (§7).
+**Peeg Wrapped** (`wrapped.py`) stores nothing: `compute(user, year, tz)` reads the workspaces of `store.cars_for(user)` and their
+`activity.json`. Jobs (`history` done, dated in the year), projects (`finished`), notes / checklists (`created`), troubleshooting causes
+found count on every car the person can open; money (`cost` of jobs, shopping `price × qty` by `bought`) and fill-ups only when they're
+the person's (`buyer` / `by`, or no name on a car they own). Miles = highest − lowest odometer in the year's jobs + fill-ups, per car. Best
+MPG = a copy of `fuelRows` (`_fuel_rows`). Activity entries by the person (`t`, shifted by the browser's `getTimezoneOffset`) give the
+busiest month / day / hour and the latest save (counting past midnight until 5 am as late). `persona()` picks one of `PERSONAS`.
+`current_year()` = the year in December, the year before in January, from `FIRST` (2027); `GARAGE_WRAPPED_TODAY=YYYY-MM-DD` fakes today.
 
 ### Toolbox: `data/users/<user>/toolbox.json` (per account, shared by all of that person's cars)
 ```json
@@ -833,7 +859,8 @@ Who changed what (above, under the workspace).
 | GET | `/manifest.json`, `/sw.js`, `/icons/*` | public (Chrome fetches the manifest without cookies) |
 | GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
 | GET | `/data/tree.json` | manual trees |
-| GET | `/api/me` | `{ user, admin, perms: [...], login }` |
+| GET | `/api/me` | `{ user, admin, perms: [...], login, wrapped }` (`wrapped` = the year whose Peeg Wrapped is out, else null) |
+| GET | `/api/wrapped?year=&tz=&preview=` | Peeg Wrapped for you (`wrapped.compute`); 403 unless that year is out (`preview=1`: admins, any year) |
 | GET | `/api/manuals` | registry labels `{ key: { label, short, name } }`; `name` = the LEMON folder name (last part of `dir`), used to match manuals to cars |
 | GET | `/api/health` | public `{ ok: true }` (Docker health check) |
 | POST | `/api/cars` | create car (body = car fields); returns car with new id; becomes active; you are the owner |
@@ -1019,6 +1046,19 @@ Exports `toolFrom`, `toolWhose`, `locName`, `placeName(loc, bin)`, `openToolbox(
 `drawSite`, each `(box, t, redraw)`; data cached in `ACC`). People: `.acc-people` table in `.tbl-wrap` (scrolls sideways on phones),
 `t.selUser` → `inspectPerson` → `drawPerson` (`.rl` role rows, `.can` "What X can do", `.acc-form` password with `makePassword()`,
 Admin through `confirm()`, recent sign-ins fetched when opened). Roles and groups are `.role-card`s. No more `prompt()`.
+
+**Request 45 UI.** `ui/glovebox.js`: `GB_KINDS` (label, `code`, default `secret`, `hint`, `how`, `steps` for how-tos), `PRESETS`,
+`openGlovebox()` → doc tab `glovebox` (`renderGlovebox`: groups Codes / Paperwork / How-tos and resets / Other, `.gb-card`s, an entry
+being edited is an inline `.gb-form`; `GB.shown` = values shown this visit, `GB.edit`), `gloveCard(limit)` (Quick items) and
+`gloveHits(q)` (the search box; hidden values aren't searched). `ui/quotes.js`: `parseQuote(text)` (one line per job: the last `$` amount,
+`N hrs`, totals / tax dropped, the header before the first priced line dropped, price-less lines joined to the one before),
+`checkLine(line, quote)` → `{ pid, flags: [{ lv: bad|warn|info|ok, tag, text, act }] }` (`UPSELL` list, `schedList`, history, `RECALLS`,
+the glovebox warranty, `shelfItems`; `overlap` / `sides` keep "cabin air filter" off the "engine air filter"), `bookHours` (the part's
+labor pages like `renderLabor`, best `/api/labor` row by words, cached in `BOOK`, redraws when it arrives), `renderQuotes` → doc tab
+`quotes` (newest check unless one is picked; `QS.sel`). `ui/wrapped.js`: `openWrapped(year, preview)` (overlay `.wr`, z-index 95, cards
+from `cards(s)`; tap / arrows / Esc), `wrappedYear()` (= `me.wrapped`, the account menu item; admins get a preview item otherwise),
+`wrappedNudge()` (a toast once per year after boot, localStorage `garage:wrappedSeen:<year>`). Icons `glovebox`, `bs`, `wrapped` in `I`.
+CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--brand-a` / `--brand-b`, like the blackjack felt).
 
 ### main.js + ui modules (search these function names)
 - Boot: `boot()` → loads `/api/me`, `/api/garage`, manual trees → creates `Viewer` → `switchCar()`.
@@ -1514,6 +1554,12 @@ view-only, moving the fuel channel.
 confirmation (overdue now / not logged yet / a draft item / All in one), nothing sent while reminders are off, Example (greyed-out
 buttons, no `sent` record, a draft), patch notes (only the newest the first time, then the new ones oldest first, the channel found by
 name, no channel → error + an hour's wait, Post it now, an admin's channel).
+**Request 45 by hand:** a scratch server seeded with a car (history, schedule, shelf part, fuel, a finished project, a warranty) shared
+view-only with bob: Glovebox presets (a hidden radio code, Show, a how-to with steps), Quick items card; Quote checker with an 8-line
+dealer estimate (upsells, not due / done lately, the cabin filter not matched to the engine filter, Do / Skip, the totals, Log what I
+approved → a planned history draft); admin preview of Peeg Wrapped 2026 through all cards; `GARAGE_WRAPPED_TODAY=2027-12-05` → the note
+and the menu item; 375 px for all three; bob's API: no preview, can read the glovebox. `test_wrapped.py` + `test_wrapped_route` +
+`test_glovebox_and_quotes_merge`.
 **Request 44 by hand:** the same scratch setup with a car shared with bob (edit, linked, thread mode) and sam (view, not linked): Make a
 shared thread (thread + both added + the hello at the stand-in), Check everyone's maintenance now → one message in it tagging both and no
 DMs, Accounts › Discord › Shared threads, the Notifications checkbox off (note + archived), on again from the page at 375 px (same thread).

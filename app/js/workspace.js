@@ -5,9 +5,10 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const now = () => new Date().toISOString();
 /** local date YYYY-MM-DD */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel'];
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel', 'glovebox', 'quotes'];
 // what can go to the trash (and come back): collection → what to call it
-export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo', fuel: 'Fill-up' };
+export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo', fuel: 'Fill-up',
+  glovebox: 'Glovebox entry', quotes: 'Quote check' };
 export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
@@ -18,7 +19,7 @@ export class Workspace extends EventTarget {
     this.car = car;
     this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], glovebox: [], quotes: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
@@ -453,6 +454,50 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this._tomb(id);
     this.data.fuel = this.fuel.filter(x => x.id !== id);
     this.changed('fuel');
+  }
+
+  // ---- glovebox (owner request 45): radio code, key code, paint code, warranty, how-tos… (ui/glovebox.js)
+  get glovebox() { return (this.data.glovebox ||= []); }
+  glove(id) { return this.glovebox.find(x => x.id === id); }
+  addGlove(fields = {}) {
+    const x = { id: uid(), kind: 'other', title: 'Entry', value: '', notes: '', secret: false, by: this.me, created: now(), updated: now(), ...fields };
+    this.glovebox.push(x);
+    this.changed('glovebox');
+    return x;
+  }
+  updateGlove(id, fields) {
+    const x = this.glove(id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('glovebox');
+  }
+  deleteGlove(id) {
+    this._trash('glovebox', this.glove(id));
+    this._tomb(id);
+    this.data.glovebox = this.glovebox.filter(x => x.id !== id);
+    this.changed('glovebox');
+  }
+
+  // ---- dealer quote checks (owner request 45, ui/quotes.js): a quote's lines checked against the history, schedule, manual and recalls
+  get quotes() { return (this.data.quotes ||= []); }
+  quote(id) { return this.quotes.find(x => x.id === id); }
+  addQuote(fields = {}) {
+    const x = { id: uid(), title: 'Dealer quote', shop: '', date: today(), mileage: '', text: '', lines: [], by: this.me, created: now(), updated: now(), ...fields };
+    this.quotes.push(x);
+    this.changed('quotes');
+    return x;
+  }
+  updateQuote(id, fields) {
+    const x = this.quote(id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('quotes');
+  }
+  deleteQuote(id) {
+    this._trash('quotes', this.quote(id));
+    this._tomb(id);
+    this.data.quotes = this.quotes.filter(x => x.id !== id);
+    this.changed('quotes');
   }
 
   // ---- photos on parts, notes and checklist steps (the files are in the car's files folder)
