@@ -112,7 +112,7 @@ export function renderFuel(el, t) {
       <div class="stat"><b>${num(car.mileage) != null ? num(car.mileage).toLocaleString() : '—'}</b><span>odometer</span></div>
     </div>
     ${ro ? '' : `<details class="fu-add" ${rows.length ? '' : 'open'}><summary class="btn primary sm">+ Log a fill-up</summary>${fillForm()}</details>`}
-    ${rows.length ? `<table class="stable fu-table"><thead><tr><th>Date</th><th>Odometer</th><th>Miles</th><th>Gallons</th><th>$/gal</th><th>Cost</th><th>MPG</th><th>Notes</th>${shared ? '<th>By</th>' : ''}<th></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap"><table class="stable fu-table"><thead><tr><th>Date</th><th>Odometer</th><th>Miles</th><th>Gallons</th><th>$/gal</th><th>Cost</th><th>MPG</th><th>Notes</th>${shared ? '<th>By</th>' : ''}<th></th></tr></thead><tbody>
       ${[...rows].reverse().map(r => `<tr data-id="${esc(r.x.id)}">
         <td>${esc(fmtDate(r.x.date))}</td><td>${r.mi != null ? esc(r.mi.toLocaleString()) : ''}</td><td class="faint">${r.miles != null ? esc(r.miles.toLocaleString()) : ''}</td>
         <td>${r.gal != null ? esc(String(r.gal)) : ''}${r.x.full ? '' : ' <span class="badge" title="Not filled to the top: counted in the next full tank’s MPG">partial</span>'}</td>
@@ -120,7 +120,7 @@ export function renderFuel(el, t) {
         <td><b>${r.mpg != null ? f1(r.mpg) : ''}</b></td>
         <td class="small">${esc([r.x.station, r.x.notes].filter(Boolean).join(' · '))}</td>${shared ? `<td class="small">${esc(r.x.by ? youOr(r.x.by) : '')}</td>` : ''}
         <td style="text-align:right;white-space:nowrap">${ro ? '' : '<button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>'}</td></tr>`).join('')}
-    </tbody></table>
+    </tbody></table></div>
     <p class="small faint">MPG shows on full tanks after the first one. A partial fill counts toward the next full tank. Fuel cost per mile = what you paid after the first fill-up / miles since it.</p>`
     : '<p class="faint">No fill-ups yet. Log each one with the odometer reading: after two full tanks you get MPG and cost per mile, and the car’s odometer stays current.</p>'}
   </div>`;

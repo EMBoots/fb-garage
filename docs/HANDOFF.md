@@ -200,6 +200,29 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     story cards, out December - January from 2027; and "if there was a way … a **dealership bullshit checker** against the manual, service
     records, etc" → the **Quote checker** (`ws.quotes`): an estimate's lines against the history, schedule, recalls, warranty, labor book,
     spare parts and a list of known upsells (§2, §5, §6, §7).
+46. **A bug / design sweep** ("design flaws/visual bugs, any boxes that may be scaled incorrectly for where to click, any kind of general
+    inconsistencies in menus, and generally just clean up some verbiage"). Every page, menu and dialog was gone through on a scratch copy
+    (desktop with and without the side panels, 375 px, light theme). Fixed: the viewport's button bar cut Post-its / Pins / Grid off on a
+    narrow viewport (it scrolls sideways now, wheel too, with a fade at the cut side); the Maintenance, Shopping and Fuel tables pushed the
+    whole page sideways (`.tbl-wrap`), and Maintenance / Shopping rows become labelled cards when the page is narrow (container `doc`, §7
+    Styling); a spare part with no place showed under Elsewhere instead of your own garage; overdue items read "in 6,588 mi or 333 days
+    late" (now only the late part, in the app and on Discord: `dueText` / `notify.due_text`); the Quick items badge said "1 due" for an
+    overdue item; "0 of 0 steps done" on a project with no checklist; the activity feed said "fill-up Fill-up …"; "projects in progress"
+    on the service history counted jobs; costs typed as "$64" now show as "$64.00" (`costText`); note task boxes had a bullet too; the
+    Part tab's store buttons ran off the panel and its Labor badge stayed on "…" without manuals; project / checklist / note titles were
+    squeezed to a few letters by their buttons; spending subtotals looked like categories; the part picker's ✕ was a 14 px tap target on
+    phones. Wording: the clipper said "orange button" (it's yellow), save errors say "Couldn't …", page titles match the buttons that open
+    them (Maintenance schedule, Spending report), one style for menu items (no icons).
+47. **"/" to start searching for different tools / boards** → `/` opens the search box with a **Go to** list of every page and board,
+    narrowed as you type (by name or keywords: "mpg" → Fuel & mileage), plus projects, checklists and the other cars by name (`ui/goto.js`,
+    §7). Isolate keeps `I` and the numpad's `/`. Found on the way: the search box's own magnifier style (`.tb-search svg`) also caught every
+    icon inside the results.
+48. **"Can we make it more like Apple Spotlight?"** → the search moved out of the top-bar dropdown into a floating panel
+    (`ui/spotlight.js`): big field, Top hit, results grouped by kind with a kind label, a preview pane of the highlighted row (what a
+    page is plus a live line such as the next maintenance due; project / checklist / part / note / history / glovebox details), Recent
+    picks when empty, Esc clears then closes, a Cancel button on phones (§7 Search). Then: "make sure that it follows the Peeg design
+    language" → it's styled as a Peeg dialog, not a Mac one: header strip with a normal field, flat `--area` list and `--panel` preview
+    with its own header strip, list rows with line icons, the selected row in `--sel-row` with a yellow edge, status-bar footer.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -1170,8 +1193,19 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   from the Browse pane focuses the part on the car and puts its name on the Details button. `#m-search` toggles `body.msearch`.
   Registers `/sw.js` in a secure context. Help › `showPhoneHelp()` (Android install + iOS Shortcut steps with a copyable link).
   `.desk-only` / `.phone-only` classes hide things per layout (the bookmarklet block is desk-only).
-- Search: `bindGlobalSearch()` (parts, manual section titles, notes, then full text).
-- Keys: `bindKeys()` – Ctrl+K, T, N, X, E, I or /, F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc.
+- Search = **Spotlight** (request 48, `ui/spotlight.js`): `openSpotlight(q)` / `closeSpotlight()` / `toggleSpotlight()` (Ctrl+K toggles;
+  `/`, the top bar's read-only `#gsearch` and the phone's `#m-search` open it). Styled like the app's dialogs (no blur, big radii or coloured tiles).
+  Overlay `.sl` (z-index 110, under the lightbox, over
+  dialogs' 100), `.sl-box` with a size container `sl` (the preview `.sl-prev` hides below 640 px; `.sl.phone` = full width, Cancel, no
+  preview). Rows are objects `{ icon, title, sub | subHtml, badge, kind, prev() → HTML, go(), rk }`; `search(q)` builds groups (Go to,
+  Parts, Projects, Checklists, Cars, Manual sections, Notes, Glovebox, Service history), then adds Manual text when `/api/search`
+  answers (`SL.seq` drops stale answers; the highlighted row is kept). `topHit` = a name starting with the query (`fit === 0`), else the
+  first row. Empty query = **Recent** (localStorage `garage:slRecent`, `rk` = `{k, id, car?}`; things on another car only show while that
+  car is open) + every page. **Go to** (request 47, `ui/goto.js`): `PAGES` = [label, icon, keywords, description, open, live key,
+  shown?] for every page, board and dialog (a new page goes there too); `LIVE[key]()` is the preview's live line; `pageItems`,
+  `projectItem`, `checklistItem`, `carItem`, `gotoGroups(q)`.
+- Keys: `bindKeys()` – / or Ctrl+K (search; not while typing in a field or with a dialog open), T, N, X, E, I or numpad / (isolate),
+  F or numpad ., Home, 1/3/7 (+Ctrl for opposite), Esc. While Spotlight is open its input takes the keys (↑ ↓ Tab, Enter, Esc).
 - `pname(id)` = part display name for the current car (fills `{engine}`/`{trans}`).
 - Accounts/sharing (main.js): `firstCar()` (new account with no cars), `saveCar` (debounced PUT /api/cars/<id>), `saveGarage` (order + active),
   `canEdit()/isOwner()`, `ownerLabel`, `signOut`, `changePassword`, `manageAccounts(section)` (the Accounts doc tab, request 40;
@@ -1358,6 +1392,11 @@ Joined button groups `.grp`, collapsible `.pp` sub-panels, `.ol-row` outliner ro
 `js/theme.js` (plain script in each page's `<head>`) applies the saved choice (`localStorage garage:theme`) before the page draws;
 `setTheme()` in main.js switches it. **New CSS must use the variables, not literal grays**, or it will look wrong in one theme.
 Literal colours are fine only on fixed backgrounds (post-its, white product pictures, text on `--blue`).
+**Narrow pages** (request 46): `#view-doc` is a size container named `doc`, so a page can change layout by the space it really has (a phone,
+or a laptop with both side panels open), not just the screen width: `@container doc (max-width: …)`. Wide tables go in `.tbl-wrap` (they
+scroll on their own instead of pushing the page sideways). The Maintenance (`.mt-table`, ≤ 620 px) and Shopping (`.shop-table`, ≤ 760 px)
+tables turn each row into a card; their cells carry `data-l="Label"`, shown above the value. The viewport's `.vp-header` scrolls sideways
+(`bindViewportUI`: wheel, `more-l` / `more-r` fades). Title rows with buttons wrap (`flex: 1 1 200px` on the title input).
 **Phone CSS**: `@media (max-width:760px)` block (one area per `body[data-pane]`, `#mnav`, compact top bar, bottom post-it row, full-screen
 modals) and `@media (pointer:coarse)` (touch sizes, 16 px fields so iOS doesn't zoom). The body grid column is `minmax(0, 1fr)`: grid/flex
 children default to `min-width: auto` and a wide input or button row would otherwise widen the whole page past the screen.

@@ -313,16 +313,17 @@ def status(item, ws, car, now=None):
 
 
 def due_text(s):
-    out = []
+    """Same as dueText in ui/maint.js: once either side is past, only the late part is said."""
+    out, late = [], []
     if s["leftMi"] is not None:
-        out.append(f"{-s['leftMi']:,} mi over" if s["leftMi"] < 0 else f"in {s['leftMi']:,} mi")
+        (late if s["leftMi"] < 0 else out).append(f"{-s['leftMi']:,} mi over" if s["leftMi"] < 0 else f"in {s['leftMi']:,} mi")
     elif s["dueMiles"] is not None:
         out.append(f"at {s['dueMiles']:,} mi")
     if s["leftDays"] is not None:
         n = s["leftDays"]
-        out.append(f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else f"in {n} day{'' if n == 1 else 's'}" if n < 60
-                   else f"in {round(n / 30.4)} months")
-    return " or ".join(out)
+        (late if n < 0 else out).append(f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else f"in {n} day{'' if n == 1 else 's'}"
+                                        if n < 60 else f"in {round(n / 30.4)} months")
+    return " and ".join(late) if late else " or ".join(out)
 
 
 def _every(item):

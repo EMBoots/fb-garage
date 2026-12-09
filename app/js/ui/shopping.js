@@ -19,7 +19,7 @@ function clipperCode() {
 export function clipperBlock() {
   return `<div><a class="bookmarklet" href="${clipperCode()}">＋ Send to Peeg</a></div>
     <ol class="small" style="margin:8px 0 0;padding-left:18px;line-height:1.6">
-      <li>Drag the orange button to your browser's bookmarks bar (Ctrl+Shift+B shows the bar).</li>
+      <li>Drag the yellow button to your browser's bookmarks bar (Ctrl+Shift+B shows the bar).</li>
       <li>On any Amazon, Harbor Freight, AutoZone… product page, click the bookmark.</li>
       <li>Pick the car and part in the little window; the item lands on that car's shopping list with its name, price, picture and link.</li></ol>`;
 }
@@ -248,7 +248,7 @@ export function renderShopping(el, t) {
       ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(PSTATUS[p.status] || '')} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
       ${pjCount.none ? `<button class="btn sm ${pjOn.has('none') ? 'primary' : ''}" data-pjf="none">No project <span class="faint">${pjCount.none}</span></button>` : ''}
       ${pjOn.size === 1 && !pjOn.has('none') ? `<span class="small faint">Items you add now go on ${esc(ws.project(t.pjs[0]).title)}.</span>` : ''}</div>` : ''}
-    <table class="stable"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table>
+    <div class="tbl-wrap"><table class="stable shop-table"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table></div>
     ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
   const fq = () => $('#fq', el).value.trim();
   const form = $('#shopadd', el), look = $('#sa-look', el);
@@ -334,12 +334,12 @@ export function renderShopping(el, t) {
   for (const s of items) {
     const tr = h(`<tr class="${esc(s.status)}">
       <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
-      <td><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-      <td class="for"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
-      <td>${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
-      <td><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
-      <td><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
-      <td><select data-k="status"><option value="need">To buy</option><option value="ordered">Ordered</option><option value="have">Have it</option></select>${shared && s.status !== 'need' ? `<div class="buyer">${buyerSel(s.buyer || '', 'data-k="buyer" title="Who bought it"')}</div>` : ''}</td>
+      <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
+      <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
+      <td data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
+      <td data-l="Price"><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
+      <td data-l="Qty"><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
+      <td data-l="Status"><select data-k="status"><option value="need">To buy</option><option value="ordered">Ordered</option><option value="have">Have it</option></select>${shared && s.status !== 'need' ? `<div class="buyer">${buyerSel(s.buyer || '', 'data-k="buyer" title="Who bought it"')}</div>` : ''}</td>
       <td style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
         <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>

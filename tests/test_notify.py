@@ -132,6 +132,11 @@ class Due(unittest.TestCase):
         s = self.st({"miles": 3000, "start": {"date": "", "mileage": 100000}}, mileage="103,412")
         self.assertEqual((s["st"], s["leftMi"]), ("overdue", -412))
         self.assertIn("412 mi over", notify.due_text(s))
+        # miles to go but the date has passed: only the late part is said (same as dueText in ui/maint.js)
+        s = self.st({"miles": 30000, "months": 24, "start": {"date": day(-1065), "mileage": 80000}}, mileage="103412")
+        self.assertEqual((s["st"], notify.due_text(s)), ("overdue", f"{-s['leftDays']} days late"))
+        s = self.st({"miles": 30000, "months": 24, "start": {"date": day(-30), "mileage": 80000}}, mileage="90000")
+        self.assertEqual(notify.due_text(s), "in 20,000 mi or in 23 months")
         self.assertEqual(self.st({"months": 6, "start": {"date": day(-200), "mileage": ""}})["st"], "overdue")
         self.assertEqual(self.st({"months": 6, "start": {"date": day(-170), "mileage": ""}})["st"], "soon")
         # the newest done history entry that counts for it wins over the start

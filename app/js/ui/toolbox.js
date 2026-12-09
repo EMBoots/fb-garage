@@ -63,7 +63,8 @@ function items() {
   }
   for (const p of spares()) {
     if (p.state !== 'spare') continue;
-    const loc = toolbox.loc(p.place) ? p.place : null;
+    // no place yet (the old shelf flag) = it's in the car owner's garage: yours when you own the car
+    const loc = toolbox.loc(p.place) ? p.place : !p.place && garage.cars?.find(c => c.id === p.car)?.role === 'owner' ? toolbox.home?.id || null : null;
     out.push({ key: `p:${p.car}:${p.id}`, type: 'part', x: p, name: p.name, loc, bin: p.bin || '', can: p.can });
   }
   return out;

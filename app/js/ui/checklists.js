@@ -128,7 +128,7 @@ export function renderChecklist(el, t) {
   if (isDiag(c)) return renderDiag(el, t, c);
   const done = c.items.filter(i => i.done).length;
   el.innerHTML = `<div class="ck">
-    <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(c.title)}"><button class="btn primary" id="cgm" title="Full screen, one step at a time, big buttons; keeps the screen on">${I.full} Garage mode</button><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn" id="cprint" title="A printable sheet with the steps, parts and notes">Print</button><button class="btn danger" id="cdel">Delete</button></div>
+    <div class="row" style="flex-wrap:wrap;row-gap:6px"><input class="title" value="${esc(c.title)}"><button class="btn primary" id="cgm" title="Full screen, one step at a time, big buttons; keeps the screen on">${I.full} Garage mode</button><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn" id="cprint" title="A printable sheet with the steps, parts and notes">Print</button><button class="btn danger" id="cdel">Delete</button></div>
     <div class="row small" style="margin-top:6px">
       <span>Part</span><span id="cpart" class="ck-part"></span>
       <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>

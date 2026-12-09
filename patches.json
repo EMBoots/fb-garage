@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-09-cleanup",
+    "date": "2026-12-09",
+    "text": "Small Peeg cleanup update. Went through pretty much every page and fixed a bunch of little stuff: tables don't shove the page sideways anymore, maintenance and the shopping list turn into cards when the screen is narrow so the buttons are actually reachable, the viewport buttons don't get cut off, overdue maintenance just says how late it is, and a bunch of wording got cleaned up. Also, search got a glow up: hit / anywhere and it pops up in the middle of the screen kind of like Spotlight on a Mac, with a top hit, a little preview of whatever you're on, your recent stuff, and every page and board right there. Just start typing to jump somewhere (stuff like \"mpg\" or \"dealer\" works too). Otherwise nothing new to learn, it should just feel less janky."
+  },
+  {
     "id": "2026-12-09-glovebox-quotes",
     "date": "2026-12-09",
     "text": "Peeg update: couple new things. Every car has a Glovebox now for all the stuff that's normally stuffed in with the owner's manual, like the radio code, key code, paint code, warranty and insurance info, plus little how-tos like resetting the oil light or setting the clock. There's also a quote checker: paste or snap a picture of a shop or dealer quote and it goes line by line against your service history, maintenance schedule, recalls and the labor times, and calls out the usual upsells. Basically a dealership BS detector. And Peeg Wrapped is coming at the end of 2027, so keep logging stuff."

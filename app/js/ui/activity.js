@@ -33,8 +33,11 @@ export function actOpen(e) {
 }
 export function actRows(list) {
   return list.map((e, i) => {
-    const [icon, what] = ACT_KIND[e.kind] || ['page', e.kind];
-    return `<div class="li li-col act-row" data-i="${i}"><span>${ic(icon)}<b style="font-weight:500">${esc(youOr(e.user))}</b> ${esc(ACT_VERB[e.action] || e.action)} ${esc(what)} <span class="act-t">${esc(e.title || '')}</span>${e.detail ? ` <span class="faint">(${esc(e.detail)})</span>` : ''}</span>
+    const [icon, kindWord] = ACT_KIND[e.kind] || ['page', e.kind];
+    let title = e.title || '', what = kindWord;
+    // a title that already starts with the kind ("Fill-up 12 gal at …") doesn't need it twice
+    if (title.toLowerCase().startsWith(kindWord.toLowerCase())) { what = ''; title = title[0].toLowerCase() + title.slice(1); }
+    return `<div class="li li-col act-row" data-i="${i}"><span>${ic(icon)}<b style="font-weight:500">${esc(youOr(e.user))}</b> ${esc(ACT_VERB[e.action] || e.action)}${what ? ' ' + esc(what) : ''} <span class="act-t">${esc(title)}</span>${e.detail ? ` <span class="faint">(${esc(e.detail)})</span>` : ''}</span>
       <span class="sub">${esc(timeAgo(e.at))}${e.n > 1 ? ` · ${e.n} saves` : ''}</span></div>`;
   }).join('');
 }

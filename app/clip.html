@@ -127,7 +127,7 @@
       };
       if (!body.name) return alert('Give it a name first');
       const r = await fetch(`/api/cars/${carSel.value}/inbox`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Garage': '1' }, body: JSON.stringify(body) });
-      if (!r.ok) { alert('Could not add: ' + (await r.text())); return; }
+      if (!r.ok) { alert('Couldn’t add it: ' + (await r.text())); return; }
       app.innerHTML = `<div class="done"><b>✓ Added</b>${esc(garage.cars.find(c => c.id === carSel.value).name)} · shopping list<br><a class="btn" href="/">Open Peeg</a></div>`;
       if (window.opener) setTimeout(() => window.close(), 1200);
     };

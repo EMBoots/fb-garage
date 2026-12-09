@@ -42,7 +42,7 @@ export function renderNote(el, t) {
   const mode = t.mode || store.get('noteMode', 'split');
   el.innerHTML = `<div class="editor">
     <div class="editor-head">
-      <div class="row" style="flex-wrap:nowrap"><input class="title" value="${esc(n.title)}" placeholder="Title">
+      <div class="row" style="flex-wrap:wrap;row-gap:6px"><input class="title" value="${esc(n.title)}" placeholder="Title">
         <div class="grp" id="nmode"><button data-m="edit">Edit</button><button data-m="split">Split</button><button data-m="read">Read</button></div>
         <button class="hbtn${n.pinned ? ' on' : ''}" id="npin" title="${n.pinned ? 'Unpin' : 'Pin to top'}">${I.pin}</button>
         <button class="hbtn" id="ndel" title="Delete note">${I.trash}</button></div>

@@ -5,7 +5,7 @@ import { PART_BY_ID } from '../parts.js';
 import { Toolbox } from '../toolbox.js';
 import { $, $$, I, buyerSel, canEdit, car, carPeople, chip, closeTab, debounce, esc, fmtMoney, garage, h, ic, isPhone, mBadge, manual, me, money, openTab, pname, renderTabs, selectPart, setLeft, setPane, showTab, spentSplit, state, store, timeAgo, toast, toolbox, ws, youOr } from '../main.js';
 import { ckSum, newTroubleshooting, openChecklist } from './checklists.js';
-import { STATUS, colSpent, fmtDate, fmtStamp, openHistory } from './history.js';
+import { STATUS, colSpent, costText, fmtDate, fmtStamp, openHistory } from './history.js';
 import { jobSheetDialog, projectSheet } from './jobsheet.js';
 import { bindWikiLinks, openNote, renderMarkdown } from './notes.js';
 import { openPage } from './pages.js';
@@ -207,7 +207,7 @@ export function renderProject(el, t) {
   const expBtn = (k) => `<button class="hbtn pj-exp${exp.has(k) ? ' open' : ''}" data-exp="${esc(k)}" title="${exp.has(k) ? 'Collapse' : 'Expand'}">▸</button>`;
   const expBody = (k) => exp.has(k) ? `<div class="pj-detail" data-detail="${esc(k)}"></div>` : '';
   el.innerHTML = `<div class="hist pj">
-    <div class="row" style="flex-wrap:nowrap"><input class="title pj-title" value="${esc(p.title)}" placeholder="Project name">
+    <div class="row" style="flex-wrap:wrap;row-gap:6px"><input class="title pj-title" value="${esc(p.title)}" placeholder="Project name">
       ${p.status === 'done' ? '<button class="btn" data-a="reopen">Reopen</button>' : '<button class="btn primary" data-a="done">Mark done</button>'}
       <button class="btn" data-a="board">Board</button><button class="btn" data-a="print" title="A printable sheet with the steps, parts, part numbers and tools">Job sheet</button><button class="btn danger" data-a="del">Delete</button></div>
     <div class="pj-fields">
@@ -218,7 +218,7 @@ export function renderProject(el, t) {
     </div>
     <label class="pj-goal">Goal: what “done” looks like<textarea class="field" data-f="goal" data-size="pj-goal" rows="3" placeholder="e.g. All four brake lines replaced with stainless, system bled, pedal firm, no pull under hard braking.">${esc(p.goal || '')}</textarea></label>
     <div class="progress" style="height:6px;margin:12px 0 4px"><div style="width:${s.pct * 100}%"></div></div>
-    <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> · ${s.stepsDone} of ${s.steps} steps done · ${s.have} of ${s.items} parts in hand` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
+    <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> ${s.steps ? ` · ${s.stepsDone} of ${s.steps} steps done` : ''}${s.items ? ` · ${s.have} of ${s.items} parts in hand` : ''}` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
     ${spentSplit(s.spentBy, true)}
     <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
     <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
@@ -237,7 +237,7 @@ export function renderProject(el, t) {
     <div class="pj-sec"><div class="pj-sec-h">${I.notes} Notes <span class="faint">${L.notes.length}</span><span class="spacer"></span>${linkSel('notes', 'note')}<button class="btn sm" data-a="newnote">+ New note</button></div>
       ${L.notes.map(n => `<div class="pj-row">${expBtn('note:' + n.id)}<span class="grow" data-open="note:${esc(n.id)}">${ic('notes')}${esc(n.title)}</span><span class="small">${timeAgo(n.updated)}</span>${unl('notes', n.id)}</div>${expBody('note:' + n.id)}`).join('') || '<div class="empty">No notes yet.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.history} Work logged <span class="faint">${L.history.length}</span><span class="spacer"></span>${linkSel('history', 'entry')}<button class="btn sm" data-a="log">+ Log a job</button></div>
-      ${L.history.map(e => `<div class="pj-row"><span class="grow" data-open="hist:${esc(e.id)}">${esc(e.title || '(untitled job)')}</span><span class="small">${esc(fmtDate(e.date))}${e.cost ? ' · ' + esc(e.cost) : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status] || e.status) : ''}</span>${unl('history', e.id)}</div>`).join('') || '<div class="empty">Nothing logged yet. Jobs logged here also go in the service history.</div>'}</div>
+      ${L.history.map(e => `<div class="pj-row"><span class="grow" data-open="hist:${esc(e.id)}">${esc(e.title || '(untitled job)')}</span><span class="small">${esc(fmtDate(e.date))}${e.cost ? ' · ' + esc(costText(e.cost)) : ''}${e.status !== 'done' ? ' · ' + esc(STATUS[e.status] || e.status) : ''}</span>${unl('history', e.id)}</div>`).join('') || '<div class="empty">Nothing logged yet. Jobs logged here also go in the service history.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">Progress log</div>
       <div class="tl-actions" style="margin:0 0 6px"><input class="field" id="pjlog" placeholder="What happened? e.g. Front lines done; rears need a flaring tool"><button class="btn sm" data-a="addlog">Add update</button></div>
       <div class="tl-log" style="border:none;padding:0">${[...(p.log || [])].reverse().map(l => `<div><span class="faint">${esc(fmtStamp(l.at))}</span> ${esc(l.text)}</div>`).join('') || '<span class="faint">No updates yet.</span>'}</div></div>
