@@ -29,6 +29,9 @@ import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, renderP
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
+import { gloveHits, openGlovebox, renderGlovebox } from './ui/glovebox.js';
+import { openQuotes, renderQuotes } from './ui/quotes.js';
+import { openWrapped, wrappedNudge, wrappedYear } from './ui/wrapped.js';
 
 
 // ================================================================ helpers
@@ -143,6 +146,9 @@ export const I = {
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/></svg>',
   key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>',
+  glovebox: '<svg viewBox="0 0 24 24"><path d="M3 8.5h18l-1.5 10h-15z"/><path d="M3.8 12.5h16.4M10 15.5h4"/><path d="M6 8.5 7.5 5h9L18 8.5"/></svg>',
+  bs: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 7.5h6M9 11h4"/><circle cx="13.5" cy="15.5" r="2.3"/><path d="m15.2 17.2 1.8 1.8"/></svg>',
+  wrapped: '<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="1"/><path d="M3 10h18M12 10v10M12 10c-1.5-4-6.5-4.5-6.5-2 0 1.5 3 2 6.5 2 3.5 0 6.5-.5 6.5-2 0-2.5-5-2-6.5 2"/></svg>',
 };
 // a line icon inline with text (lists, rows, buttons); k = a key of I
 export const ic = (k) => `<span class="li-ic">${I[k] || ''}</span>`;
@@ -256,6 +262,7 @@ async function boot() {
   await switchCar(garage.cars.some(c => c.id === want) ? want : (garage.active || garage.cars[0].id), { initial: true });
   if (qs.get('open') === 'maint') openMaint();
   if (dc) openNotify();
+  setTimeout(wrappedNudge, 1500);   // Peeg Wrapped is out (December / January from 2027): say so once
   setInterval(pullInbox, 5000);
   window.addEventListener('focus', pullInbox);
 }
@@ -393,7 +400,7 @@ function refreshAfterChange(remote, quiet = false) {
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox', 'glovebox', 'quotes'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -427,7 +434,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'glovebox', 'quotes'].includes(t.type);
 }
 export function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -775,6 +782,7 @@ function openMenu(name, anchor) {
       { label: 'Projects board', go: openProjects },
       { label: 'Quick items', go: () => { setLeft('quick'); if (document.body.classList.contains('left-off')) togglePanel('left'); if (isPhone()) setPane('left'); } },
       { label: 'Toolbox', go: () => openToolbox() },
+      ...(car ? [{ label: 'Glovebox', go: () => openGlovebox() }, { label: 'Quote checker', go: () => openQuotes() }] : []),
       ...(car ? [{ label: 'Activity…', go: openActivity }, { label: `Trash${ws?.trash.length ? ` <span class="faint">(${ws.trash.length})</span>` : ''}…`, go: openTrash }] : []),
       { sep: 1 },
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
@@ -783,6 +791,8 @@ function openMenu(name, anchor) {
       { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
       { label: 'Change password…', go: changePassword },
       { label: 'Notifications…', go: openNotify },
+      ...(wrappedYear() ? [{ label: `${ic('wrapped')}Peeg Wrapped ${wrappedYear()}`, go: () => openWrapped(wrappedYear()) }]
+        : me.admin ? [{ label: `${ic('wrapped')}Preview Peeg Wrapped ${new Date().getFullYear()}`, go: () => openWrapped(new Date().getFullYear(), true) }] : []),
       ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),
       { sep: 1 },
       { label: 'Sign out', go: signOut },
@@ -1787,6 +1797,8 @@ function tabInfo(t) {
   if (t.type === 'fuel') return [I.fuel, 'Fuel & mileage'];
   if (t.type === 'spend') return [I.coin, 'Spending'];
   if (t.type === 'codes') return [I.code, 'Trouble codes'];
+  if (t.type === 'glovebox') return [I.glovebox, 'Glovebox'];
+  if (t.type === 'quotes') return [I.bs, 'Quote checker'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
   if (t.type === 'section') return [I.folder, t.title];
@@ -1830,7 +1842,7 @@ export function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
   ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, accounts: renderAccounts, maint: renderMaint, recalls: renderRecalls,
-    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes })[t.type](el, t);
+    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes })[t.type](el, t);
 }
 
 // ================================================================ modal
@@ -1878,11 +1890,12 @@ function bindGlobalSearch() {
     const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4)
       .map(n => ({ html: `${esc(n.title)}<small>Note · ${esc(stripMd(n.body).slice(0, 80))}</small>`, go: () => openNote(n.id) }));
     const secs = manual.findNodes(q, 6).map(e => ({ html: `${esc(e.t)} ${mBadge(e.m)}<small>${esc(e.path.slice(0, -1).join(' › '))}</small>`, go: () => openNode(e.m, e.node, e.path) }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Service history', hist]]);
+    const glove = gloveHits(ql).slice(0, 4).map(x => ({ html: `${esc(x.title)}<small>Glovebox${x.secret || !x.value ? '' : ' · ' + esc(String(x.value).slice(0, 40))}</small>`, go: () => openGlovebox() }));
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist]]);
     const fts = await manual.search(q).catch(() => []);
     if (my !== seq) return;
     const ft = fts.slice(0, 8).map(r => ({ html: `${esc(r.title)} ${mBadge(r.m)}<small>${r.snippet.replace(/<(?!\/?mark>)[^>]*>/g, '')}</small>`, go: () => openPage(r.m, r.p, r.title) }));
-    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Service history', hist], ['Manual text', ft]]);
+    draw([['Parts', parts], ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist], ['Manual text', ft]]);
   }, 180);
   inp.oninput = run;
   inp.onfocus = run;

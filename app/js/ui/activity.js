@@ -1,6 +1,8 @@
 // activity: split out of main.js (owner request 38); shared helpers and state come from main.js
 import { $, $$, api, car, closeModal, esc, ic, openModal, timeAgo, ws, youOr } from '../main.js';
 import { openFuel } from './fuel.js';
+import { openGlovebox } from './glovebox.js';
+import { openQuotes } from './quotes.js';
 import { openChecklist } from './checklists.js';
 import { openHistory } from './history.js';
 import { openMaint } from './maint.js';
@@ -13,7 +15,8 @@ import { openTrash } from './trash.js';
 // ---------------------------------------------------------------- Activity on a car (owner request 37)
 // The server works out who added / changed / deleted what from each save (GET /api/cars/<id>/activity, newest first).
 const ACT_KIND = { notes: ['notes', 'note'], checklists: ['checklists', 'checklist'], shopping: ['shopping', 'shopping item'], history: ['history', 'history entry'],
-  projects: ['projects', 'project'], schedule: ['maint', 'maintenance item'], photos: ['camera', 'photo'], fuel: ['fuel', 'fill-up'] };
+  projects: ['projects', 'project'], schedule: ['maint', 'maintenance item'], photos: ['camera', 'photo'], fuel: ['fuel', 'fill-up'],
+  glovebox: ['glovebox', 'glovebox entry'], quotes: ['bs', 'quote check'] };
 const ACT_VERB = { added: 'added', changed: 'changed', deleted: 'deleted', restored: 'put back' };
 export function actOpen(e) {
   if (e.action === 'deleted') return openTrash();
@@ -24,6 +27,8 @@ export function actOpen(e) {
   if (e.kind === 'shopping') return openShopping();
   if (e.kind === 'schedule') return openMaint();
   if (e.kind === 'fuel') return openFuel();
+  if (e.kind === 'glovebox') return openGlovebox();
+  if (e.kind === 'quotes') return openQuotes(ws.quote(e.id) ? e.id : null);
   if (e.kind === 'photos') { const x = ws.photos.find(y => y.id === e.id); if (x) photoViewer([x], 0); }
 }
 export function actRows(list) {

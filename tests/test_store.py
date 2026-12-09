@@ -95,6 +95,16 @@ class Workspace(unittest.TestCase):
         self.assertEqual(rev, 2)
         self.assertEqual(sorted(n["id"] for n in merged["notes"]), ["a", "b"])
 
+    def test_glovebox_and_quotes_merge(self):
+        """request 45: the glovebox and the quote checker are collections like the others (merged, in the activity feed)"""
+        g = dict(note("g1", "Radio code"), kind="radio", value="4831", secret=True)
+        store.put_workspace("owner", self.cid, {"glovebox": [g]}, 0)
+        _, merged = store.put_workspace("friend", self.cid, {"quotes": [dict(note("q1", "Dealer quote"), lines=[])]}, 0)
+        self.assertEqual([x["value"] for x in merged["glovebox"]], ["4831"])
+        self.assertEqual([x["id"] for x in merged["quotes"]], ["q1"])
+        kinds = {e["kind"] for e in store.get_activity(self.cid)}
+        self.assertTrue({"glovebox", "quotes"} <= kinds, kinds)
+
     def test_newest_edit_wins(self):
         store.put_workspace("owner", self.cid, {"notes": [note("a", "new", 5)]}, 0)
         _, merged = store.put_workspace("friend", self.cid, {"notes": [note("a", "old", -5)]}, 0)

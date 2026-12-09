@@ -178,6 +178,24 @@ class Smoke(unittest.TestCase):
         self.assertEqual((feed[0]["user"], feed[0]["action"], feed[0]["title"]), ("tester", "added", "Smoke note"))
         self.assertEqual(self.call(self.client(), "GET", f"/api/cars/{cid}/activity")[0], 401)
 
+    def test_wrapped_route(self):
+        """request 45: Peeg Wrapped is out in December / January from 2027; an admin can preview any year"""
+        import wrapped
+        c = self.login()
+        st, me, _ = self.call(c, "GET", "/api/me")
+        self.assertEqual(st, 200)
+        self.assertEqual(me["wrapped"], wrapped.current_year())
+        year = wrapped.current_year() or 2026
+        if not wrapped.current_year():
+            st, j, _ = self.call(c, "GET", f"/api/wrapped?year={year}")
+            self.assertEqual(st, 403, j)
+        st, j, _ = self.call(c, "GET", f"/api/wrapped?year={year}&preview=1&tz=300")
+        self.assertEqual(st, 200, j)
+        self.assertEqual((j["year"], j["user"]), (year, "tester"))
+        self.assertIn("persona", j)
+        self.assertEqual(self.call(c, "GET", "/api/wrapped?year=abc")[0], 400)
+        self.assertEqual(self.call(self.client(), "GET", f"/api/wrapped?year={year}")[0], 401)
+
     def test_invite_flow(self):
         admin = self.login()
         st, j, _ = self.call(admin, "POST", "/api/admin/invites", {"roles": [], "days": 7, "note": "smoke"})

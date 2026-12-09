@@ -32,7 +32,7 @@ _lock = threading.RLock()
 USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
 CAR_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 ROLES = ("edit", "view")
-COLLECTIONS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos", "trash", "fuel")
+COLLECTIONS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos", "trash", "fuel", "glovebox", "quotes")
 SESSION_DAYS = 30
 
 DEFAULT_CAR = {
@@ -805,7 +805,7 @@ def put_workspace(user, car_id, doc, base_rev):
 # within ACTIVITY_MERGE seconds updates their last entry (n = how many saves) instead of adding one per keystroke.
 ACTIVITY_MAX = 500
 ACTIVITY_MERGE = 30 * 60
-ACTIVITY_KINDS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos", "fuel")
+ACTIVITY_KINDS = ("notes", "checklists", "shopping", "history", "projects", "schedule", "photos", "fuel", "glovebox", "quotes")
 _SHOP_ST = {"need": "to buy", "ordered": "ordered", "have": "got it"}
 
 

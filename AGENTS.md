@@ -72,6 +72,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Shared threads** (request 44): `cars[carId]` in notify.json. A car with one `on` gets its reminders in that thread (`_run_shared`,
   keys `@car|item` in `sent` / `snooze`) and is skipped in each person's own pass; confirmations / examples for it go there too
   (`_send_to(…, car)`). Members = `_members` (can open the car, linked, mode not off), brought up to date before each post (`_sync_members`).
+- **Glovebox / quote checker / Peeg Wrapped** (request 45): `ws.glovebox` (`ui/glovebox.js`) and `ws.quotes` (`ui/quotes.js`, the
+  "dealership BS checker": it only reads the car's data and the manual, it never contacts a shop) are workspace collections. Peeg Wrapped
+  is `wrapped.py` + `/api/wrapped` + `ui/wrapped.js`: worked out on request, nothing stored; out in December / January from 2027
+  (`wrapped.FIRST`, `GARAGE_WRAPPED_TODAY` fakes the date on a scratch server); a new stat goes in `compute()` and a card in `cards()`.
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
   can be deleted / should show in the activity feed (`fuel` is the latest example).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

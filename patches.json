@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-09-glovebox-quotes",
+    "date": "2026-12-09",
+    "text": "Peeg update: couple new things. Every car has a Glovebox now for all the stuff that's normally stuffed in with the owner's manual, like the radio code, key code, paint code, warranty and insurance info, plus little how-tos like resetting the oil light or setting the clock. There's also a quote checker: paste or snap a picture of a shop or dealer quote and it goes line by line against your service history, maintenance schedule, recalls and the labor times, and calls out the usual upsells. Basically a dealership BS detector. And Peeg Wrapped is coming at the end of 2027, so keep logging stuff."
+  },
+  {
     "id": "2026-12-08-shared-threads",
     "date": "2026-12-08",
     "text": "Peeg update: shared cars can have a shared maintenance thread now. Hit \"Make a shared thread\" on the car's Maintenance page and everyone the car's shared with gets thrown in one thread, and when something's due it tags whoever has that item's bell on. Mark done and Snooze work for everybody in there, so no more doubling up on the same oil change."

@@ -48,6 +48,7 @@ export function photoWhere(x) {
     const c = ws.checklist(x.checklist), st = c?.items?.find(i => i.id === x.step);
     return c ? `${c.title}${st ? ' › ' + st.text.slice(0, 60) : ''}` : 'a deleted checklist';
   }
+  if (x.glove) return ws.glove(x.glove) ? 'Glovebox: ' + ws.glove(x.glove).title : 'a deleted glovebox entry';
   return '';
 }
 export function photoViewer(list, i, onChange = () => {}) {

@@ -42,6 +42,7 @@ import fun
 import backup
 import locations
 import notify
+import wrapped
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -1470,7 +1471,16 @@ class Handler(SimpleHTTPRequestHandler):
         if not u.path.startswith("/api/"):
             return SimpleHTTPRequestHandler.do_GET(self)
         if u.path == "/api/me":
-            return self.send_json({"user": user, "admin": store.is_admin(user), "perms": sorted(store.permissions(user)), "login": True})
+            return self.send_json({"user": user, "admin": store.is_admin(user), "perms": sorted(store.permissions(user)), "login": True,
+                                   "wrapped": wrapped.current_year()})
+        if u.path == "/api/wrapped":   # ?year=&tz=&preview=1 → Peeg Wrapped (owner request 45; out December - January from 2027)
+            try:
+                year, tz = int(q.get("year") or 0), max(-900, min(900, int(q.get("tz") or 0)))
+            except ValueError:
+                return self.send_json({"error": "bad year"}, 400)
+            if not wrapped.available(year) and not (q.get("preview") == "1" and store.is_admin(user) and 2000 <= year <= 2100):
+                return self.send_json({"error": f"Peeg Wrapped starts with {wrapped.FIRST}" if year < wrapped.FIRST else f"Peeg Wrapped {year} comes out in December {year}"}, 403)
+            return self.send_json(wrapped.compute(user, year, tz))
         if u.path == "/api/toolbox":   # this person's tools (all their cars) + tools others share with them
             return self.send_json(dict(store.get_toolbox(user), shared=store.shared_tools(user)))
         if u.path == "/api/toolbox/rev":
