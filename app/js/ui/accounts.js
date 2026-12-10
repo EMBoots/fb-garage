@@ -1,7 +1,7 @@
 // accounts: signing out, changing your password, and (admins) the Accounts page (owner request 40: a doc tab instead of the old
 // Manage accounts dialog). Sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; a person opens in the Properties
 // panel (Details tab) with their roles, what they can do, a password form, admin rights, recent sign-ins and Delete.
-import { $, $$, I, api, closeModal, esc, h, inspect, inspector, me, openModal, openTab, panel, renderDoc, setGarage, state, toast, toolbox, ws } from '../main.js';
+import { $, $$, I, api, closeModal, esc, h, inspect, inspector, me, openModal, openTab, panel, renderDoc, setGarage, state, timeAgo, toast, toolbox, ws } from '../main.js';
 import { fmtSize } from './manuals.js';
 import { drawDiscord } from './notify.js';
 
@@ -78,13 +78,31 @@ export function renderAccounts(el, t) {
 }
 
 // ---------------------------------------------------------------- People
+// Presence (owner request 50): `online` = Peeg open in front of them in the last 2 minutes (open tabs check in every 8 s), `lastEdit` =
+// the last change they saved and on which car. The line above the table is the "can I update now?" check; the page refreshes itself.
+const REFRESH_MS = 20000;
+const newest = (...isos) => isos.filter(Boolean).sort().pop() || null;
+const lastActive = (u) => newest(u.lastActive, u.lastSeen, u.lastLogin?.at);
+const editText = (e) => e ? `${timeAgo(e.at)}${e.carName ? ' · ' + e.carName : ''}` : '';
+function liveLine() {
+  const others = ACC.users.filter(u => u.user !== me.user);
+  const on = others.filter(u => u.online);
+  const last = others.filter(u => u.lastEdit).sort((a, b) => b.lastEdit.at.localeCompare(a.lastEdit.at))[0];
+  const names = on.map(u => esc(u.user));
+  const who = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
+  const recent = last && Date.now() - new Date(last.lastEdit.at) < 10 * 60000;
+  return `<div class="acc-live${on.length ? ' on' : ''}${on.length || recent ? ' warn' : ''}"><span class="acc-dot"></span><span><b>${on.length ? `${who} ${on.length === 1 ? 'is' : 'are'} on Peeg now` : 'Nobody else is on Peeg right now'}</b>
+    <span class="faint">${last ? ` · last edit ${esc(timeAgo(last.lastEdit.at))} by ${esc(last.user)}${last.lastEdit.carName ? ' on ' + esc(last.lastEdit.carName) : ''}` : ' · no edits by anyone else yet'}</span></span>
+    <span class="acc-ok small">${on.length ? 'Wait to update if you can' : recent ? 'Someone edited in the last 10 minutes' : 'Good time to update'}</span></div>`;
+}
 async function drawPeople(box, t, redraw) {
   await load();
   const roleName = (id) => ACC.rd.roles.find(r => r.id === id)?.name || id;
   const q = (t.q || '').toLowerCase();
   const xs = ACC.users.filter(u => !q || `${u.user} ${u.display || ''}`.toLowerCase().includes(q));
   const open = ACC.invites.filter(x => !x.used && x.expires >= Date.now() / 1000).length;
-  box.innerHTML = `<div class="shop-summary">
+  clearTimeout(drawPeople.timer);
+  box.innerHTML = `${liveLine()}<div class="shop-summary">
       <div class="stat"><b>${ACC.users.length}</b><span>${ACC.users.length === 1 ? 'person' : 'people'}</span></div>
       <div class="stat"><b>${ACC.users.filter(u => u.admin).length}</b><span>admin${ACC.users.filter(u => u.admin).length === 1 ? '' : 's'}</span></div>
       <div class="stat"><b>${ACC.rd.roles.length}</b><span>roles</span></div>
@@ -92,11 +110,12 @@ async function drawPeople(box, t, redraw) {
     </div>
     <div class="filters row" style="gap:6px"><input class="field" id="acc-q" placeholder="Find a person…" value="${esc(t.q || '')}" style="max-width:220px"><span class="spacer"></span>
       <button class="btn sm" data-go="invites">Invite someone…</button><button class="btn sm primary" id="acc-add">${I.plus}Add person</button></div>
-    <div class="tbl-wrap"><table class="stable acc-people"><thead><tr><th>Person</th><th>Roles</th><th class="hide-phone">Groups</th><th>Last active</th></tr></thead><tbody>${xs.map(u => `<tr data-u="${esc(u.user)}" class="${t.selUser === u.user ? 'sel' : ''}">
+    <div class="tbl-wrap"><table class="stable acc-people"><thead><tr><th>Person</th><th>Roles</th><th class="hide-phone">Groups</th><th>Last active</th><th>Last edit</th></tr></thead><tbody>${xs.map(u => `<tr data-u="${esc(u.user)}" class="${t.selUser === u.user ? 'sel' : ''}">
       <td class="name"><span class="av">${initial(u.user)}</span><b style="font-weight:500">${esc(u.user)}</b>${u.user === me.user ? ' <span class="faint">(you)</span>' : ''}${u.admin ? ' <span class="badge adm">Admin</span>' : ''}</td>
       <td>${u.admin ? '<span class="faint small">all of them</span>' : (u.roles || []).map(r => `<span class="badge">${esc(roleName(r))}</span>`).join(' ') || '<span class="faint">–</span>'}</td>
       <td class="small hide-phone">${(u.groups || []).map(g => esc(g.name)).join(', ') || '<span class="faint">–</span>'}</td>
-      <td class="small">${esc(fmtWhen(u.lastSeen || u.lastLogin?.at)) || '<span class="faint">never</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
+      <td class="small">${u.online ? '<span class="acc-on"><span class="acc-dot"></span>On now</span>' : lastActive(u) ? `<span title="${esc(fmtWhen(lastActive(u)))}">${esc(timeAgo(lastActive(u)))}</span>` : '<span class="faint">never</span>'}</td>
+      <td class="small">${u.lastEdit ? `<span title="${esc(fmtWhen(u.lastEdit.at))}">${esc(editText(u.lastEdit))}</span>` : '<span class="faint">–</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>
     <p class="small faint" style="margin-top:8px">Click a person to change their roles, password or admin rights in the Properties panel. Accounts and password hashes are stored on this server (data/accounts.json).</p>`;
   $$('[data-go]', box).forEach(b => b.onclick = (e) => { e.preventDefault(); t.sec = b.dataset.go; redraw(); });
   const qi = $('#acc-q', box);
@@ -109,6 +128,13 @@ async function drawPeople(box, t, redraw) {
     inspectPerson(tr.dataset.u, redraw);
   });
   if (state.prop === 'inspect' && inspector.key?.startsWith('acc:') && !document.activeElement?.closest?.('#props')) inspectPerson(inspector.key.slice(4), redraw, false);
+  // keep "who's on" current while this section is showing (skipped while you're typing in it or the tab is in the background)
+  const tick = () => {
+    if (!box.isConnected || t.sec !== 'people') return;
+    if (document.hidden || box.contains(document.activeElement)) { drawPeople.timer = setTimeout(tick, REFRESH_MS); return; }
+    drawPeople(box, t, redraw).catch(() => {});
+  };
+  drawPeople.timer = setTimeout(tick, REFRESH_MS);
 }
 
 function addPerson(t, redraw) {
@@ -146,7 +172,8 @@ function drawPerson(sc, name, redraw) {
   const after = async (msg) => { if (msg) toast(msg); await load(); redraw(); };
   const fail = (er) => toast(er.message);
   sc.append(h(`<div class="pp-title"><h2><span class="av">${initial(u.user)}</span><span>${esc(u.user)}</span>${u.admin ? '<span class="badge adm">Admin</span>' : ''}</h2>
-    <div class="small faint">Account since ${esc(fmtWhen(u.created) || (u.created || '').slice(0, 10) || '?')} · last active ${esc(fmtWhen(u.lastSeen || u.lastLogin?.at) || 'never')}</div></div>`));
+    <div class="small faint">Account since ${esc(fmtWhen(u.created) || (u.created || '').slice(0, 10) || '?')} · ${u.online ? '<b class="acc-on"><span class="acc-dot"></span>on Peeg now</b>' : `last active ${esc(fmtWhen(lastActive(u)) || 'never')}`}</div>
+    <div class="small faint">${u.lastEdit ? `Last edit ${esc(fmtWhen(u.lastEdit.at))}${u.lastEdit.carName ? ' on ' + esc(u.lastEdit.carName) : ''}` : 'No edits yet'}</div></div>`));
 
   // roles
   const groupRoles = ACC.groups.filter(g => g.members.includes(u.user) && (g.roles || []).length);

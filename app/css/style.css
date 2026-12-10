@@ -1295,6 +1295,13 @@ a.stat:hover { background: var(--hover); }
 .tbl-wrap { overflow-x: auto; max-width: 100%; }
 .acc-people tbody tr { cursor: pointer; }
 .acc-people td { vertical-align: middle; }
+.acc-live { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; background: var(--panel); border: 1px solid var(--line-d); border-radius: 4px; padding: 6px 10px; margin-bottom: 10px; }
+.acc-live > span:nth-child(2) { flex: 1 1 260px; min-width: 0; }
+.acc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; display: inline-block; }
+.acc-live.on .acc-dot, .acc-on .acc-dot { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 25%, transparent); }
+.acc-ok { color: var(--green); font-weight: 600; }
+.acc-live.warn .acc-ok { color: var(--orange-t); }
+.acc-on { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-weight: 600; }
 .stable tr.sel td { background: var(--sel-row); }
 .av { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 600; background: var(--widget); color: var(--text); margin-right: 6px; vertical-align: middle; flex: none; }
 .pp-title h2 .av { margin-right: 0; }

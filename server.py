@@ -1170,7 +1170,26 @@ class Handler(SimpleHTTPRequestHandler):
     def user(self):
         if not hasattr(self, "_user"):
             self._user = store.session_user(self.session_token())
+            store.note_seen(self._user)
         return self._user
+
+    # writes that don't change anyone's garage: signing in / out, blackjack, test messages, admin checks
+    NOT_EDITS = ("/api/auth/", "/api/fun", "/api/notify/test", "/api/notify/example", "/api/admin/notify/check",
+                 "/api/admin/notify/run", "/api/admin/notify/patch", "/api/admin/backups")
+
+    def note_edit(self):
+        """after a write went through: remember when this person last changed something, and on which car (Accounts page)"""
+        user = getattr(self, "_user", None)
+        if not user or self.command not in ("POST", "PUT", "DELETE"):
+            return
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/garage" or path.startswith(self.NOT_EDITS):   # /api/garage = which car is open and the order
+            return
+        m = re.match(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/", path + "/") or re.match(r"/api/locations/parts/([a-z0-9][a-z0-9_-]{0,40})/", path)
+        try:
+            store.note_edit(user, m.group(1) if m else None)
+        except OSError:
+            pass
 
     def set_cookie(self, token, max_age):
         parts = [f"{COOKIE}={token}", "Path=/", "HttpOnly", "SameSite=Lax", f"Max-Age={max_age}"]
@@ -1198,6 +1217,8 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def send_json(self, obj, code=200):
+        if code < 400:
+            self.note_edit()
         data = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1978,6 +1999,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise store.Denied("admins only")
             store.delete_user(m.group(1), user)
             notify.forget(m.group(1))
+            store.forget_presence(m.group(1))
             print(f"[auth] '{user}' deleted account '{m.group(1)}'", flush=True)
             return self.send_json({"ok": True})
         m = FILE_RE.fullmatch(u.path)

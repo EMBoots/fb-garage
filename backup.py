@@ -17,7 +17,7 @@ import store
 
 NAME_RE = re.compile(r"peeg-\d{4}-\d{2}-\d{2}-\d{6}\.zip")
 SKIP_TOP = {"backups", "uploads", "rockauto", "partsgeek", "removed-cars"}
-SKIP_FILES = {"manual.db", "manual.db-wal", "manual.db-shm", "manual.db-journal", "tree.json", "sessions.json"}
+SKIP_FILES = {"manual.db", "manual.db-wal", "manual.db-shm", "manual.db-journal", "tree.json", "sessions.json", "presence.json"}
 EVERY = 24 * 3600
 KEEP_MIN = 3
 _lock = threading.Lock()

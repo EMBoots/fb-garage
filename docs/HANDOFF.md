@@ -223,6 +223,14 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     picks when empty, Esc clears then closes, a Cancel button on phones (§7 Search). Then: "make sure that it follows the Peeg design
     language" → it's styled as a Peeg dialog, not a Mac one: header strip with a normal field, flat `--area` list and `--panel` preview
     with its own header strip, list rows with line icons, the selected row in `--sel-row` with a yellow edge, status-bar footer.
+49. **Updates without downtime + a staging site** ("an update is put into a new version on Github and applied to the docker but it's not
+    pushed to production till I check the box for that feature … spit me back a list or a prompt to send back to you for fixing").
+    Planned, then **tabled by the owner** ("for now I'll just be doing patches and what not at night"): the plan and the owner's answers
+    are in §12 item 6. Nothing was built.
+50. **"In the accounts tab … a little indicator for who is active on Peeg and when they last did any edits (just in case I patch when
+    someone is on)"** → Accounts › People: a line on top ("bob is on Peeg now · last edit 3m ago by bob on Bob's WRX" + Wait to update if
+    you can / Someone edited in the last 10 minutes / Good time to update), an On now dot in Last active, a Last edit column (when + car),
+    the same in the person's panel; the page refreshes every 20 s (`store.presence`, §5 Presence).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -309,7 +317,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Trouble codes** (Quick items): OBD-II P-codes by range + common GM OBD-I two-digit codes, causes in check order, manual hits, → troubleshooting chart | done |
 | **Spare parts**: on the Toolbox board with their car, in a location / bin (`place` / `bin`), "also fits" other cars (ticked, or the same part number on that car), Bought not put away yet (Put in / Fitted), Fitted lately (Back in the toolbox), "You already have … in <location>" on the shopping list | done |
 | **Locations** (request 40): your garage + shared places (owner or none, members, bins); Toolbox page = location cards, stats, filter row, a board of bins (drag between bins / onto a location card), Details inspector (where it is, owned by, details, also fits, projects, delete); Location settings; up to 5 per non-admin; old sharing converted once at start (`locations.migrate`) | done (scratch copy with seeded people / groups / shares; desktop, 375 px, light theme; rights checked through the API) |
-| **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
+| **Accounts page** (request 40, doc tab `accounts`): sections People / Roles / Groups / Invites / Sign-in log / Backups / Site; people table (On now, Last edit, a "good time to update?" line on top, request 50) + person inspector (roles with what each allows, what they can do, password form with Make one, Admin with a confirmation, recent sign-ins, Delete); role cards | done (desktop, 375 px) |
 | **Discord reminders** (request 41): Link Discord (OAuth `identify`), DM or a private thread per person in the alerts channel, which cars; a message when a maintenance item is due soon / overdue (weekly while overdue, 9-21 h); Mark done (odometer pop-up → history entry, mileage bump) and Snooze a week buttons; Open in Peeg (`/?car=&open=maint`); Accounts › Discord setup page | done against a stand-in Discord (unit tests + the browser: link, test DM, channel check, thread message, signed Mark done over HTTP, the deep link, 375 px); **the owner set it up on the real Discord and confirmed it works** (Dec 2026) |
 | **Fuel threads on Discord** (request 42): Notifications › Make my fuel thread, which cars; a private thread per person in the fuel channel (Accounts › Discord, empty = alerts channel) with a button per car → a form → a fill-up in the car's fuel log + odometer; answer with miles / MPG, Undo (to the trash, odometer back) and the car buttons again; daily keep-open | done against the stand-in (unit tests; signed form submits over HTTP → the Fuel page, Undo, an open tab following the odometer both ways; 375 px); **not yet against the real Discord** |
 | **Discord reminders per item** (request 43): a bell per row on the Maintenance page and Remind me on Discord in the item's form (on for new items while your reminders are on); a confirmation when turned on (when it's next due); Send an example (the item's reminder with Mark done / Snooze greyed out); Notifications shows N of M items per car with All / None | done against the stand-in (unit tests; the browser: bell off / on, form add + example, All / None, the page following the dialog, 375 px); **not yet against the real Discord** |
@@ -487,6 +495,12 @@ Node = `{ t: title, p?: pageNumber, c?: [Node] }`. A node with `p` but no `c` ma
   `_up_lock` *before* asking LEMON, so quick double clicks start one; a second → 429 note); the POST can't carry `X-Garage` (it's a plain
   form), so it's exempt from that check and needs `same_origin()` instead (Origin = Host, and `Sec-Fetch-Site` same-origin when sent) and a
   body ≤ 8 KB. Never fill in or guess the check word in code, never crawl or prefetch LEMON pages, never loop downloads (AGENTS.md).
+- **Presence** (request 50, store.py `note_seen` / `note_edit` / `presence`): `Handler.user()` notes every signed-in request in memory
+  (`_active`); **online** = one in the last `ONLINE_SECS` (120; open tabs poll every 8 s while shown). `send_json` notes a successful
+  POST / PUT / DELETE as an edit (`Handler.note_edit`: not `/api/auth/`, `/api/fun`, `/api/garage` (which car is open), test messages or
+  admin checks; the car from `/api/cars/<id>/…` or `/api/locations/parts/<car>/…`) in `data/presence.json` `{ user: { at, car } }`,
+  written at most every 30 s (a timer writes the rest; git-ignored, not in backups). `list_users(detail)` adds `online`, `lastActive`,
+  `lastEdit` {at, car, carName}; deleting an account drops its entry.
 - `data/logins.json`: sign-in log, `[{ at, user, ok, ip, agent, what: "sign-in"|"setup" }]`, oldest first; entries older than
   `LOGIN_LOG_DAYS` (90) are dropped on each write, at most `LOGIN_LOG_MAX` (5000). Failed tries keep the typed name. Written by
   `store.log_login` from `/api/auth/login` and `/api/auth/setup`; read by `login_log(user, limit, failed_only)` (newest first) and
@@ -937,7 +951,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 | POST | `/api/auth/setup` | public, only while there are no accounts: `{ code, user, password }` → first admin, claims legacy garage |
 | POST | `/api/auth/login` / `/api/auth/logout` | `{ user, password }`; throttled per IP and per name |
 | POST | `/api/auth/password` | `{ old, new }` (signs out other sessions) |
-| GET/POST | `/api/admin/users` | admin: list (with `lastLogin`, `lastSeen`, `groups`) / create `{ user, password, admin }` |
+| GET/POST | `/api/admin/users` | admin: list (with `lastLogin`, `lastSeen`, `groups`, `online`, `lastActive`, `lastEdit`) / create `{ user, password, admin }` |
 | PUT/DELETE | `/api/admin/users/<name>` | admin: `{ password?, admin? }` / delete (their cars go to the admin) |
 | GET | `/api/users` | names of all accounts (for the Share picker) |
 | GET/PUT | `/api/toolbox` | the signed-in person's toolbox + `shared` (tools others share with them, each with `owner`) / `{ rev, doc }` → `{ rev, merged }` |
@@ -1564,6 +1578,21 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
    - Photo attachments on notes (stored per car).
    - ~~Mobile-friendly layout~~ (done). Next: try it on a real phone; offline copies of open pages; photo attachments from the phone camera.
    - Offline vendoring of the CDN libraries.
+6. **Tabled by the owner** (don't start these without asking; each was discussed and put off):
+   - **Updates without downtime + staging** (request 49, Dec 2026; for now the owner updates at night). Today an update takes the site
+     down ~15-20 s: python is PID 1 in the container with no SIGTERM handler, so Docker waits its 10 s kill timeout, then the new
+     container starts. Plan: (1) stop cleanly on SIGTERM; a Caddy container between cloudflared and Peeg that holds and retries requests
+     during the swap (`lb_try_duration`); a "Peeg was updated, reload" note when the build changes under an open tab. Not two production
+     copies at once: data is JSON files with in-process locks, and the Discord bot would run twice. (2) A staging stack at
+     `staging.garage.frankbrown.it` on the same tunnel: its own data folder (a copy of production, refreshable), **admins only**, the
+     Discord bot posting **only in a test channel**; every push builds the image staging runs, production stays on the last published
+     release. (3) A Releases admin page: the features in the staged version with a checkbox + notes each; every new feature ships behind a
+     switch (on in staging, off in production until ticked); fixes / restyles / data changes ride with the version ("comes with this
+     version"); **Publish** is **automatic** (owner's choice: Watchtower on production + a GitHub token in Portainer moves the release);
+     **Send back** makes a prompt listing the unticked features and notes to paste to Claude. Build order: 1, then 2, then 3.
+   - **RockAuto ordering** from Peeg (request 37: "Not now").
+   - **Two-step sign-in** (request 38).
+   - **Google Drive backups** (request 38: "I can deal with that at a later date").
 
 ---
 

@@ -178,6 +178,28 @@ class Smoke(unittest.TestCase):
         self.assertEqual((feed[0]["user"], feed[0]["action"], feed[0]["title"]), ("tester", "added", "Smoke note"))
         self.assertEqual(self.call(self.client(), "GET", f"/api/cars/{cid}/activity")[0], 401)
 
+    def test_presence(self):
+        """request 50: the Accounts page shows who is on Peeg now and their last edit (not sign-ins, car switches or blackjack)"""
+        admin = self.login()
+        st, j, _ = self.call(admin, "POST", "/api/admin/users", {"user": "presence1", "password": "presence-pass-1", "admin": False})
+        self.assertEqual(st, 200, j)
+        row = lambda: next(u for u in self.call(admin, "GET", "/api/admin/users")[1] if u["user"] == "presence1")
+        self.assertEqual((row()["online"], row()["lastEdit"]), (False, None))
+        c = self.login("presence1", "presence-pass-1")
+        self.assertEqual(self.call(c, "GET", "/api/garage")[0], 200)
+        self.assertTrue(row()["online"])
+        self.assertIsNone(row()["lastEdit"], "signing in is not an edit")
+        st, car, _ = self.call(c, "POST", "/api/cars", {"name": "Presence car", "year": 2002, "make": "Subaru", "model": "Impreza"})
+        self.assertEqual(st, 200, car)
+        self.assertEqual(row()["lastEdit"]["car"], None)
+        self.assertEqual(self.call(c, "PUT", f"/api/cars/{car['id']}", {"mileage": "1000"})[0], 200)
+        e = row()["lastEdit"]
+        self.assertEqual((e["car"], e["carName"]), (car["id"], "Presence car"))
+        self.call(c, "PUT", "/api/garage", {"active": car["id"]})
+        self.assertEqual(self.call(c, "PUT", f"/api/cars/{car['id']}", {"no": 1})[0], 200)
+        self.assertEqual(self.call(admin, "DELETE", "/api/admin/users/presence1")[0], 200)
+        self.assertFalse(any(u["user"] == "presence1" for u in self.call(admin, "GET", "/api/admin/users")[1]))
+
     def test_wrapped_route(self):
         """request 45: Peeg Wrapped is out in December / January from 2027; an admin can preview any year"""
         import wrapped

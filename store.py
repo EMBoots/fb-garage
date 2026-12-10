@@ -172,7 +172,8 @@ def set_admin(name, flag):
 
 def list_users(detail=False):
     """Accounts (name, admin, display, created, roles). With `detail` (admins): `lastLogin` {at, ip, agent} = last good sign-in,
-    `lastSeen` = when one of its sign-ins was last used (to the hour), `groups` = [{id, name}]."""
+    `lastSeen` = when one of its sign-ins was last used (to the hour), `groups` = [{id, name}], and `presence()`: `online`,
+    `lastActive`, `lastEdit` {at, car, carName}."""
     out = [{"user": k, "admin": bool(v.get("admin")), "display": v.get("display", k), "created": v.get("created"),
             "roles": v.get("roles", [])}
            for k, v in sorted(_accounts()["users"].items())]
@@ -187,6 +188,83 @@ def list_users(detail=False):
             u["lastLogin"] = last.get(u["user"])
             u["lastSeen"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen[u["user"]])) if seen.get(u["user"]) else None
             u["groups"] = [{"id": g["id"], "name": g["name"]} for g in groups if u["user"] in g["members"]]
+            u.update(presence(u["user"]))
+    return out
+
+
+# ================================================================ presence (owner request 50)
+# Who is on Peeg right now and when each person last changed something, for the Accounts page ("just in case I patch when someone
+# is on"). Open tabs ask the server something every 8 s while they're showing, so a signed-in request in the last ONLINE_SECS means
+# the person has Peeg open in front of them. That part is memory only (after a restart everyone shows up again within seconds).
+# Last edits are kept in data/presence.json: { user: { at: epoch, car: carId | null } }, written at most every EDIT_SAVE_SECS.
+
+ONLINE_SECS = 120
+EDIT_SAVE_SECS = 30
+_active = {}
+_edits = None
+_edits_saved = [0.0]
+_edits_timer = [None]
+
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)) if t else None
+
+
+def _edits_doc():
+    global _edits
+    if _edits is None:
+        try:
+            doc = read_json(p("presence.json"), {})
+        except Exception:
+            doc = {}
+        _edits = {k: v for k, v in doc.items() if isinstance(v, dict) and isinstance(v.get("at"), (int, float))} if isinstance(doc, dict) else {}
+    return _edits
+
+
+def note_seen(user):
+    """a signed-in request by `user` (any page or API call)"""
+    if user:
+        _active[user] = time.time()
+
+
+def note_edit(user, car=None):
+    """`user` changed something (a write that went through); `car` = the car it was on, if any"""
+    if not user:
+        return
+    now = time.time()
+    with _lock:
+        _edits_doc()[user] = {"at": now, "car": car or None}
+        if now - _edits_saved[0] >= EDIT_SAVE_SECS:
+            _edits_saved[0] = now
+            write_json(p("presence.json"), _edits, backup=False)
+        elif not _edits_timer[0]:   # written a moment ago: write this one a little later
+            t = _edits_timer[0] = threading.Timer(EDIT_SAVE_SECS, flush_presence)
+            t.daemon = True
+            t.start()
+
+
+def flush_presence():
+    """write the last edits now (the next write would otherwise wait up to EDIT_SAVE_SECS)"""
+    with _lock:
+        _edits_timer[0] = None
+        if _edits is not None:
+            write_json(p("presence.json"), _edits, backup=False)
+            _edits_saved[0] = time.time()
+
+
+def forget_presence(user):
+    _active.pop(user, None)
+    with _lock:
+        if _edits_doc().pop(user, None) is not None:
+            write_json(p("presence.json"), _edits, backup=False)
+
+
+def presence(user):
+    seen, ed = _active.get(user), _edits_doc().get(user)
+    out = {"online": bool(seen and time.time() - seen < ONLINE_SECS), "lastActive": _iso(seen), "lastEdit": None}
+    if ed:
+        c = load_car(ed["car"]) if ed.get("car") else None
+        out["lastEdit"] = {"at": _iso(ed["at"]), "car": ed.get("car"), "carName": (c or {}).get("name") if c else None}
     return out
 
 
