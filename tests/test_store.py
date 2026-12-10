@@ -253,6 +253,26 @@ class Invites(unittest.TestCase):
             with self.assertRaises(store.Denied):
                 store.invite_info(t)
 
+class Presence(unittest.TestCase):
+    """request 50: who is on Peeg now (memory) and each person's last edit (data/presence.json)"""
+
+    def test_online_and_last_edit(self):
+        import store
+        store.forget_presence("pr-a")
+        self.assertEqual(store.presence("pr-a"), {"online": False, "lastActive": None, "lastEdit": None})
+        store.note_seen("pr-a")
+        self.assertTrue(store.presence("pr-a")["online"])
+        store._active["pr-a"] -= store.ONLINE_SECS + 1
+        self.assertFalse(store.presence("pr-a")["online"])
+        store.note_edit("pr-a", "nosuchcar")
+        e = store.presence("pr-a")["lastEdit"]
+        self.assertEqual((e["car"], e["carName"]), ("nosuchcar", None))
+        store.flush_presence()
+        self.assertIn("pr-a", store.read_json(store.p("presence.json"), {}))
+        store.forget_presence("pr-a")
+        self.assertIsNone(store.presence("pr-a")["lastEdit"])
+        self.assertNotIn("pr-a", store.read_json(store.p("presence.json"), {}))
+
 
 if __name__ == "__main__":
     unittest.main()

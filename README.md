@@ -415,7 +415,8 @@ data/notify.json                          Discord reminders: who linked which Di
 ```
 Each car has an owner and can be shared with other accounts as **Can edit** or **View only** (Car tab › Sharing).
 **Accounts** (your name › Accounts, admins) is a page with sections:
-- **People**: everyone, with their roles, last sign-in and last activity. Click a person to see them in the **Details** tab on the right:
+- **People**: everyone, with their roles, last activity and **last edit** (when, and on which car). The line on top says who is **on
+  Peeg right now** and whether it's a good time to update the site (nobody on, nothing edited in the last 10 minutes). Click a person to see them in the **Details** tab on the right:
   tick their **roles**, see **what they can do** (and which role gives it), set a password (**Make one** fills in a random one to pass on),
   make them an admin (it asks first), their recent sign-ins, and Delete. **Add person** and **Invite someone…** are at the top.
 - **Roles**: named sets of permissions, as cards showing what each allows and who has it. Permissions so far: **Add manuals**, **Remove or
