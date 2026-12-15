@@ -1,5 +1,5 @@
 // maint: split out of main.js (owner request 38); shared helpers and state come from main.js
-import { $, $$, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { $, $$, I, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 import { partPicker } from './shopping.js';
 import { overdue } from './projects.js';
@@ -23,7 +23,43 @@ const SCHED_PRESETS = [
 ];
 export const SCHED_ST = { overdue: 'Overdue', soon: 'Due soon', unknown: 'Not logged yet', ok: 'OK' };
 const SCHED_RANK = { overdue: 0, soon: 1, unknown: 2, ok: 3 };
+// ---- winter / summer tires (owner request 51). A schedule item with `season` = { winter: 'MM-DD' (the winter set goes on),
+// summer: 'MM-DD' (the summer set goes back on), on: 'winter' | 'summer' (picked by hand), at: 'YYYY-MM-DD' (when it was picked) }.
+// Each logged switch is a history entry with `tires` = the set put on; the newest of those (or the hand pick, if newer) says which set is on.
+// Due = the next switch date, or late since the last one when the wrong set is still on. notify.status does the same: keep them in step.
+export const SEASON_DEF = { winter: '11-01', summer: '04-15' };
+const otherSet = (k) => k === 'winter' ? 'summer' : 'winter';
+const md = (v, k) => /^\d\d-\d\d$/.test(v || '') && !isNaN(new Date(`2024-${v}T12:00:00`)) ? v : SEASON_DEF[k];
+/** which set should be on today (`want`), when that started (`prev`) and the next switch (`next`, `nextSet`) */
+export function seasonNow(sea = {}, today = new Date()) {
+  const marks = [];
+  for (const y of [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1]) for (const k of ['winter', 'summer']) marks.push([new Date(`${y}-${md(sea[k], k)}T12:00:00`), k]);
+  marks.sort((a, b) => a[0] - b[0]);
+  const noon = new Date(today); noon.setHours(12, 0, 0, 0);
+  const prev = marks.filter(m => m[0] <= noon).pop(), next = marks.find(m => m[0] > noon);
+  return { want: prev[1], prev: prev[0], next: next[0], nextSet: next[1] };
+}
+export function tiresOn(x) {
+  const e = ws.schedDone(x.id).find(e => e.tires === 'winter' || e.tires === 'summer');
+  const hand = x.season?.on && x.season.at ? x.season : null;
+  if (e && (!hand || (e.created || e.date || '') >= hand.at)) return e.tires;   // whichever was recorded last
+  return ['winter', 'summer'].includes(x.season?.on) ? x.season.on : null;
+}
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function seasonStatus(x) {
+  const done = ws.schedDone(x.id)[0];
+  const last = done ? { date: done.date || '', mileage: numOf(done.mileage), entry: done.id } : null;   // only logged swaps count as done
+  const on = tiresOn(x), n = seasonNow(x.season);
+  const base = { last, dueMiles: null, leftMi: null, tires: true, on };
+  if (!on) return { ...base, dueDate: null, leftDays: null, st: 'unknown', put: n.want };
+  const late = on !== n.want, d = late ? n.prev : n.next;
+  const leftDays = Math.round((d - new Date()) / 864e5);
+  return { ...base, dueDate: isoDay(d), leftDays, put: late ? n.want : otherSet(on), st: late ? (leftDays < 0 ? 'overdue' : 'soon') : leftDays <= 30 ? 'soon' : 'ok' };
+}
+const dayMonth = (v) => new Date(`2024-${v}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
 function schedStatus(x) {
+  if (x.season) return seasonStatus(x);
   const done = ws.schedDone(x.id)[0];
   const last = done ? { date: done.date || '', mileage: numOf(done.mileage), entry: done.id }
     : x.start && (x.start.date || x.start.mileage) ? { date: x.start.date || '', mileage: numOf(x.start.mileage) } : null;
@@ -43,6 +79,11 @@ function schedStatus(x) {
   return { last, dueMiles, dueDate, leftMi, leftDays, st };
 }
 export function dueText(s) {
+  if (s.tires) {
+    if (s.st === 'unknown') return 'Pick which set is on';
+    const n = s.leftDays, set = s.put === 'winter' ? 'Winter' : 'Summer';
+    return `${set} tires ${n < 0 ? `${-n} day${n === -1 ? '' : 's'} late` : n === 0 ? 'today' : n < 60 ? `in ${n} day${n === 1 ? '' : 's'}` : `in ${Math.round(n / 30.4)} months`}`;
+  }
   if (s.st === 'unknown') return s.last ? 'Set how often' : 'Log when it was last done';
   // whichever comes first: once either side is past, only the late part is said ("333 days late", not "in 6,588 mi or 333 days late")
   const out = [], late = [];
@@ -51,7 +92,7 @@ export function dueText(s) {
   if (s.leftDays != null) (s.leftDays < 0 ? late : out).push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
   return late.length ? late.join(' and ') : out.join(' or ');
 }
-const everyText = (x) => [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
+const everyText = (x) => x.season ? `Twice a year (${dayMonth(md(x.season.winter, 'winter'))} / ${dayMonth(md(x.season.summer, 'summer'))})` : [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
 /** schedule items with their status, most urgent first */
 export function schedList() {
   return ws.schedule.map(x => ({ x, s: schedStatus(x) }))
@@ -117,31 +158,42 @@ function sharedHtml(dc) {
 const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
 export function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
 function logSched(x) {
-  openHistory({ draft: { title: x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id] } });
+  const s = x.season ? schedStatus(x) : null;
+  openHistory({ draft: { title: s ? `Switched to ${s.put} tires` : x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id], ...(s ? { tires: s.put } : {}) } });
 }
+/** "On the car now" picked by hand (no history entry): for setting it up, or fixing it */
+function setTires(x, on) { ws.updateSched(x.id, { season: { ...x.season, on, at: new Date().toISOString() } }); }
 function schedForm(x = {}) {
   const f = h(`<form class="hform" autocomplete="off"><div class="hgrid">
       <label style="grid-column:span 2">What<input class="field" name="title" required value="${esc(x.title || '')}" placeholder="e.g. Oil & filter change"></label>
-      <label>Every … miles<input class="field" name="miles" inputmode="numeric" value="${esc(x.miles ?? '')}" placeholder="e.g. 5000"></label>
+      ${x.season ? `<label>Winter tires go on around<input class="field" name="swin" type="date" value="${new Date().getFullYear()}-${esc(md(x.season.winter, 'winter'))}"></label>
+      <label>Summer tires go back on around<input class="field" name="ssum" type="date" value="${new Date().getFullYear()}-${esc(md(x.season.summer, 'summer'))}"></label>
+      <label style="grid-column:span 2">On the car now<select class="field" name="son"><option value="">Not sure yet</option><option value="summer" ${tiresOn(x) === 'summer' ? 'selected' : ''}>Summer tires</option><option value="winter" ${tiresOn(x) === 'winter' ? 'selected' : ''}>Winter tires</option></select></label>
+      <label style="grid-column:span 2">Car part<span id="sf-part"></span></label>`
+      : `<label>Every … miles<input class="field" name="miles" inputmode="numeric" value="${esc(x.miles ?? '')}" placeholder="e.g. 5000"></label>
       <label>Every … months<input class="field" name="months" inputmode="numeric" value="${esc(x.months ?? '')}" placeholder="e.g. 6"></label>
       <label style="grid-column:span 2">Car part<span id="sf-part"></span></label>
       <label>Last done (before logging)<input class="field" name="sdate" type="date" value="${esc(x.start?.date || '')}"></label>
-      <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>
+      <label>at mileage<input class="field" name="smiles" inputmode="numeric" value="${esc(x.start?.mileage || '')}"></label>`}
     </div>
-    <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="Oil type and amount, filter part number…">${esc(x.notes || '')}</textarea></label>
+    <label class="hfull">Notes<textarea class="field" name="notes" rows="2" placeholder="${x.season ? 'Where the other set is kept, lug nut torque…' : 'Oil type and amount, filter part number…'}">${esc(x.notes || '')}</textarea></label>
     ${DC.v?.setUp ? `<div class="sf-dc"><label class="rl"><input type="checkbox" name="dc" ${dcOn() ? '' : 'disabled'} ${(x.id ? DC.v.on.includes(x.id) : dcOn()) ? 'checked' : ''}><span>${ic('bell')}${DC.v.shared?.on ? 'Tag me in the car\'s shared Discord thread' : 'Remind me on Discord'}
         <span class="small">${dcOn() ? 'A ping when it\'s due soon, again when it\'s overdue. Turning it on sends a confirmation.' : esc(dcHint())}</span></span></label>
       <button type="button" class="btn sm" data-a="example" ${dcOn() ? '' : 'disabled'} title="Sends you what this item's reminder looks like (its buttons greyed out)">Send an example</button></div>` : ''}
-    <p class="small faint" style="margin:0">Logging the job in the service history (<b>Log done</b>) resets it. <b>Last done (before logging)</b> is for work done before you kept records here.</p>
+    <p class="small faint" style="margin:0">${x.season ? 'The year is ignored: it comes round every year. <b>Log switch</b> records each swap in the service history and flips which set is on.' : 'Logging the job in the service history (<b>Log done</b>) resets it.'}${x.season ? '' : ' <b>Last done (before logging)</b> is for work done before you kept records here.'}</p>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${x.id ? 'Save' : 'Add'}</button></div></form>`);
   const pp = partPicker({ value: x.part || '', placeholder: 'Car part (optional)' });
   $('#sf-part', f).append(pp);
-  f.read = () => ({ title: f.title.value.trim(), miles: numOf(f.miles.value) ?? '', months: numOf(f.months.value) ?? '', part: pp.value || null, notes: f.notes.value.trim(),
-    start: f.sdate.value || numOf(f.smiles.value) != null ? { date: f.sdate.value, mileage: numOf(f.smiles.value) ?? '' } : null });
+  f.read = () => x.season
+    ? { title: f.title.value.trim(), miles: '', months: '', part: pp.value || null, notes: f.notes.value.trim(), start: null,
+      season: { winter: md(f.swin.value.slice(5), 'winter'), summer: md(f.ssum.value.slice(5), 'summer'),
+        ...(f.son.value !== (tiresOn(x) || '') ? { on: f.son.value || null, at: new Date().toISOString() } : { on: x.season.on || null, at: x.season.at || null }) } }
+    : { title: f.title.value.trim(), miles: numOf(f.miles.value) ?? '', months: numOf(f.months.value) ?? '', part: pp.value || null, notes: f.notes.value.trim(),
+    start: f.sdate.value || numOf(f.smiles.value) != null ? { date: f.sdate.value, mileage: numOf(f.smiles.value) ?? '' } : null };
   return f;
 }
 function editSched(x) {
-  openModal(x.id ? 'Edit maintenance item' : 'Add maintenance item', '<div id="sf"></div>');
+  openModal(x.season ? (x.id ? 'Winter / summer tires' : 'Add winter / summer tires') : x.id ? 'Edit maintenance item' : 'Add maintenance item', '<div id="sf"></div>');
   const f = schedForm(x);
   $('#sf').append(f);
   $('[data-a=cancel]', f).onclick = closeModal;
@@ -171,6 +223,7 @@ export function renderMaint(el, t) {
   const parts = new Set(carParts().map(p => p.id));
   const presets = SCHED_PRESETS.filter(([title, , , part]) => !have.has(title.toLowerCase()) && (!part || parts.has(part)))
     .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
+  const tirePre = !ws.schedule.some(x => x.season);
   el.innerHTML = `<div class="hist maint">
     <div class="row mt-top"><h1>Maintenance schedule · ${esc(car.name)}</h1><span class="spacer"></span>
       <button class="btn sm" id="mt-spend">${ic('coin')}Spending report</button>
@@ -186,16 +239,16 @@ export function renderMaint(el, t) {
     </div>
     ${dc ? sharedHtml(dc) : ''}
     ${rows.length ? `<div class="tbl-wrap"><table class="stable mt-table"><thead><tr><th>Item</th><th>Every</th><th>Last done</th><th>Next due</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(({ x, s }) => `<tr data-id="${esc(x.id)}">
-      <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
+      <td class="name"><b style="font-weight:500">${esc(x.title)}</b>${x.part ? ` <a href="#" class="chip-x part" data-p="${esc(x.part)}" style="padding-right:7px">${esc(pname(x.part))}</a>` : ''}${x.season ? `<div class="mt-tires">On the car now${['summer', 'winter'].map(k => `<button class="btn sm${s.on === k ? ' on' : ''}" data-tire="${k}" ${ro ? 'disabled' : ''} title="${s.on === k ? '' : `The ${k} tires are on (without logging a swap)`}">${ic(k === 'winter' ? 'snow' : 'sun')}${k === 'winter' ? 'Winter' : 'Summer'}</button>`).join('')}</div>` : ''}${x.notes ? `<div class="small faint">${esc(x.notes)}</div>` : ''}</td>
       <td class="small" data-l="Every">${esc(everyText(x))}</td>
       <td class="small" data-l="Last done">${s.last ? `${s.last.date ? esc(fmtDate(s.last.date)) : ''}${s.last.mileage != null ? `<div class="faint">${esc(s.last.mileage.toLocaleString())} mi</div>` : ''}${s.last.entry ? `<a href="#" data-h="${esc(s.last.entry)}" class="small">in history ›</a>` : '<div class="faint">before logging</div>'}` : '<span class="faint">—</span>'}</td>
       <td class="small" data-l="Next due">${s.dueDate ? esc(fmtDate(s.dueDate)) : ''}${s.dueMiles != null ? `<div class="faint">${esc(s.dueMiles.toLocaleString())} mi</div>` : ''}<div>${esc(dueText(s))}</div></td>
       <td><span class="mt-st st-${esc(s.st)}">${esc(SCHED_ST[s.st])}</span></td>
-      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.shared?.on ? (dc.on.includes(x.id) ? 'You get tagged in the shared thread: click to stop' : 'Tag me in the shared thread when it\'s due') : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log">Log done</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table></div>`
+      <td style="text-align:right;white-space:nowrap">${dc?.linked ? `<button class="btn sm mt-bell${dc.on.includes(x.id) ? ' on' : ''}" data-a="dc" ${dc.mode === 'off' ? 'disabled' : ''} title="${dc.mode === 'off' ? esc(dcHint()) : dc.shared?.on ? (dc.on.includes(x.id) ? 'You get tagged in the shared thread: click to stop' : 'Tag me in the shared thread when it\'s due') : dc.on.includes(x.id) ? 'Discord reminders on: click to turn them off' : 'Remind me on Discord'}">${ic('bell')}</button> ` : ''}${ro ? '' : `<button class="btn sm primary" data-a="log" ${x.season ? `title="Log that you swapped to the ${s.put} tires (service history)"` : ''}>${x.season ? 'Log switch' : 'Log done'}</button> <button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>`}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="faint">Nothing scheduled yet. Add the jobs you repeat, or start from the common ones below.</p>'}
     ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn primary sm" id="mt-add">+ Add an item</button></div>
-    ${presets.length ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
-      <div class="chips">${presets.map(([title, mi, mo, part], i) => `<button class="btn sm" data-pre="${i}">+ ${esc(title)} <span class="faint">${esc(everyText({ miles: mi, months: mo }))}</span></button>`).join('')}</div></div>` : ''}`}
+    ${presets.length || tirePre ? `<div class="mt-presets"><div class="small" style="margin:12px 0 5px">Common items (typical intervals for normal driving: check your owner's manual or the service manual's maintenance schedule)</div>
+      <div class="chips">${presets.map(([title, mi, mo, part], i) => `<button class="btn sm" data-pre="${i}">+ ${esc(title)} <span class="faint">${esc(everyText({ miles: mi, months: mo }))}</span></button>`).join('')}${tirePre ? `<button class="btn sm" id="mt-tires">${ic('snow')}+ Winter / summer tire swap <span class="faint">twice a year</span></button>` : ''}</div></div>` : ''}`}
   </div>`;
   $('#mt-spend', el).onclick = openSpending;
   $('#mt-rec', el).onclick = serviceRecordDialog;
@@ -215,6 +268,7 @@ export function renderMaint(el, t) {
     if (b('log')) b('log').onclick = () => logSched(x);
     if (b('dc')) b('dc').onclick = () => setDc(x, !DC.v.on.includes(x.id));
     if (b('edit')) b('edit').onclick = () => editSched(x);
+    tr.querySelectorAll('[data-tire]').forEach(bt => bt.onclick = () => { if (tiresOn(x) !== bt.dataset.tire) { setTires(x, bt.dataset.tire); renderMaint(el, t); } });
     if (b('del')) b('del').onclick = () => { ws.deleteSched(x.id); renderMaint(el, t); trashed(x.id, `“${x.title}”`); };
   });
   $$('[data-h]', el).forEach(a => a.onclick = (e) => { e.preventDefault(); openHistory({ focus: a.dataset.h }); });
@@ -224,6 +278,8 @@ export function renderMaint(el, t) {
   $$('[data-sh]', el).forEach(b => b.onclick = () => setShared(b.dataset.sh === '1', b));
   if (ro) return;
   $('#mt-add', el).onclick = () => editSched({});
+  const tb = $('#mt-tires', el);
+  if (tb) tb.onclick = () => editSched({ title: 'Winter / summer tire swap', part: parts.has('tires') ? 'tires' : null, season: { ...SEASON_DEF, on: seasonNow(SEASON_DEF).want, at: new Date().toISOString() } });
   $$('[data-pre]', el).forEach(b => b.onclick = () => {
     const [title, miles, months, part] = presets[+b.dataset.pre];
     const it = ws.addSched({ title, miles, months, part: parts.has(part) ? part : null });

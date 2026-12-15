@@ -286,7 +286,7 @@ export function renderHistory(el, t) {
     newBox.innerHTML = '';
     newBox.append(historyForm(draft, {
       onSave: (v) => {
-        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}), ...(draft.recall ? { recall: draft.recall } : {}) });
+        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}), ...(draft.recall ? { recall: draft.recall } : {}), ...(draft.tires ? { tires: draft.tires } : {}) });
         if (draft.recall && v.status === 'done') setRecall({ id: draft.recall }, 'done', { entry: e.id });
         bumpMileage(v.mileage);
         t.draft = null; t.focus = e.id;

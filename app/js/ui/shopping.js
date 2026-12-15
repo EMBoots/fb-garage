@@ -23,6 +23,15 @@ export function clipperBlock() {
       <li>On any Amazon, Harbor Freight, AutoZone… product page, click the bookmark.</li>
       <li>Pick the car and part in the little window; the item lands on that car's shopping list with its name, price, picture and link.</li></ol>`;
 }
+/** Order more (owner request 51): the same thing again as a new item to buy, with its own status; who has the first one, where it's
+ *  kept and when it was bought stay with the first one. `more` = the item it was copied from. */
+export function orderMore(s) {
+  const keep = ['name', 'kind', 'part', 'url', 'source', 'pn', 'price', 'qty', 'img', 'notes', 'project'];
+  const n = ws.addShop({ ...Object.fromEntries(keep.filter(k => s[k] != null && s[k] !== '').map(k => [k, s[k]])), status: 'need', more: s.id });
+  toast(`Added “${s.name || 'it'}” to buy again`);
+  return n;
+}
+
 export function openShopping(opts = {}) {
   openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list' });
   if (opts.prefill) setTimeout(() => {
@@ -333,7 +342,7 @@ export function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${esc(s.status)}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
       <td data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
@@ -343,6 +352,7 @@ export function renderShopping(el, t) {
       <td style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
         <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>
+        ${s.status !== 'need' ? `<button class="btn sm" data-a="more" title="Need more of it: adds it again as a new item to buy (its own status, qty and price)">${I.repeat}Order more</button>` : ''}
         <button class="hbtn${(s.owners || []).length ? ' on' : ''}" data-a="own" title="Owned together with someone / whose garage it's kept in">${I.people}</button>
         ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">${I.pencil}</button>` : ''}
         <button class="hbtn" data-a="del" title="Remove">✕</button></td></tr>`);
@@ -370,6 +380,8 @@ export function renderShopping(el, t) {
       renderShopping(el, t);
     };
     $('[data-a=own]', tr).onclick = () => shareShopItem(s, () => renderShopping(el, t));
+    const more = $('[data-a=more]', tr);
+    if (more) more.onclick = () => { orderMore(s); renderShopping(el, t); };
     const wh = $('[data-where]', tr);
     if (wh) wh.onclick = (e) => { e.preventDefault(); openToolbox({ key: s.kind === 'tool' ? `t::${Toolbox.shopId(car.id, s.id)}` : `p:${car.id}:${s.id}` }); };
     const op = $('[data-openpj]', tr);

@@ -231,6 +231,12 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     someone is on)"** → Accounts › People: a line on top ("bob is on Peeg now · last edit 3m ago by bob on Bob's WRX" + Wait to update if
     you can / Someone edited in the last 10 minutes / Good time to update), an On now dot in Last active, a Last edit column (when + car),
     the same in the person's panel; the page refreshes every 20 s (`store.presence`, §5 Presence).
+51. Four things: **"fix the alignment with custom quick specs boxes"** (an own row's name was a boxed field, offset from the preset labels
+    → it looks like a label now, a field on hover / focus); **"make the shopping list collapsable by project on the side bar"** (grouped
+    by project, click to fold, localStorage `shopClosed`); **winter / summer tires in maintenance**, "a way to specify if your car has
+    winter or summer tires then have it as a maintenance item to switch them or to specify that they have been switched" → a schedule
+    item with `season` (§5 Maintenance); **"a reorder / order more button … its own independent status box … just have it as another item
+    in the shopping list"** → Order more on ordered / have rows makes a new `need` item (`orderMore`, `more` = the item it came from).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -300,7 +306,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Brake lines & hoses** part on every car (hard lines master cylinder → ABS → wheels, flex hoses at each wheel) | done |
 | **Model catalog (3 tiers)**: 3D model "Automatic" = hand-built template → generation row of 10 brands (BMW, Audi, Buick, Subaru, Mercedes, Chevrolet, GMC, Pontiac, VW, Cadillac; 1990-2026, every body) → generic body in the brand's look; convertible + van styles; **VIN lookup** (NHTSA vPIC via `/api/vehicle/vin`); `/gallery.html` | done (every model builds; hood clearance checked for all; spot-checked visually per brand). Dimensions approximate; no EVs. Mid-engine cars (R8, C8) have the engine behind the seats (`engineMount: 'mid'`), the body is still a normal coupe shape |
 | **Backups**: a zip of the data folder about once a day (`backup.py`; not the search index, store caches or sessions), kept `GARAGE_BACKUP_DAYS` (30, newest 3 always), Accounts › Backups (Back up now, Download) | done (unit tests; Back up now in the browser) |
-| **Maintenance schedule** (tab `maint`): items with miles / months intervals, presets for the car's parts, Log done → history entry that "counts as" the item, due soon / overdue on the page, the history page and the part's post-it | done |
+| **Maintenance schedule** (tab `maint`): items with miles / months intervals, presets for the car's parts, Log done → history entry that "counts as" the item, due soon / overdue on the page, the history page and the part's post-it; **winter / summer tire swap** by dates (request 51: which set is on, Log switch, Discord too) | done |
 | **Safety recalls** (tab `recalls`, Car settings panel): NHTSA recalls by year / make / model, part match, Fixed / Doesn't apply / Log the fix | done (with stubbed NHTSA answers: api.nhtsa.gov is blocked on the work laptop's network, so the live call is untested) |
 | **Job sheet**: printable sheet from a project (Job sheet) or a checklist (Print), optional full manual pages | done |
 | **Photos** on parts (Part tab › Photos), notes and checklist steps, viewer with caption / delete | done (canvas-made JPEGs; not yet real phone photos) |
@@ -326,7 +332,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
 | **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
 | **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
-| Automated tests | `tests/` (83, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
+| Automated tests | `tests/` (87, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -606,7 +612,8 @@ The client PUTs the whole document (debounced 600 ms). Server writes atomically 
 A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
 **Owner request 37 additions** to the workspace (all merged like the others: `COLLECTIONS` in store.py and workspace.js):
 ```json
-  "schedule": [{ "id", "title", "miles": n|"", "months": n|"", "part": partId|null, "notes", "start": { "date", "mileage" }|null, "created", "updated" }],
+  "schedule": [{ "id", "title", "miles": n|"", "months": n|"", "part": partId|null, "notes", "start": { "date", "mileage" }|null, "created", "updated",
+                 "season"?: { "winter": "MM-DD", "summer": "MM-DD", "on": "winter"|"summer"|null, "at": ISO (when "on" was picked) } }],
   "photos":   [{ "id", "file", "thumb", "view" (file ids in files/), "name", "caption", "by", "created", "updated",
                  one of: "part": partId | "note": noteId | "checklist": id + "step": stepId }],
   "trash":    [{ "id": "t-<record id>", "kind": collection, "rec": {copy of the record}, "at", "by", "updated", "links"? (projects: the
@@ -616,6 +623,13 @@ A note is linked to a part if `parts` contains it **or** its body contains `[[pa
 **Maintenance** (main.js `schedStatus(x)`): last done = the newest *done* history entry with the id in `sched` (date + mileage), else
 `start`; next due = last + miles / months; **overdue** when past either, **soon** within max(300 mi, 10 % of miles) or 30 days, **unknown**
 before anything is logged. Odometer = `car.mileage`.
+**Winter / summer tires** (request 51, an item with `season`; `seasonStatus` / `seasonNow` / `tiresOn` in ui/maint.js, `_season_status` /
+`season_now` / `tires_on` in notify.py: keep them in step). History entries that log a swap carry `"tires": "winter"|"summer"` (the set put
+on; draft field `tires` in `openHistory`, and Discord's Mark done sets it + the title "Switched to … tires"). The set on = the newest done
+entry for the item with `tires`, unless `season.on` was picked later (`at` vs the entry's `created`). The wanted set = the last of the
+winter / summer dates that has passed (default Nov 1 / Apr 15, `SEASON_DEF`). Wrong set on → late since that date (overdue; `dueDate` =
+that date), else due on the next date (soon within 30 days); no set known → unknown ("Pick which set is on"). Status carries `tires: true`,
+`on` and `put` (the set to put on next); last done = logged swaps only. Shopping items made by Order more carry `"more": <item id>`.
 **Trash** (workspace.js): `delete*()` first `_trash(kind, rec)`; `restore(tid)` puts a copy back with a fresh `updated` (newer than its
 tombstone, so `store._undelete` lifts the tombstone on save), deletes `deleted[rec.id]` and tombstones the trash entry; `forget(tid)` /
 `purgeTrash()` (entries older than `TRASH_DAYS`, run when a car is opened, not for view-only) take entries out; main.js `dropTrashFiles`
@@ -1192,6 +1206,8 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   server's `safe_link` drops them on toolbox saves and clipper posts.
 - Price compare: `comparePane` (default tab of `openFinder`; calls `/api/compare`, per-store type dropdowns call `/api/<store>/list`), `STORES` map for the
   Amazon / Harbor Freight / Summit panes (`storePane`).
+- Shopping: the left panel (`leftShopping`, main.js) groups by project in board order (`pjOrder`), then No project; folded ones in
+  localStorage `shopClosed` (project ids / `none`). `orderMore(s)` (ui/shopping.js) copies an ordered / have item into a new `need` one.
 - Shopping: `openShopping`, `renderShopping` (project filter: tab state `t.pjs` = project ids + `'none'`, chips `[data-pjf]` toggle, `base` =
   the filtered items that the stats, totals and copy list use; a new item gets `project` when exactly one project is picked), finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.
