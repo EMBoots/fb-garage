@@ -3,7 +3,7 @@ import { Manual, extractSteps } from '../manual.js';
 import { $, $$, I, canEdit, car, cleanHtml, closeModal, esc, garage, h, mBadge, manual, openModal, openNode, openTab, pname, renderTabs, showTab, state, store, timeAgo, toast, treeNode, viewer, ws } from '../main.js';
 import { openChecklist } from './checklists.js';
 import { openNote } from './notes.js';
-import { PSTATUS, newProject, pjSort } from './projects.js';
+import { newProject, pjSort, stName } from './projects.js';
 
 // ================================================================ manual pages
 export function openPage(m, p, title) {
@@ -97,7 +97,7 @@ function pickProject(ref, onChange) {
     const list = [...ws.projects].sort((a, b) => (a.status === 'done') - (b.status === 'done') || pjSort(a, b));
     for (const pj of list) {
       const on = (pj.manuals || []).some(x => x.m === ref.m && +x.p === +ref.p);
-      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''}><span style="flex:1">${esc(pj.title || '(untitled)')}<small>${esc(PSTATUS[pj.status] || pj.status)}${(pj.manuals || []).length ? ` · ${pj.manuals.length} manual page${pj.manuals.length > 1 ? 's' : ''}` : ''}</small></span></label>`);
+      const r = h(`<label class="mi row" style="flex-wrap:nowrap;gap:8px"><input type="checkbox" ${on ? 'checked' : ''}><span style="flex:1">${esc(pj.title || '(untitled)')}<small>${esc(stName(pj.status))}${(pj.manuals || []).length ? ` · ${pj.manuals.length} manual page${pj.manuals.length > 1 ? 's' : ''}` : ''}</small></span></label>`);
       $('input', r).onchange = () => {
         const added = ws.toggleProjectManual(pj.id, ref);
         toast(added ? `Added to “${pj.title}”` : `Removed from “${pj.title}”`);

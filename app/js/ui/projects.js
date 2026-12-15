@@ -3,7 +3,7 @@ import { DSTATUS, isDiag, pathText, suspects } from '../diag.js';
 import { Manual } from '../manual.js';
 import { PART_BY_ID } from '../parts.js';
 import { Toolbox } from '../toolbox.js';
-import { $, $$, I, buyerSel, canEdit, car, carPeople, chip, closeTab, debounce, esc, fmtMoney, garage, h, ic, isPhone, mBadge, manual, me, money, openTab, pname, renderTabs, selectPart, setLeft, setPane, showTab, spentSplit, state, store, timeAgo, toast, toolbox, ws, youOr } from '../main.js';
+import { $, $$, I, buyerSel, canEdit, car, carChanged, carPeople, chip, closeModal, closeTab, debounce, esc, fmtMoney, garage, h, ic, isPhone, mBadge, manual, me, money, openModal, openTab, pname, renderLeft, renderTabs, selectPart, setLeft, setPane, showTab, spentSplit, state, store, timeAgo, toast, toolbox, ws, youOr } from '../main.js';
 import { ckSum, newTroubleshooting, openChecklist } from './checklists.js';
 import { STATUS, colSpent, costText, fmtDate, fmtStamp, openHistory } from './history.js';
 import { jobSheetDialog, projectSheet } from './jobsheet.js';
@@ -17,6 +17,41 @@ import { trashed } from './trash.js';
 // A project is something being worked towards on this car. Checklists, shopping items, notes and history
 // entries join it (their `project` field); its progress and money are worked out from them.
 export const PSTATUS = { idea: 'Ideas', planned: 'Planned', active: 'In progress', blocked: 'Blocked / waiting', done: 'Done' };
+// Board columns (owner request 52): car.pjCols = [{ id, name, like?, off? }] in board order, the same for everyone on the car. The five
+// built-in columns (PSTATUS keys) can be renamed, moved and hidden (not Done: Mark done puts projects there). Own columns (ids "c-…")
+// "work like" one of the open built-in ones, which is what the stats count them as; a project in one has that id as its status.
+// No pjCols = the five as they always were. A project whose column is hidden or gone shows in the first shown column that works the same way.
+const LIKE = { idea: 'Ideas', planned: 'Planned', active: 'In progress', blocked: 'Blocked / waiting' };
+export function pjCols() {
+  const out = [], seen = new Set();
+  for (const c of Array.isArray(car?.pjCols) ? car.pjCols : []) {
+    const id = String(c?.id || '');
+    if (seen.has(id) || !(PSTATUS[id] || /^c-[a-z0-9]{3,12}$/.test(id))) continue;
+    seen.add(id);
+    out.push({ id, name: String(c.name || '').trim().slice(0, 40) || PSTATUS[id] || 'Column', like: PSTATUS[id] ? id : LIKE[c.like] ? c.like : 'planned',
+      off: id !== 'done' && !!c.off, own: !PSTATUS[id] });
+  }
+  for (const id of Object.keys(PSTATUS)) {
+    if (seen.has(id)) continue;
+    const at = id === 'done' ? -1 : out.findIndex(c => c.id === 'done');
+    out.splice(at < 0 ? out.length : at, 0, { id, name: PSTATUS[id], like: id, off: false, own: false });
+  }
+  return out;
+}
+export const shownCols = () => pjCols().filter(c => !c.off);
+/** a status's name on this car's board */
+export const stName = (st) => pjCols().find(c => c.id === st)?.name || PSTATUS[st] || st || '';
+/** which built-in status a status counts as (own columns: their "works like") */
+export const stLike = (st) => pjCols().find(c => c.id === st)?.like || (PSTATUS[st] ? st : 'planned');
+/** the board column a project shows in */
+export function colOf(p) {
+  const cs = shownCols();
+  if (cs.some(c => c.id === p.status)) return p.status;
+  const like = stLike(p.status);
+  return (cs.find(c => c.like === like) || cs.find(c => c.id !== 'done') || cs[0]).id;
+}
+/** where a new project goes: Planned, or the first shown column like it */
+export const newCol = () => colOf({ status: 'planned' });
 const PRIO = { high: 'High', normal: 'Normal', low: 'Low' };
 const PRIO_N = { high: 0, normal: 1, low: 2 };
 export const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -77,7 +112,7 @@ export function openProjects() { openTab({ id: 'projects', type: 'projects', tit
 export function openProject(id) { openTab({ id: 'pj:' + id, type: 'project', pid: id }); }
 export function newProject(fields = {}) {
   if (!canEdit()) return toast(`View only: you can't add projects to ${car.name}`);
-  const p = ws.addProject({ parts: state.part ? [state.part] : [], ...fields });
+  const p = ws.addProject({ parts: state.part ? [state.part] : [], status: newCol(), ...fields });
   ws.addProjectLog(p.id, 'Project created');
   openProject(p.id);   // renders synchronously, so the title can take focus right away
   const ti = $('#view-doc .pj-title');
@@ -85,10 +120,10 @@ export function newProject(fields = {}) {
   return p;
 }
 function setProjectStatus(p, status) {
-  if (!PSTATUS[status] || p.status === status) return;
+  if (!pjCols().some(c => c.id === status) || p.status === status) return;
   const from = p.status;
   ws.updateProject(p.id, { status, finished: status === 'done' ? localDay() : '' });
-  ws.addProjectLog(p.id, `Status: ${PSTATUS[from] || from} → ${PSTATUS[status]}`);
+  ws.addProjectLog(p.id, `Status: ${stName(from)} → ${stName(status)}`);
 }
 
 export function leftProjects(el, q = '') {
@@ -104,10 +139,11 @@ export function leftProjects(el, q = '') {
     list.innerHTML = '';
     const items = ws.projects.filter(p => !f || [p.title, p.goal, ...(p.parts || []).map(pname)].join(' ').toLowerCase().includes(f));
     if (!items.length) list.innerHTML = `<div class="empty">${ws.projects.length ? 'Nothing matches.' : 'No projects yet. A project is something you\'re working towards, like “Brake lines + tires” or “Pass inspection”. Hang its checklists, parts to buy and notes on it and watch the progress bar fill up.'}</div>`;
-    for (const st of ['active', 'blocked', 'planned', 'idea', 'done']) {
-      const g = items.filter(p => p.status === st).sort(pjOrder);
+    // the board's columns in its order, Done last
+    for (const st of [...shownCols().filter(c => c.id !== 'done'), { id: 'done' }].map(c => c.id)) {
+      const g = items.filter(p => colOf(p) === st).sort(pjOrder);
       if (!g.length) continue;
-      list.append(h(`<div class="grp-h">${esc(PSTATUS[st])} <span class="faint">${g.length}</span></div>`));
+      list.append(h(`<div class="grp-h">${esc(stName(st))} <span class="faint">${g.length}</span></div>`));
       for (const p of (st === 'done' ? g.slice(0, 8) : g)) {
         const s = ws.projectStats(p.id);
         const row = h(`<div class="li li-col ${state.active === 'pj:' + p.id ? 'active' : ''}"><span>${p.priority === 'high' ? '<span class="pj-hi" title="High priority">!</span>' : ''}${esc(p.title || '(untitled)')}</span>
@@ -125,10 +161,10 @@ export function leftProjects(el, q = '') {
 export function renderProjects(el, t) {
   const showDone = t.showDone ?? true;
   const sortBy = PJ_SORT[store.get('pjSortBy', 'manual')] ? store.get('pjSortBy', 'manual') : 'manual';
-  const sorted = (st) => ws.projects.filter(p => p.status === st).sort(PJ_SORT[sortBy][1]);
-  const cols = ['idea', 'planned', 'active', 'blocked', ...(showDone ? ['done'] : [])];
+  const sorted = (st) => ws.projects.filter(p => colOf(p) === st).sort(PJ_SORT[sortBy][1]);
+  const cols = shownCols().filter(c => showDone || c.id !== 'done').map(c => c.id);
   const open = ws.projects.filter(p => p.status !== 'done');
-  const count = (...st) => ws.projects.filter(p => st.includes(p.status)).length;
+  const count = (...st) => ws.projects.filter(p => st.includes(stLike(p.status))).length;
   const spentOn = (ps) => ps.reduce((a, p) => a + ws.projectStats(p.id).spent, 0);
   el.innerHTML = `<div class="hist pj-wrap">
     <h1>Projects · ${esc(car.name)}</h1>
@@ -143,38 +179,120 @@ export function renderProjects(el, t) {
     </div>
     <form class="filters" id="pjadd" autocomplete="off"><input class="field" name="title" placeholder="New project, e.g. “Replace brake lines”, then Enter" style="max-width:340px"><button class="btn sm primary">+ Add project</button>
       <span class="spacer"></span><label class="row small">Sort <select class="field" id="pjsort" style="width:auto">${Object.entries(PJ_SORT).map(([k, [v]]) => `<option value="${k}" ${k === sortBy ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label></form>
-    <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(PSTATUS[st])}<span class="faint">${count(st)}</span>${colSpent(spentOn(ws.projects.filter(p => p.status === st)))}</div><div class="pj-cards"></div></div>`).join('')}</div>
+      <label class="row small"><input type="checkbox" id="pjdone" ${showDone ? 'checked' : ''}> Show done</label>
+      ${canEdit() ? '<button type="button" class="btn sm" id="pjcols" title="Rename, move, hide or add columns">Columns…</button>' : ''}</form>
+    <div class="pj-board" style="--cols:${cols.length}">${cols.map(st => `<div class="pj-col" data-col="${esc(st)}"><div class="pj-col-h">${esc(stName(st))}<span class="faint">${sorted(st).length}</span>${colSpent(spentOn(sorted(st)))}</div><div class="pj-cards"></div></div>`).join('')}</div>
     <p class="small" style="margin-top:10px">Drag a card to another column to change its status, or up and down in a column to put them in your own order (Sort: My order). Open a project to hang checklists, parts to get, notes and logged work on it.</p>
   </div>`;
   $('#pjadd', el).onsubmit = (e) => {
     e.preventDefault();
     const v = e.target.title.value.trim();
     if (!v) return;
-    const p = ws.addProject({ title: v, parts: [] });
+    const p = ws.addProject({ title: v, parts: [], status: newCol() });
     ws.addProjectLog(p.id, 'Project created');
     renderProjects(el, t);
     $('#pjadd [name=title]', el).focus();
   };
   $('#pjdone', el).onchange = (e) => { t.showDone = e.target.checked; renderProjects(el, t); };
   $('#pjsort', el).onchange = (e) => { store.set('pjSortBy', e.target.value); renderProjects(el, t); };
+  const pc = $('#pjcols', el);
+  if (pc) pc.onclick = () => editColumns(() => renderProjects(el, t));
   for (const col of $$('.pj-col', el)) $('.pj-cards', col).append(...sorted(col.dataset.col).map(projectCard));
   boardDrag(el, 'text/x-project', (id, st, before) => {
     const p = ws.project(id);
     if (!p || !canEdit()) return;
     // dragging while sorted some other way: keep what's on screen as your own order first, then move the card
     if (sortBy !== 'manual') {
-      for (const s of Object.keys(PSTATUS)) sorted(s).forEach((x, n) => { if (x.rank !== n) touch(x, { rank: n }); });
+      for (const c of shownCols()) sorted(c.id).forEach((x, n) => { if (x.rank !== n) touch(x, { rank: n }); });
       store.set('pjSortBy', 'manual');
       toast('Sort is now My order: the board keeps the order you drag');
     }
-    const into = ws.projects.filter(x => x.status === st).sort(pjOrder);
+    const into = ws.projects.filter(x => colOf(x) === st).sort(pjOrder);
     setProjectStatus(p, st);
     rankInto(into, id, before, (x, f) => touch(ws.project(x), f));
     ws.updateProject(id, {});   // one change event (and save) for all the ranks
     renderProjects(el, t);
   });
 }
+/** Board columns (request 52): rename, move, hide / show the built-in ones, add your own and take them out. Saved with the car, so
+ *  everyone it's shared with gets the same board. A column with projects in it can only go once they're moved somewhere else. */
+export function editColumns(after = () => {}) {
+  if (!canEdit()) return toast(`View only: you can't change ${car.name}'s board`);
+  let moving = null;   // the column whose projects are being moved before it's hidden / taken out
+  const n = (id) => ws.projects.filter(p => p.status === id).length;
+  const put = (cols) => {
+    car.pjCols = cols.map(({ id, name, like, off, own }) => ({ id, name, ...(own ? { like } : {}), ...(off ? { off: true } : {}) }));
+    carChanged();
+    after();
+    if (state.left === 'projects') renderLeft();
+    draw();
+  };
+  const likeSel = (v, attrs = '') => `<select class="field pc-like" ${attrs} title="What it counts as in the board's numbers (in progress, planned…)">${Object.entries(LIKE).map(([k, x]) => `<option value="${k}" ${v === k ? 'selected' : ''}>counts as ${x.toLowerCase()}</option>`).join('')}</select>`;
+  const draw = () => {
+    const cols = pjCols(), box = $('#pc-body');
+    if (!box) return;
+    const shown = cols.filter(c => !c.off);
+    const custom = ws.projects.some(p => !PSTATUS[p.status]);
+    box.innerHTML = `<div class="small" style="margin-bottom:8px">The project board's columns, left to right. Rename them, move them, hide the ones you don't use or add your own
+      (“Waiting on parts”, “At the shop”…). The board is the same for everyone ${esc(car.name)} is shared with.</div>
+      <div class="pc-list">${cols.map((c, i) => `<div class="pc-row${c.off ? ' off' : ''}" data-id="${esc(c.id)}">
+        <span class="pc-mv"><button class="hbtn" data-up title="Move left" ${i ? '' : 'disabled'}>↑</button><button class="hbtn" data-down title="Move right" ${i < cols.length - 1 ? '' : 'disabled'}>↓</button></span>
+        <input class="field pc-name" value="${esc(c.name)}" maxlength="40" ${c.off ? 'title="Hidden column"' : ''}>
+        ${c.own ? likeSel(c.like) : `<span class="small faint pc-base">${c.id === 'done' ? 'Mark done puts projects here' : 'built in'}</span>`}
+        <span class="small faint pc-n">${[n(c.id) ? `${n(c.id)} project${n(c.id) === 1 ? '' : 's'}` : '', c.off ? 'hidden' : ''].filter(Boolean).join(' · ')}</span>
+        ${c.id === 'done' ? '<span class="pc-x"></span>' : c.own ? `<button class="hbtn pc-x" data-rm title="Take this column out">✕</button>`
+          : `<button class="hbtn pc-x" data-eye title="${c.off ? 'Show it on the board' : 'Hide it from the board'}">${c.off ? I.eyeoff : I.eye}</button>`}
+      </div>${moving === c.id ? `<div class="pc-move small">Its ${n(c.id)} project${n(c.id) === 1 ? ' goes' : 's go'} to
+        <select class="field" id="pc-to" style="width:auto">${shown.filter(x => x.id !== c.id).map(x => `<option value="${esc(x.id)}" ${x.like === c.like ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+        <button class="btn sm primary" data-go>Move them and ${c.own ? 'take it out' : 'hide it'}</button><button class="btn sm" data-stop>Cancel</button></div>` : ''}`).join('')}</div>
+      <form class="pc-add" autocomplete="off"><input class="field" name="name" maxlength="40" placeholder="New column, e.g. Waiting on parts">${likeSel('planned', 'name="like"')}<button class="btn sm primary">${I.plus}Add column</button></form>
+      <div class="row" style="margin-top:10px;gap:6px"><button class="btn sm" data-reset ${custom ? 'disabled title="Some projects are in your own columns: move them first"' : ''}>Back to the usual columns</button>
+        <span class="spacer"></span><button class="btn sm primary" data-close>Done</button></div>`;
+    const idx = (row) => cols.findIndex(c => c.id === row.dataset.id);
+    $$('.pc-row', box).forEach(row => {
+      const i = idx(row), c = cols[i];
+      const swap = (j) => { if (j < 0 || j >= cols.length) return; [cols[i], cols[j]] = [cols[j], cols[i]]; put(cols); };
+      $('[data-up]', row).onclick = () => swap(i - 1);
+      $('[data-down]', row).onclick = () => swap(i + 1);
+      $('.pc-name', row).onchange = (e) => { c.name = e.target.value.trim() || PSTATUS[c.id] || 'Column'; put(cols); };
+      const lk = $('.pc-like', row);
+      if (lk) lk.onchange = () => { c.like = lk.value; put(cols); };
+      const gone = () => { if (c.own) cols.splice(i, 1); else c.off = true; put(cols); };
+      const ask = () => {
+        if (!c.off && !shown.some(x => x.id !== 'done' && x.id !== c.id)) return toast('Keep at least one column besides Done');
+        if (n(c.id)) { moving = c.id; draw(); } else gone();
+      };
+      const eye = $('[data-eye]', row);
+      if (eye) eye.onclick = () => { if (c.off) { c.off = false; put(cols); } else ask(); };
+      const rm = $('[data-rm]', row);
+      if (rm) rm.onclick = ask;
+    });
+    const go = $('[data-go]', box);
+    if (go) go.onclick = () => {
+      const c = cols.find(x => x.id === moving), to = $('#pc-to', box).value;
+      for (const p of ws.projects.filter(p => p.status === moving)) setProjectStatus(p, to);
+      moving = null;
+      if (c.own) cols.splice(cols.indexOf(c), 1); else c.off = true;
+      put(cols);
+    };
+    const stop = $('[data-stop]', box);
+    if (stop) stop.onclick = () => { moving = null; draw(); };
+    $('.pc-add', box).onsubmit = (e) => {
+      e.preventDefault();
+      const name = e.target.name.value.trim();
+      if (!name) return;
+      const at = cols.findIndex(c => c.id === 'done');
+      cols.splice(at < 0 ? cols.length : at, 0, { id: 'c-' + Math.random().toString(36).slice(2, 8), name: name.slice(0, 40), like: e.target.like.value, off: false, own: true });
+      put(cols);
+      $('.pc-add [name=name]')?.focus();
+    };
+    $('[data-reset]', box).onclick = () => { if (!confirm('Go back to Ideas / Planned / In progress / Blocked / Done, with their usual names?')) return; car.pjCols = null; carChanged(); after(); if (state.left === 'projects') renderLeft(); draw(); };
+    $('[data-close]', box).onclick = closeModal;
+  };
+  openModal('Board columns', '<div id="pc-body"></div>', true);
+  draw();
+}
+
 function projectCard(p) {
   const s = ws.projectStats(p.id);
   const when = p.status === 'done' && p.finished ? `<span>done ${esc(fmtDate(p.finished))}</span>` : p.target ? `<span class="${overdue(p) ? 'overdue' : ''}">due ${esc(fmtDate(p.target))}</span>` : '';
@@ -211,7 +329,7 @@ export function renderProject(el, t) {
       ${p.status === 'done' ? '<button class="btn" data-a="reopen">Reopen</button>' : '<button class="btn primary" data-a="done">Mark done</button>'}
       <button class="btn" data-a="board">Board</button><button class="btn" data-a="print" title="A printable sheet with the steps, parts, part numbers and tools">Job sheet</button><button class="btn danger" data-a="del">Delete</button></div>
     <div class="pj-fields">
-      <label>Status<select class="field" data-f="status">${Object.entries(PSTATUS).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>Status<select class="field" data-f="status">${[...shownCols(), ...(shownCols().some(c => c.id === p.status) ? [] : [{ id: p.status, name: stName(p.status) + ' (hidden column)' }])].map(c => `<option value="${esc(c.id)}" ${p.status === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label>Priority<select class="field" data-f="priority">${Object.entries(PRIO).map(([k, v]) => `<option value="${k}" ${(p.priority || 'normal') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Target date<input class="field ${overdue(p) ? 'overdue' : ''}" type="date" data-f="target" value="${esc(p.target || '')}"></label>
       <label>Budget<input class="field" data-f="budget" value="${esc(p.budget || '')}" placeholder="$"></label>
@@ -263,7 +381,7 @@ export function renderProject(el, t) {
   const act = (a, fn) => { const b = $(`[data-a=${a}]`, el); if (b) b.onclick = fn; };
   act('done', () => finishProject(p, el, t));
   act('print', () => jobSheetDialog(projectSheet(p)));
-  act('reopen', () => { setProjectStatus(p, 'active'); rerender(); });
+  act('reopen', () => { setProjectStatus(p, colOf({ status: 'active' })); rerender(); });
   act('board', openProjects);
   act('del', () => {
     if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped. You can put it back from Garage › Trash.`)) return;

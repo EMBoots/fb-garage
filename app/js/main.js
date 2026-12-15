@@ -25,7 +25,7 @@ import { openNote, renderNote } from './ui/notes.js';
 import { openPage, renderPage, renderSection } from './ui/pages.js';
 import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
-import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk } from './ui/projects.js';
+import { leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk, stName } from './ui/projects.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
@@ -1068,9 +1068,15 @@ function leftShopping(el) {
   el.innerHTML = `
     <div class="lp-head"><div class="lp-row"><span class="small spacer">${need.length} to buy · est. ${fmtMoney(cost(need))}</span><button class="btn primary sm" id="os">Open list</button></div></div>
     <div class="lp-body" id="slist"></div>`;
-  $('#os', el).onclick = () => openShopping();
+  $('#os', el).onclick = () => openShopping({ view: 'list' });
   const list = $('#slist', el);
-  if (!ws.shopping.length) { list.innerHTML = '<div class="empty">Nothing on the list. Add parts from a part\'s properties, the parts finder, or the clipper.</div>'; return; }
+  // RockAuto orders (request 52): one row on top, to the orders view
+  const way = ws.orders.filter(o => o.status === 'ordered' || o.status === 'shipped').length;
+  const ord = h(`<div class="ol-row shp-grp shp-ord" title="RockAuto orders"><span class="tw"></span><span class="ic">${I.box}</span><span class="ol-name">RockAuto orders</span>
+    <span class="badges small faint">${ws.orders.length ? `${ws.orders.length} order${ws.orders.length === 1 ? '' : 's'}${way ? ` · ${way} on the way` : ''}` : 'add one'}</span></div>`);
+  ord.onclick = () => openShopping({ view: 'orders' });
+  list.append(ord);
+  if (!ws.shopping.length) { list.insertAdjacentHTML('beforeend', '<div class="empty">Nothing on the list. Add parts from a part\'s properties, the parts finder, or the clipper.</div>'); return; }
   const closed = new Set(store.get('shopClosed', []));
   const ORDER = { need: 0, ordered: 1, have: 2 }, ST = { need: 'to buy', ordered: 'ordered', have: 'have it' };
   const loose = (s) => !s.project || !ws.project(s.project);
@@ -1087,7 +1093,7 @@ function leftShopping(el) {
     for (const s of items) {
       const row = h(`<div class="li li-col shp-item"><span><span class="shp-dot status-${esc(s.status)}" title="${esc(ST[s.status] || s.status)}"></span>${esc(s.name || '(unnamed)')}</span>
         <span class="sub">${esc(ST[s.status] || s.status)} · ${esc(s.kind)}${s.qty > 1 ? ' × ' + esc(s.qty) : ''}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
-      row.onclick = () => openShopping();
+      row.onclick = () => openShopping({ view: 'list' });
       list.append(row);
     }
   }
@@ -1588,7 +1594,7 @@ function renderLinks() {
   box.innerHTML = '';
   if (!pjs.length && !notes.length && !cks.length && !shop.length) box.innerHTML = '<div class="empty" style="padding:4px 2px">Nothing yet. Projects on this part, notes that link it with [[…]], its checklists and its shopping items show here and as post-its in the 3D view.</div>';
   const list = h(`<div class="mlist"></div>`);
-  pjs.forEach(p => { const r = h(`<div class="mi">${ic('projects')}${esc(p.title)}<small>Project · ${esc(PSTATUS[p.status])} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
+  pjs.forEach(p => { const r = h(`<div class="mi">${ic('projects')}${esc(p.title)}<small>Project · ${esc(stName(p.status))} · ${pct(ws.projectStats(p.id).pct)} done</small></div>`); r.onclick = () => openProject(p.id); list.append(r); });
   notes.forEach(n => { const r = h(`<div class="mi">${ic('notes')}${esc(n.title)}<small>${timeAgo(n.updated)}</small></div>`); r.onclick = () => openNote(n.id); list.append(r); });
   cks.forEach(c => { const r = h(`<div class="mi">${ic(isDiag(c) ? 'diag' : 'checklists')}${esc(c.title)}<small>${esc(ckSum(c).text)}</small></div>`); r.onclick = () => openChecklist(c.id); list.append(r); });
   shop.forEach(s => { const r = h(`<div class="mi">${ic('shopping')}${esc(s.name)}<small class="status-${esc(s.status)}">${esc(s.status)}${s.price ? ' · ' + esc(s.price) : ''}</small></div>`); r.onclick = () => openShopping(); list.append(r); });

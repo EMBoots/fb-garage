@@ -6,9 +6,10 @@ import { Toolbox } from '../toolbox.js';
 import { amazonUrl, cleanUrl, harborFreightUrl, sourceOf, summitUrl } from '../workspace.js';
 import { openFinder } from './finder.js';
 import { showPhoneHelp } from './fun.js';
-import { openProject, PSTATUS } from './projects.js';
+import { openProject, stName } from './projects.js';
 import { openToolbox, placeName } from './toolbox.js';
 import { trashed } from './trash.js';
+import { onTheWay, renderOrders } from './orders.js';
 
 // ================================================================ shopping
 function clipperCode() {
@@ -32,8 +33,11 @@ export function orderMore(s) {
   return n;
 }
 
+/** opts.view: 'list' | 'orders' (RockAuto orders, request 52); without it the tab keeps the view it had */
 export function openShopping(opts = {}) {
-  openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list' });
+  const was = state.tabs.find(x => x.id === 'shopping');
+  if (was && opts.view && (was.view || 'list') !== opts.view) was.view = opts.view;
+  openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list', ...(opts.view ? { view: opts.view } : {}) });
   if (opts.prefill) setTimeout(() => {
     const t = state.tabs.find(x => x.id === 'shopping');
     if (t) { t.draftPart = opts.prefill.part || ''; if (state.active === 'shopping') renderDoc(t); }
@@ -123,7 +127,7 @@ export function partPicker({ value = '', suggest = [], placeholder = 'For part�
 }
 
 // which of this car's parts a store listing is for, best first (rankParts in parts.js)
-const suggestParts = (q, limit = 3) => rankParts(carParts(), q, pname, limit);
+export const suggestParts = (q, limit = 3) => rankParts(carParts(), q, pname, limit);
 
 // read a pasted product link on the server (RockAuto, PartsGeek, other stores' product metadata)
 export const lookupLink = (url) => fetch(`/api/link?car=${encodeURIComponent(car.id)}&url=${encodeURIComponent(url)}`).then(r => r.json()).catch(e => ({ error: String(e) }));
@@ -207,7 +211,19 @@ async function shareShopItem(s, done) {
   };
   draw();
 }
+/** the shopping tab's two views: the list and RockAuto orders (request 52) */
+const shopViews = (t) => {
+  const way = ws.orders.filter(onTheWay).length;
+  return `<div class="grp shop-views">${[['list', I.shopping, 'List', ws.shopping.filter(s => s.status === 'need').length + ' to buy'],
+    ['orders', I.box, 'RockAuto orders', way ? way + ' on the way' : ws.orders.length || '']].map(([k, icon, n, c]) =>
+    `<button type="button" data-view="${k}" class="${(t.view || 'list') === k ? 'on' : ''}">${icon}${n}${c !== '' ? ` <span class="sv-n">${esc(c)}</span>` : ''}</button>`).join('')}</div>`;
+};
 export function renderShopping(el, t) {
+  if (t.view === 'orders') {
+    renderOrders(el, t, `<h1>Shopping list · ${esc(car.name)}</h1>${shopViews(t)}`, () => renderShopping(el, t));
+    $$('.shop-views [data-view]', el).forEach(b => b.onclick = () => { t.view = b.dataset.view; renderShopping(el, t); });
+    return;
+  }
   const filter = t.filter || 'all';
   // project filter: t.pjs = project ids (and 'none' = not on a project) to show; empty = every item. The totals and the
   // "to buy" copy follow it, so picking one project shows what that project still needs and what it has cost.
@@ -226,6 +242,7 @@ export function renderShopping(el, t) {
   const pjNames = [...pjOn].map(id => (id === 'none' ? 'not on a project' : ws.project(id)?.title || '')).filter(Boolean);
   el.innerHTML = `<div class="shop">
     <h1>Shopping list · ${esc(car.name)}${pjNames.length ? `<span class="shop-pjh"> · ${pjNames.map(esc).join(', ')}</span>` : ''}</h1>
+    ${shopViews(t)}
     <div class="shop-summary">
       <div class="stat"><b>${need.length}</b><span>to buy</span></div>
       <div class="stat"><b>${fmtMoney(sum(need))}</b><span>est. to buy</span></div>
@@ -254,11 +271,12 @@ export function renderShopping(el, t) {
       <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
       <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
-      ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(PSTATUS[p.status] || '')} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
+      ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(stName(p.status))} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
       ${pjCount.none ? `<button class="btn sm ${pjOn.has('none') ? 'primary' : ''}" data-pjf="none">No project <span class="faint">${pjCount.none}</span></button>` : ''}
       ${pjOn.size === 1 && !pjOn.has('none') ? `<span class="small faint">Items you add now go on ${esc(ws.project(t.pjs[0]).title)}.</span>` : ''}</div>` : ''}
     <div class="tbl-wrap"><table class="stable shop-table"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table></div>
     ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
+  $$('.shop-views [data-view]', el).forEach(b => b.onclick = () => { t.view = b.dataset.view; renderShopping(el, t); });
   const fq = () => $('#fq', el).value.trim();
   const form = $('#shopadd', el), look = $('#sa-look', el);
   const picker = partPicker({ value: t.draftPart || '', onChange: (id) => { t.draftPart = id; } });
@@ -341,7 +359,7 @@ export function renderShopping(el, t) {
   };
   const tb = $('#sbody', el);
   for (const s of items) {
-    const tr = h(`<tr class="${esc(s.status)}">
+    const tr = h(`<tr class="${esc(s.status)}" data-id="${esc(s.id)}">
       <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
@@ -388,5 +406,10 @@ export function renderShopping(el, t) {
     if (op) op.onclick = (e) => { e.preventDefault(); openProject(op.dataset.openpj); };
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); trashed(s.id, `“${s.name || 'Item'}”`); };
     tb.append(tr);
+  }
+  if (t.flash) {   // came from an order's "On your list" link: show that row
+    const row = $(`tr[data-id="${CSS.escape(t.flash)}"]`, tb);
+    t.flash = null;
+    if (row) { row.classList.add('flash'); setTimeout(() => row.scrollIntoView({ block: 'center' })); }
   }
 }

@@ -105,6 +105,17 @@ class Workspace(unittest.TestCase):
         kinds = {e["kind"] for e in store.get_activity(self.cid)}
         self.assertTrue({"glovebox", "quotes"} <= kinds, kinds)
 
+    def test_orders_merge(self):
+        """request 52: RockAuto orders are a collection too (merged, in the activity feed, titled by order number)"""
+        o = dict(note("o1", "RockAuto order #312345678"), number="312345678", status="ordered",
+                 items=[{"id": "l1", "brand": "MOOG", "pn": "K6145", "name": "Ball Joint", "qty": 2, "price": "$18.79", "shop": "s9"}])
+        store.put_workspace("owner", self.cid, {"orders": [o]}, 0)
+        _, merged = store.put_workspace("friend", self.cid, {"notes": [note("n1", "Pads")]}, 0)
+        self.assertEqual([x["number"] for x in merged["orders"]], ["312345678"])
+        self.assertEqual(merged["orders"][0]["items"][0]["shop"], "s9")
+        acts = [e for e in store.get_activity(self.cid) if e["kind"] == "orders"]
+        self.assertEqual(acts[0]["title"], "RockAuto order #312345678")
+
     def test_newest_edit_wins(self):
         store.put_workspace("owner", self.cid, {"notes": [note("a", "new", 5)]}, 0)
         _, merged = store.put_workspace("friend", self.cid, {"notes": [note("a", "old", -5)]}, 0)

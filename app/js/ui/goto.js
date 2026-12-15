@@ -14,7 +14,7 @@ import { openHistory } from './history.js';
 import { dueText, openMaint, schedDue } from './maint.js';
 import { openManuals } from './manuals.js';
 import { openNotify } from './notify.js';
-import { PSTATUS, openProject, openProjects } from './projects.js';
+import { openProject, openProjects, stLike, stName } from './projects.js';
 import { openQuotes } from './quotes.js';
 import { openRecallCount, openRecalls } from './recalls.js';
 import { serviceRecordDialog } from './records.js';
@@ -41,12 +41,13 @@ const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
 const LIVE = {
   maint: () => { const d = schedDue(); return d.length ? `${d[0].x.title}: ${dueText(d[0].s)}${d.length > 1 ? ` (+${d.length - 1} more)` : ''}` : `${n(ws.schedule.length, 'item')}, nothing due`; },
   history: () => `${n(ws.history.length, 'entry')}${ws.history.length ? ` · latest: ${ws.historySorted()[0]?.title || ''}` : ''}`,
-  projects: () => { const a = ws.projects.filter(p => p.status === 'active').length; return `${n(ws.projects.length, 'project')}${a ? `, ${a} in progress` : ''}`; },
+  projects: () => { const a = ws.projects.filter(p => stLike(p.status) === 'active').length; return `${n(ws.projects.length, 'project')}${a ? `, ${a} in progress` : ''}`; },
   ckboard: () => n(ws.checklists.length, 'checklist'),
   shopping: () => { const need = ws.shopping.filter(s => s.status === 'need'); return need.length ? `${need.length} to buy, about ${fmtMoney(need.reduce((a, s) => a + money(s.price) * (parseFloat(s.qty) || 1), 0))}` : 'Nothing to buy'; },
   notes: () => n(ws.notes.length, 'note'),
   glovebox: () => n(ws.glovebox.length, 'entry'),
   quotes: () => n(ws.quotes.length, 'quote') + ' checked',
+  orders: () => { const w = ws.orders.filter(o => o.status === 'ordered' || o.status === 'shipped').length; return `${n(ws.orders.length, 'order')}${w ? `, ${w} on the way` : ''}`; },
   recalls: () => { const k = openRecallCount(); return k == null ? '' : `${k} open`; },
   fuel: () => { const f = [...ws.fuel].sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]; return f ? `Last fill-up ${f.date}${f.mileage ? ` at ${Number(f.mileage).toLocaleString()} mi` : ''}` : 'No fill-ups yet'; },
   trash: () => n(ws.trash.length, 'thing') + ' in the trash',
@@ -62,6 +63,7 @@ const PAGES = () => [
   ['Projects board', 'projects', 'planner plans board', 'What you are working towards, from ideas to done.', openProjects, 'projects'],
   ['Checklist board', 'checklists', 'checklists troubleshooting diagnose steps board', 'Every job checklist and troubleshooting chart.', openCkBoard, 'ckboard'],
   ['Shopping list', 'shopping', 'buy order parts cart', 'Parts, tools and supplies to buy, ordered and in hand.', () => openShopping(), 'shopping'],
+  ['RockAuto orders', 'box', 'rockauto order orders shipped tracking delivered email confirmation invoice', 'Your RockAuto orders: paste the email, see what\'s on the way, put the parts on the list.', () => openShopping({ view: 'orders' }), 'orders'],
   ['Find parts & compare prices', 'shopping', 'rockauto partsgeek amazon harbor freight summit price compare catalog', 'RockAuto and PartsGeek side by side, or search Amazon, Harbor Freight and Summit.', () => openFinder({})],
   ['Toolbox', 'toolbox', 'tools spare parts locations bins shelf', 'Your tools and spare parts, by where they are kept.', () => openToolbox()],
   ['Notes', 'notes', 'notes write', 'Notes for this car, with part links and tags.', () => showLeft('notes'), 'notes'],
@@ -107,7 +109,7 @@ export const pageItems = () => PAGES().filter(p => !p[6] || p[6]()).map(pageItem
 export const pageByLabel = (label) => pageItems().find(p => p.rk.id === label);
 
 export function projectItem(p) {
-  const st = p.status === 'idea' ? 'Idea' : PSTATUS[p.status] || p.status;
+  const st = p.status === 'idea' ? 'Idea' : stName(p.status);
   return { icon: 'projects', title: p.title || '(untitled project)', sub: `Project · ${st}`, kind: 'Project', go: () => openProject(p.id), rk: { k: 'project', id: p.id, car: car.id },
     prev: () => para(p.goal) + `<dl>${[['Status', st], ['Priority', p.priority], ['Target', p.target], ['Budget', p.budget]].filter(r => r[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` };
 }
