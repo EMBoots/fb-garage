@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-15-rockauto-orders-board-columns",
+    "date": "2026-12-15",
+    "text": "Shopping list has a RockAuto orders tab now. Copy your order confirmation email (or the order page) and paste it in, or drop the saved email or a PDF of it, and it pulls out the parts, prices and tracking for you. The parts can go right onto the shopping list as ordered and flip to have it when you mark the order delivered. Also the project board columns are yours now: hit Columns on the board to rename them, move them around, hide the ones you don't use or add your own like Waiting on parts."
+  },
+  {
     "id": "2026-12-15-tires-reorder",
     "date": "2026-12-15",
     "text": "Few things in this one. Maintenance can now keep track of winter and summer tires: tell it which set is on and it'll remind you when it's time to swap, and logging the swap flips it over. Shopping list got an Order more button for when you need another one of something you already bought, and the shopping list on the side is grouped by project now so you can fold the ones you don't care about. Also fixed the custom quick spec rows looking crooked."

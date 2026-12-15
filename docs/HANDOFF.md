@@ -237,6 +237,14 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     winter or summer tires then have it as a maintenance item to switch them or to specify that they have been switched" → a schedule
     item with `season` (§5 Maintenance); **"a reorder / order more button … its own independent status box … just have it as another item
     in the shopping list"** → Order more on ordered / have rows makes a new `need` item (`orderMore`, `more` = the item it came from).
+52. **"A tab in the shopping list section for past / current RockAuto orders. Whatever the best way to upload them would be."** RockAuto has
+    no export or API (checked: only its Order Status & Returns page and the confirmation emails), so an order is **read from text**: the
+    confirmation email or the order page pasted in (a pasted web page keeps its table cells), or a dropped .eml / .html / PDF / screenshot
+    (OCR like a scanned report); the person checks the lines before saving. Its parts can go on the shopping list as Ordered / Have it and
+    follow the order's status → `ws.orders`, ui/orders.js (§5 RockAuto orders). **Note:** no real RockAuto email was available while
+    building it; `parseOrder` was tested on made-up text in the usual shapes (one line per part, table cells, one value per line).
+    Then: **"within the project dashboard … change what columns are there and make custom columns"** → the board's columns are
+    `car.pjCols` (rename, move, hide built-in ones, own columns that count as one of them; Columns… on the board, §5 Board columns).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -262,6 +270,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
 | **Checklist board** (tab `ckboard`): every checklist / troubleshooting chart as cards; columns by status (derived), type, project or car part; drag to another project / part, up and down for your own order; sort, find, show done | done |
 | Project board: drag up / down a column for your own order (`rank`), Sort menu (My order / priority / target / progress / changed / name) | done |
+| **Board columns** (request 52): Columns… on the project board: rename, move, hide built-in columns (not Done), add own ones that count as planned / in progress / blocked; a column with projects asks where they go; same for everyone on the car | done (scratch server: add / rename / hide with a move / drag into an own column / project page select, desktop, 375 px, light theme) |
+| **RockAuto orders** (request 52): second view of the shopping list (+ a row on top of the left panel): paste the confirmation email / order page or drop .eml / .html / PDF / screenshot → check the lines → saved order; parts onto the list (matched by part number), status follows the order, tracking links, edit / read again / delete | done with made-up order text (four shapes, an .eml with an HTML part); **not yet tried on a real RockAuto email or page** |
 | **Fun stuff › bot blackjack** (Help, role Blackjack): play-money funnybucks per account (1000 to start, +100 claim per hour), server-side game (hit / stand / double / split), stats | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
@@ -332,7 +342,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
 | **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
 | **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
-| Automated tests | `tests/` (87, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
+| Automated tests | `tests/` (88, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -580,6 +590,14 @@ Car ids: `^[a-z0-9][a-z0-9_-]{0,40}$`, generated as make+model+2-digit-year (e.g
                  "budget": "$400"|"", "parts": [partId], "log": [{ "at", "text" }], "finished": "YYYY-MM-DD"|"", "created", "updated",
                  "manuals": [{ "m": manualKey, "p": page, "title", "added": ISO }], "tools": [{ "id": toolboxId, "name" }], "rank"?: n }] }
 ```
+**Board columns** (request 52, ui/projects.js `pjCols` / `shownCols` / `stName` / `stLike` / `colOf` / `editColumns`): `car.pjCols` =
+`[{ id, name, like?, off? }]` in board order, saved with the car record (`carChanged`), so the same for everyone on the car. ids are the
+built-in statuses (`PSTATUS`: idea / planned / active / blocked / done) or own ones `c-xxxxxx` with `like` = the built-in open status they
+count as (stats on the board, Go to's "in progress"). A project in an own column has that id as `status`. Done can't be hidden (Mark done
+and `finished`, Wrapped and `status !== 'done'` checks everywhere stay right). Missing / null = the five as before; `pjCols()` cleans what's
+stored and adds any built-in column that's missing. A project whose column is hidden or gone shows in the first shown column with the same
+`like` (`colOf`); its status isn't rewritten. New projects get `newCol()`. Hiding / removing a column with projects first moves them
+(`setProjectStatus`, logged). Anything that shows a project's status uses `stName`.
 **Board order:** `rank` (0, 1, 2… within the board column it was last dragged in) on projects and checklists. Records without one (never
 dragged) sort after the ranked ones in the default order (`rk(x)` = rank ?? 1e9). Checklists share one `rank` across the board's groupings,
 so a card dragged under Project columns keeps that number under Status columns too.
@@ -630,6 +648,24 @@ entry for the item with `tires`, unless `season.on` was picked later (`at` vs th
 winter / summer dates that has passed (default Nov 1 / Apr 15, `SEASON_DEF`). Wrong set on → late since that date (overdue; `dueDate` =
 that date), else due on the next date (soon within 30 days); no set known → unknown ("Pick which set is on"). Status carries `tires: true`,
 `on` and `put` (the set to put on next); last done = logged swaps only. Shopping items made by Order more carry `"more": <item id>`.
+**RockAuto orders** (request 52, ui/orders.js; in `COLLECTIONS`, `TRASHABLE`, `ACTIVITY_KINDS`):
+```json
+  "orders": [{ "id", "store": "RockAuto", "title": "RockAuto order #<number>" (activity / trash), "number", "date", "status": "ordered|shipped|delivered|returned|cancelled",
+               "items": [{ "id", "brand", "pn", "name", "qty", "price", "car"?, "cat"? (RockAuto's car / group headings), "core"?, "alt"? ({#…} numbers),
+                           "shop"?: shopping item id }], "subtotal", "shipping", "tax", "total", "tracking": [{ "carrier": UPS|FedEx|USPS|DHL, "number" }],
+               "notes", "text" (what was read, ≤ 20k chars), "by", "created", "updated" }]
+```
+`parseOrder(text)` (one line per part with prices / qty / line total, tab-separated cells, or one value per line; brand = leading capitals
+before the part number; car headings `1994 CADILLAC …`, RockAuto group names, money lines Subtotal / Shipping / Tax / Total, `Core`,
+tracking numbers near "track" or UPS 1Z…; lines with money it can't place → `unread`, shown in the form). Files: `fileTexts` (.eml →
+`emlTexts`: HTML and plain parts decoded from base64 / quoted-printable; .html → `htmlText`: cells → tabs; PDF / pictures →
+`readDocument` from scan.js); a paste with `text/html` on the clipboard uses `htmlText` too; `parseBest` keeps the reading with the most
+parts. Lines go on the list with `putOnList` (a shopping item with the same normalised part number that no order line claims is marked
+instead; new ones get `source` RockAuto, `url` = RockAuto's part-number search, `bought` = the order date, `notes` "RockAuto order #…",
+a suggested car part, the picked project). `followStatus`: ordered / shipped → linked items `need` → `ordered`; delivered → `have`; never
+back to `need`; returned / cancelled leave them. Money: the shopping items carry it (spending report, list totals); an order's total /
+shipping / tax are only shown on the order (`orderTotal`). Reading an order whose number is already there updates it (`withLinks` keeps
+the links of lines with the same part number).
 **Trash** (workspace.js): `delete*()` first `_trash(kind, rec)`; `restore(tid)` puts a copy back with a fresh `updated` (newer than its
 tombstone, so `store._undelete` lifts the tombstone on save), deletes `deleted[rec.id]` and tombstones the trash entry; `forget(tid)` /
 `purgeTrash()` (entries older than `TRASH_DAYS`, run when a car is opened, not for view-only) take entries out; main.js `dropTrashFiles`
@@ -1033,7 +1069,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 ### Module map (owner request 38)
 `main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
 codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, pages (manual reader), photos, projects, recalls, records,
-shelf, shopping (shopping page + `partPicker` + pasted links + clipper), specs, spending, toolbox, trash, troubleshoot. The function names
+shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, trash, troubleshoot. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
   *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
@@ -1208,6 +1244,10 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   Amazon / Harbor Freight / Summit panes (`storePane`).
 - Shopping: the left panel (`leftShopping`, main.js) groups by project in board order (`pjOrder`), then No project; folded ones in
   localStorage `shopClosed` (project ids / `none`). `orderMore(s)` (ui/shopping.js) copies an ordered / have item into a new `need` one.
+  A **RockAuto orders** row sits on top of the left panel. The shopping tab has two views (`t.view`: `list` | `orders`, `shopViews`):
+  `openShopping({ view })` switches it; `renderShopping` hands the orders view to `renderOrders(el, t, head, redraw)` (ui/orders.js; tab
+  state `ordF` filter, `ordQ` search, `ordNew` import panel open, `ordEdit` order being edited; open orders in localStorage `ordOpen`).
+  An order line's "On your list" link sets `t.flash` and the list view flashes that row (`tr[data-id]`).
 - Shopping: `openShopping`, `renderShopping` (project filter: tab state `t.pjs` = project ids + `'none'`, chips `[data-pjf]` toggle, `base` =
   the filtered items that the stats, totals and copy list use; a new item gets `project` when exactly one project is picked), finder modal `openFinder({q, partnum, part, replace, label, source})` (tabs: Compare | RockAuto | Amazon | Harbor Freight | Summit) with panes `raPane` (RockAuto live) and
   `storePane` (Amazon / Harbor Freight: search link + paste-link form), clipper `clipperCode()` / `clipperBlock()`.

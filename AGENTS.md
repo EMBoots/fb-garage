@@ -80,5 +80,7 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   must work on a phone become cards under `@container doc` with `data-l` labels (`.mt-table`, `.shop-table`). Check new pages with both
   side panels open and at 375 px. A new page also gets a line in `PAGES` (`ui/goto.js`) so Spotlight (`/`, `ui/spotlight.js`) can find it. Due text is said the same way in `dueText` (ui/maint.js) and `notify.due_text`: keep them in step.
 - **New workspace collection:** add it to `COLLECTIONS` in both store.py and workspace.js, plus `TRASHABLE` / `ACTIVITY_KINDS` if it
-  can be deleted / should show in the activity feed (`fuel` is the latest example).
+  can be deleted / should show in the activity feed (`orders`, request 52, is the latest example).
+- **Project board columns** (request 52): a car's columns are `car.pjCols` (own columns are new project statuses). Show a status with
+  `stName`, count it with `stLike`, place a card with `colOf` (ui/projects.js), never `PSTATUS[p.status]`; `done` always exists.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

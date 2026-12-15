@@ -93,6 +93,10 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
   Priority then target date, Target date, Progress, Recently changed or Name; dragging while sorted another way keeps what's on screen as
   your order and switches back to My order. Type a name and press Enter to add one.
   The board shows the total spent on all projects, and each column's spending in its header.
+- **Columns…** (next to Show done) changes the board's columns: rename any of them, move them left / right, hide the built-in ones you
+  don't use (not Done, where Mark done puts projects), or add your own ("Waiting on parts", "At the shop"). Your own columns say what
+  they count as in the numbers on top (planned, in progress, blocked…). A column with projects in it asks where to move them before it
+  goes. The columns are the same for everyone the car is shared with; **Back to the usual columns** undoes it all.
 - **A project** has a goal (what "done" looks like), priority, target date, budget, the car parts involved, and a dated progress log
   (status changes are logged automatically).
 - Hang things on it: **checklists** (the steps), **parts & tools to get** (they also appear on the shopping list), **notes** and **logged work**.
@@ -170,6 +174,15 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **Order more** on an item you've ordered or already have puts the same thing on the list again as a new item to buy (same link, price,
   quantity and project), with its own status, so the one you have stays as it is.
 - The left **Shopping list** panel is grouped by project (then **No project**); click a project to fold it. Each shows what's left to buy.
+- **RockAuto orders** (the second tab at the top of the shopping list, or the row on top of the left panel): your RockAuto orders for this car.
+  RockAuto has no export, so **Add an order** reads it from text: open the order confirmation email (or the order on rockauto.com ›
+  Order Status & Returns), press Ctrl+A, Ctrl+C and paste it in, or drop the saved email (.eml; Gmail: ⋮ › Download message), the saved
+  page, a PDF of it or a screenshot. Peeg reads the order number, date, the parts (brand, part #, description, qty, price), shipping, tax,
+  total and tracking numbers; check them in the form (fix or add lines) and **Save order**. With **Put the parts on the shopping list**
+  ticked each part goes on the list as Ordered (or Have it, for a delivered order), on the project you pick; a part already on the list with
+  the same part number is marked instead of added twice. Change an order's status and its parts on the list follow (Delivered → Have it).
+  Each order shows its parts, where each one is on your list (click to jump to it), tracking links and the totals. Reading the same order
+  again updates it. The list's own totals and the spending report count the parts; shipping and tax are only shown on the order.
 
 ## Toolbox
 Your tools and spare parts, sorted by **where they're kept** (left panel › Toolbox, or **Garage › Toolbox**).

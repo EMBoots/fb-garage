@@ -16,7 +16,7 @@ import { openTrash } from './trash.js';
 // The server works out who added / changed / deleted what from each save (GET /api/cars/<id>/activity, newest first).
 const ACT_KIND = { notes: ['notes', 'note'], checklists: ['checklists', 'checklist'], shopping: ['shopping', 'shopping item'], history: ['history', 'history entry'],
   projects: ['projects', 'project'], schedule: ['maint', 'maintenance item'], photos: ['camera', 'photo'], fuel: ['fuel', 'fill-up'],
-  glovebox: ['glovebox', 'glovebox entry'], quotes: ['bs', 'quote check'] };
+  glovebox: ['glovebox', 'glovebox entry'], quotes: ['bs', 'quote check'], orders: ['box', 'RockAuto order'] };
 const ACT_VERB = { added: 'added', changed: 'changed', deleted: 'deleted', restored: 'put back' };
 export function actOpen(e) {
   if (e.action === 'deleted') return openTrash();
@@ -24,7 +24,8 @@ export function actOpen(e) {
   if (e.kind === 'checklists' && ws.checklist(e.id)) return openChecklist(e.id);
   if (e.kind === 'history') return openHistory({ focus: e.id });
   if (e.kind === 'projects' && ws.project(e.id)) return openProject(e.id);
-  if (e.kind === 'shopping') return openShopping();
+  if (e.kind === 'shopping') return openShopping({ view: 'list' });
+  if (e.kind === 'orders') return openShopping({ view: 'orders' });
   if (e.kind === 'schedule') return openMaint();
   if (e.kind === 'fuel') return openFuel();
   if (e.kind === 'glovebox') return openGlovebox();

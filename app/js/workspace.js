@@ -5,10 +5,10 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const now = () => new Date().toISOString();
 /** local date YYYY-MM-DD */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel', 'glovebox', 'quotes'];
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel', 'glovebox', 'quotes', 'orders'];
 // what can go to the trash (and come back): collection → what to call it
 export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo', fuel: 'Fill-up',
-  glovebox: 'Glovebox entry', quotes: 'Quote check' };
+  glovebox: 'Glovebox entry', quotes: 'Quote check', orders: 'RockAuto order' };
 export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
@@ -19,7 +19,7 @@ export class Workspace extends EventTarget {
     this.car = car;
     this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], glovebox: [], quotes: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], glovebox: [], quotes: [], orders: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
@@ -498,6 +498,29 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this._tomb(id);
     this.data.quotes = this.quotes.filter(x => x.id !== id);
     this.changed('quotes');
+  }
+
+  // ---- RockAuto orders (owner request 52, ui/orders.js): read from the confirmation email / order page; lines link to shopping items (`shop`)
+  get orders() { return (this.data.orders ||= []); }
+  order(id) { return this.orders.find(x => x.id === id); }
+  addOrder(fields = {}) {
+    const x = { id: uid(), store: 'RockAuto', title: 'RockAuto order', number: '', date: today(), status: 'ordered', items: [], shipping: '', tax: '', total: '',
+      tracking: [], notes: '', text: '', by: this.me, created: now(), updated: now(), ...fields };
+    this.orders.push(x);
+    this.changed('orders');
+    return x;
+  }
+  updateOrder(id, fields) {
+    const x = this.order(id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('orders');
+  }
+  deleteOrder(id) {
+    this._trash('orders', this.order(id));
+    this._tomb(id);
+    this.data.orders = this.orders.filter(x => x.id !== id);
+    this.changed('orders');
   }
 
   // ---- photos on parts, notes and checklist steps (the files are in the car's files folder)
