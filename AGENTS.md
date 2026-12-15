@@ -60,7 +60,7 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   Discord's REST API with urllib (no library); secrets only from `GARAGE_DISCORD_*` environment variables, never in the data folder.
   `/api/discord/interactions` is public: it must stay behind `ed25519.verify` of Discord's signature. You can't reach discord.com from the
   owner's work laptop: test with the stand-in in `tests/test_notify.py` (`GARAGE_DISCORD_API`). Keep `notify.status` in step with
-  `schedStatus` in ui/maint.js, and `notify.fuel_rows` with `fuelRows` in ui/fuel.js (fuel threads, request 42). Discord's buttons write
+  `schedStatus` in ui/maint.js (and `_season_status` with `seasonStatus` for winter / summer tires), and `notify.fuel_rows` with `fuelRows` in ui/fuel.js (fuel threads, request 42). Discord's buttons write
   workspaces on the server (`_write_ws`), so open tabs only see them on their next poll (`syncMileage` picks up the odometer).
 - **Patch notes** (owner request 43): every update you push to main adds an entry at the **top** of `patches.json`
   (`{ "id": "YYYY-MM-DD-short-name", "date", "text" }`; ids must be new, never reuse or edit an old one). The bot posts it in

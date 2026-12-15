@@ -146,6 +146,28 @@ class Due(unittest.TestCase):
         s = self.st({"miles": 3000, "months": 6, "start": {"date": day(-500), "mileage": 1}}, h, mileage="103412")
         self.assertEqual((s["st"], s["last"]["entry"]), ("ok", "e1"))
 
+    def test_seasonal_tires(self):
+        """request 51: winter / summer tires go by the switch dates and which set is on (same as seasonStatus in ui/maint.js)"""
+        from datetime import datetime
+        sea = {"winter": "11-01", "summer": "04-15"}
+        st = lambda on, now, hist=(): notify.status({"id": "s1", "season": dict(sea, on=on, at="2026-01-01" if on else None)}, {"history": list(hist)}, {}, now)
+        s = st(None, datetime(2026, 12, 15, 9))
+        self.assertEqual((s["st"], notify.due_text(s)), ("unknown", "Pick which set is on"))
+        s = st("winter", datetime(2026, 12, 15, 9))   # winter set on in December: next is summer, Apr 15
+        self.assertEqual((s["st"], s["put"], s["dueDate"]), ("ok", "summer", "2027-04-15"))
+        self.assertEqual(notify.due_text(s), "Summer tires in 4 months")
+        s = st("summer", datetime(2026, 12, 15, 9))   # summer set still on in December: late since Nov 1
+        self.assertEqual((s["st"], s["put"], s["dueDate"], s["leftDays"]), ("overdue", "winter", "2026-11-01", -44))
+        self.assertEqual(notify.due_text(s), "Winter tires 44 days late")
+        s = st("summer", datetime(2026, 10, 20, 9))   # 12 days before the winter date
+        self.assertEqual((s["st"], notify.due_text(s)), ("soon", "Winter tires in 12 days"))
+        # a logged switch newer than the hand pick decides which set is on
+        h = [{"id": "e1", "status": "done", "sched": ["s1"], "date": "2026-11-03", "tires": "winter", "created": "2026-11-03T18:00:00.000Z"}]
+        s = st("summer", datetime(2026, 12, 15, 9), h)
+        self.assertEqual((s["on"], s["st"], s["last"]["entry"]), ("winter", "ok", "e1"))
+        self.assertEqual(notify._every({"season": sea}), "Twice a year")
+        self.assertEqual(notify._md("02-30", "winter"), "11-01")
+
     def test_months_like_javascript(self):
         from datetime import date
         self.assertEqual(notify._add_months(date(2026, 1, 31), 1), date(2026, 3, 3))
@@ -421,6 +443,18 @@ class Reminders(unittest.TestCase):
         raw = json.dumps(body).encode()
         ts = ts or str(int(time.time()))
         return notify.interaction(raw, ed25519.sign(key, ts.encode() + raw).hex(), ts)
+
+    def test_mark_done_tire_swap(self):
+        """request 51: Mark done on the winter / summer tires item logs the swap to the set that's due"""
+        ws = store.get_workspace(self.car)
+        ws["schedule"].append({"id": "tires", "title": "Winter / summer tire swap", "miles": "", "months": "", "season": {"winter": "11-01", "summer": "04-15", "on": None}})
+        store.put_workspace("frank", self.car, ws, ws["rev"])
+        e = notify.log_done("frank", self.car, "tires", 103500)
+        want = notify.season_now({"winter": "11-01", "summer": "04-15"}, notify.date.today())["want"]
+        self.assertEqual((e["tires"], e["title"], e["sched"]), (want, f"Switched to {want} tires", ["tires"]))
+        ws = store.get_workspace(self.car)
+        s = notify.status(next(x for x in ws["schedule"] if x["id"] == "tires"), ws, store.load_car(self.car))
+        self.assertEqual((s["on"], s["st"] in ("ok", "soon")), (want, True))
 
     def test_signature_required(self):
         self.assertEqual(self.click({"type": 1}), (200, {"type": 1}))

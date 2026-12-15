@@ -274,12 +274,63 @@ def _add_months(d, months):
     return date(y, m, d.day) if d.day <= last else date(y, m, last) + timedelta(days=d.day - last)
 
 
+# winter / summer tires (owner request 51): a schedule item with `season` = { winter: "MM-DD", summer: "MM-DD", on, at }; logged
+# switches are history entries with `tires`. A copy of seasonNow / tiresOn / seasonStatus in ui/maint.js: keep them in step.
+SEASON_DEF = {"winter": "11-01", "summer": "04-15"}
+
+
+def _md(v, k):
+    try:
+        if re.fullmatch(r"\d\d-\d\d", str(v or "")):
+            date.fromisoformat(f"2024-{v}")
+            return v
+    except ValueError:
+        pass
+    return SEASON_DEF[k]
+
+
+def season_now(sea, today):
+    """which set should be on `today` (want), since when (prev), and the next switch date"""
+    marks = sorted((date.fromisoformat(f"{y}-{_md(sea.get(k), k)}"), k) for y in (today.year - 1, today.year, today.year + 1)
+                   for k in ("winter", "summer"))
+    prev = [m for m in marks if m[0] <= today][-1]
+    nxt = next(m for m in marks if m[0] > today)
+    return {"want": prev[1], "prev": prev[0], "next": nxt[0]}
+
+
+def tires_on(item, done):
+    """the set on the car: the newest logged switch, or the hand pick when that's newer"""
+    sea = item.get("season") or {}
+    e = next((x for x in done if x.get("tires") in ("winter", "summer")), None)
+    hand = sea.get("on") if sea.get("on") in ("winter", "summer") else None
+    if e and (not (hand and sea.get("at")) or str(e.get("created") or e.get("date") or "") >= str(sea.get("at"))):   # recorded last wins
+        return e["tires"]
+    return hand
+
+
+def _season_status(item, done, now):
+    sea = item.get("season") or {}
+    last = {"date": str(done[0].get("date") or ""), "mileage": _num(done[0].get("mileage")), "entry": done[0].get("id")} if done else None
+    on, n = tires_on(item, done), season_now(sea, now.date())
+    out = {"last": last, "dueMiles": None, "leftMi": None, "tires": True, "on": on}
+    if not on:
+        return {**out, "dueDate": None, "leftDays": None, "st": "unknown", "put": n["want"]}
+    late = on != n["want"]
+    d = n["prev"] if late else n["next"]
+    left = math.floor((datetime(d.year, d.month, d.day, 12) - now).total_seconds() / 86400 + 0.5)
+    other = "summer" if on == "winter" else "winter"
+    st = ("overdue" if left < 0 else "soon") if late else ("soon" if left <= 30 else "ok")
+    return {**out, "dueDate": d.isoformat(), "leftDays": left, "put": n["want"] if late else other, "st": st}
+
+
 def status(item, ws, car, now=None):
     """{ last: {date, mileage, entry} | None, dueMiles, dueDate, leftMi, leftDays, st: ok | soon | overdue | unknown }"""
     now = now or datetime.now()
     sid = item.get("id")
     done = [e for e in ws.get("history") or [] if isinstance(e, dict) and e.get("status") == "done" and sid in (e.get("sched") or [])]
     done.sort(key=lambda e: (str(e.get("date") or ""), str(e.get("time") or ""), str(e.get("created") or "")), reverse=True)
+    if isinstance(item.get("season"), dict):
+        return _season_status(item, done, now)
     st = item.get("start") if isinstance(item.get("start"), dict) else None
     if done:
         last = {"date": str(done[0].get("date") or ""), "mileage": _num(done[0].get("mileage")), "entry": done[0].get("id")}
@@ -314,6 +365,13 @@ def status(item, ws, car, now=None):
 
 def due_text(s):
     """Same as dueText in ui/maint.js: once either side is past, only the late part is said."""
+    if s.get("tires"):
+        if s["st"] == "unknown":
+            return "Pick which set is on"
+        n = s["leftDays"]
+        when = (f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else "today" if n == 0
+                else f"in {n} day{'' if n == 1 else 's'}" if n < 60 else f"in {round(n / 30.4)} months")
+        return f"{'Winter' if s['put'] == 'winter' else 'Summer'} tires {when}"
     out, late = [], []
     if s["leftMi"] is not None:
         (late if s["leftMi"] < 0 else out).append(f"{-s['leftMi']:,} mi over" if s["leftMi"] < 0 else f"in {s['leftMi']:,} mi")
@@ -327,6 +385,8 @@ def due_text(s):
 
 
 def _every(item):
+    if isinstance(item.get("season"), dict):
+        return "Twice a year"
     mi, mo = _num(item.get("miles")), _num(item.get("months"))
     return " / ".join(x for x in (f"{mi:,} mi" if mi else "", f"{mo} mo" if mo else "") if x)
 
@@ -349,7 +409,7 @@ def message(car, item, s, base, mention=None, example=False, shared=False):
     over = s["st"] == "overdue"
     lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s) or '(example)'}"]
     if _every(item):
-        lines.append("Every " + _every(item))
+        lines.append(("" if isinstance(item.get("season"), dict) else "Every ") + _every(item))
     last = s["last"]
     if last:
         bits = [last["date"]] if last["date"] else []
@@ -712,7 +772,7 @@ def _confirm(user, car, items, ws):
     if len(items) == 1:
         x = items[0]
         s = status(x, ws, car)
-        every = f" (every {_every(x)})" if _every(x) else ""
+        every = f" ({'' if isinstance(x.get('season'), dict) else 'every '}{_every(x)})" if _every(x) else ""
         now = {"overdue": f"It's overdue right now ({due_text(s)}), so the first reminder comes with the next check.",
                "soon": f"It's due soon ({due_text(s)}), so the first reminder comes with the next check.",
                "ok": f"Next due {due_text(s)}." if due_text(s) else "",
@@ -1491,10 +1551,13 @@ def log_done(user, car_id, sid, odo=None, notes=""):
         if not item:
             raise ValueError("that maintenance item was deleted in Peeg")
         stamp = store._iso_ms()
+        put = status(item, ws, car).get("put") if isinstance(item.get("season"), dict) else None   # winter / summer tires: the set going on
         e = {"id": secrets.token_hex(6), "date": date.today().isoformat(), "time": "", "end": "", "mileage": str(odo) if odo is not None else "",
-             "title": str(item.get("title") or "Maintenance"), "by": "me", "who": "", "status": "done", "kind": "maintenance", "cost": "",
+             "title": f"Switched to {put} tires" if put else str(item.get("title") or "Maintenance"), "by": "me", "who": "", "status": "done", "kind": "maintenance", "cost": "",
              "parts": [item["part"]] if item.get("part") else [], "notes": str(notes or "")[:2000],
              "log": [{"at": stamp, "text": "Marked done from Discord"}], "refs": {}, "created": stamp, "updated": stamp, "buyer": user, "sched": [sid]}
+        if put:
+            e["tires"] = put
         ws.setdefault("history", []).insert(0, e)
         ws["rev"] = int(old.get("rev") or 0) + 1
         store.write_json(os.path.join(store.car_dir(car_id), "workspace.json"), ws)

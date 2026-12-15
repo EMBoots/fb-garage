@@ -193,6 +193,11 @@ select.field { padding: 0 3px; }
 .li .meta { margin-left: auto; color: var(--text3); font-size: 10.5px; }
 .li .sub { display: block; color: var(--text3); font-size: 10.5px; }
 .li-col { flex-direction: column; align-items: flex-start; gap: 1px; }
+.shp-grp { height: 24px; margin-top: 2px; }
+.shp-grp .ol-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.shp-grp .badges { flex: none; }
+.shp-item { padding-left: 26px; }
+.shp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 1px; }
 .badge { font-size: 9.5px; padding: 0 5px; border-radius: 3px; background: var(--chip); color: var(--text2); border: 1px solid var(--chip-b); white-space: nowrap; line-height: 14px; font-weight: 500; }
 .badge.m0 { color: var(--c-page); border-color: var(--c-page-b); }
 .badge.m1 { color: var(--c-m1); border-color: var(--c-m1-b); }
@@ -1070,6 +1075,11 @@ select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 .mt-odo .field { font-size: 15px; font-weight: 600; height: 22px; width: 120px; font-variant-numeric: tabular-nums; }
 .mt-table td { vertical-align: top; }
 .mt-bell { padding: 0 6px; }
+.mt-tires { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-size: 11px; color: var(--text2); }
+.mt-tires > .btn:first-of-type { margin-left: 4px; }
+.mt-tires .btn { height: 18px; font-size: 11px; padding: 0 6px; }
+.mt-tires .btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.mt-tires .btn .li-ic { margin-right: 3px; }
 .mt-bell .li-ic { margin: 0; }
 .mt-bell.on, .mt-bell.on .li-ic { color: var(--orange-t); border-color: var(--orange-t); }
 .mt-dc b .li-ic svg { width: 16px; height: 16px; }
@@ -1174,7 +1184,10 @@ body.gm-on { overflow: hidden; }
 .sp-table td.sp-l { width: 170px; padding-top: 9px; }
 .sp-table td.sp-v .field { width: 100%; max-width: 360px; }
 .sp-table td.sp-a { width: 1%; white-space: nowrap; text-align: right; }
-.sp-table .sp-lab { width: 150px; }
+.sp-table td.sp-l:has(.sp-lab) { padding-top: 5px; }
+.sp-table .sp-lab { width: 100%; max-width: 160px; margin-left: -7px; padding: 0 6px; font-size: inherit; color: var(--text); background: transparent; border-color: transparent; }
+.sp-table .sp-lab:hover { background: var(--field); border-color: var(--field-b); }
+.sp-table .sp-lab:focus { background: var(--field); }
 .sp-table td.sp-v .small { margin-top: 3px; }
 .sp-sug { margin-top: 5px; padding: 5px 8px; border-left: 3px solid var(--orange); background: var(--panel); border-radius: 0 3px 3px 0; max-width: 560px; }
 .sp-ctx { margin-top: 2px; font-style: italic; }
@@ -1226,6 +1239,10 @@ table.sp-mini td:last-child { text-align: right; }
   .sp-table, .sp-table tbody, .sp-table tr, .sp-table td { display: block; width: auto !important; }
   .sp-table tr { border-bottom: 1px solid var(--line); padding: 4px 0; }
   .sp-table td { border: 0; padding: 2px 0 !important; text-align: left !important; }
+  .sp-table .sp-lab { margin-left: 0; padding: 0; height: 22px; min-height: 0; max-width: calc(100% - 44px); }
+  .sp-table .sp-lab:hover, .sp-table .sp-lab:focus { padding: 0 6px; }
+  .sp-table tr:has(.sp-lab) { position: relative; }
+  .sp-table tr:has(.sp-lab) td.sp-a { position: absolute; top: 4px; right: 0; }
   .fu-table, .sh-table { display: block; overflow-x: auto; }
   .sp-bar { width: 60px; }
 }

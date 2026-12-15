@@ -167,6 +167,9 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   - Paste the product link (Amazon links are cleaned to `amazon.com/dp/ASIN`).
   - Use the **＋ Send to Peeg** clipper. Drag it from the Shopping page to your bookmarks bar, then click it on any product page. It sends the name, price, picture and link to the car you pick.
 - **From your phone**: share a product page to Peeg (see below).
+- **Order more** on an item you've ordered or already have puts the same thing on the list again as a new item to buy (same link, price,
+  quantity and project), with its own status, so the one you have stays as it is.
+- The left **Shopping list** panel is grouped by project (then **No project**); click a project to fold it. Each shows what's left to buy.
 
 ## Toolbox
 Your tools and spare parts, sorted by **where they're kept** (left panel › Toolbox, or **Garage › Toolbox**).
@@ -241,6 +244,10 @@ your own. Each shows when it was last done, when it's next due and whether it's 
 or more items (**Counts as** in the job form). For work done before you kept records, fill in **Last done (before logging)**. Keep the
 odometer current at the top of the page (logging a job with a higher mileage also raises it). Due items show on the left of Service history
 and on the part's service-history post-it.
+**Winter / summer tires:** the **+ Winter / summer tire swap** chip adds an item that goes by dates instead of miles (winter tires on around
+Nov 1, summer tires back around Apr 15; change both in Edit). Pick which set is **on the car now** (Summer / Winter on the row); it's due on
+the next swap date, and late when the wrong set is still on after it. **Log switch** records the swap in the service history and flips
+which set is on. Discord reminders and Mark done work for it too.
 
 ## Discord reminders
 Peeg can tell you on Discord when maintenance is due: your name › **Notifications…** › **Link Discord** (you sign in on Discord; Peeg only
@@ -314,7 +321,7 @@ button shows the car's quick specs over the step. At the end, **Log in history**
 
 ## Quick specs
 **Quick items › Quick specs** (and the Quick specs panel on the Car tab) keeps the numbers you look up again and again: oil capacity and type,
-coolant, transmission fluid, tire size and pressure, lug nut torque, plug gap, filters, bulbs, wiper sizes, plus rows of your own.
+coolant, transmission fluid, tire size and pressure, lug nut torque, plug gap, filters, bulbs, wiper sizes, plus rows of your own (click a row's name to rename it).
 **Fill in from the manuals** searches the car's manuals and suggests a value for each empty row with the page it came from (**Use it** /
 **Not this**); **Find in manual** lists the pages for one row. Each value keeps a link to its page. Specs are stored with the car and show in
 garage mode and on the service record.

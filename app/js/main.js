@@ -25,7 +25,7 @@ import { openNote, renderNote } from './ui/notes.js';
 import { openPage, renderPage, renderSection } from './ui/pages.js';
 import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
-import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, renderProject, renderProjects, rk } from './ui/projects.js';
+import { PSTATUS, leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk } from './ui/projects.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
@@ -144,6 +144,9 @@ export const I = {
   home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
   wh: '<svg viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  repeat: '<svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V10a4 4 0 0 1 4-4h12"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v2a4 4 0 0 1-4 4H4"/></svg>',
+  snow: '<svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>',
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/></svg>',
   key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>',
@@ -1058,21 +1061,32 @@ function leftChecklists(el) {
   }
 }
 
+/** the left Shopping panel, grouped by project (owner request 51): click a project to fold it (remembered per browser, `shopClosed`) */
 function leftShopping(el) {
   const need = ws.shopping.filter(s => s.status === 'need');
-  const total = need.reduce((a, s) => a + money(s.price) * (s.qty || 1), 0);
+  const cost = (xs) => xs.reduce((a, s) => a + money(s.price) * (s.qty || 1), 0);
   el.innerHTML = `
-    <div class="lp-head"><div class="lp-row"><span class="small spacer">${need.length} to buy · est. ${fmtMoney(total)}</span><button class="btn primary sm" id="os">Open list</button></div></div>
+    <div class="lp-head"><div class="lp-row"><span class="small spacer">${need.length} to buy · est. ${fmtMoney(cost(need))}</span><button class="btn primary sm" id="os">Open list</button></div></div>
     <div class="lp-body" id="slist"></div>`;
   $('#os', el).onclick = () => openShopping();
   const list = $('#slist', el);
-  if (!ws.shopping.length) list.innerHTML = '<div class="empty">Nothing on the list. Add parts from a part\'s properties, the parts finder, or the clipper.</div>';
-  for (const st of ['need', 'ordered', 'have']) {
-    const items = ws.shopping.filter(s => s.status === st);
-    if (!items.length) continue;
-    list.append(h(`<div class="grp-h status-${st}">${{ need: 'To buy', ordered: 'Ordered', have: 'Have it' }[st]}</div>`));
+  if (!ws.shopping.length) { list.innerHTML = '<div class="empty">Nothing on the list. Add parts from a part\'s properties, the parts finder, or the clipper.</div>'; return; }
+  const closed = new Set(store.get('shopClosed', []));
+  const ORDER = { need: 0, ordered: 1, have: 2 }, ST = { need: 'to buy', ordered: 'ordered', have: 'have it' };
+  const loose = (s) => !s.project || !ws.project(s.project);
+  const groups = [...ws.projects.filter(p => ws.shopping.some(s => s.project === p.id)).sort(pjOrder).map(p => [p.id, p.title || '(untitled project)', I.projects]),
+    ...(ws.shopping.some(loose) ? [['none', 'No project', I.shopping]] : [])];
+  for (const [id, name, icon] of groups) {
+    const items = ws.shopping.filter(s => id === 'none' ? loose(s) : s.project === id).sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+    const toBuy = items.filter(s => s.status === 'need'), open = !closed.has(id);
+    const hd = h(`<div class="ol-row shp-grp" title="${open ? 'Fold' : 'Unfold'}"><span class="tw">${open ? '▼' : '▶'}</span><span class="ic">${icon}</span><span class="ol-name">${esc(name)}</span>
+      <span class="badges small faint">${toBuy.length ? `${toBuy.length} to buy · ${fmtMoney(cost(toBuy))}` : `${items.length} bought`}</span></div>`);
+    hd.onclick = () => { if (open) closed.add(id); else closed.delete(id); store.set('shopClosed', [...closed]); leftShopping(el); };
+    list.append(hd);
+    if (!open) continue;
     for (const s of items) {
-      const row = h(`<div class="li li-col"><span>${esc(s.name || '(unnamed)')}</span><span class="sub">${esc(s.kind)}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
+      const row = h(`<div class="li li-col shp-item"><span><span class="shp-dot status-${esc(s.status)}" title="${esc(ST[s.status] || s.status)}"></span>${esc(s.name || '(unnamed)')}</span>
+        <span class="sub">${esc(ST[s.status] || s.status)} · ${esc(s.kind)}${s.qty > 1 ? ' × ' + esc(s.qty) : ''}${s.price ? ' · ' + esc(s.price) : ''}${s.source ? ' · ' + esc(s.source) : ''}</span></div>`);
       row.onclick = () => openShopping();
       list.append(row);
     }

@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-15-tires-reorder",
+    "date": "2026-12-15",
+    "text": "Few things in this one. Maintenance can now keep track of winter and summer tires: tell it which set is on and it'll remind you when it's time to swap, and logging the swap flips it over. Shopping list got an Order more button for when you need another one of something you already bought, and the shopping list on the side is grouped by project now so you can fold the ones you don't care about. Also fixed the custom quick spec rows looking crooked."
+  },
+  {
     "id": "2026-12-10-whos-on",
     "date": "2026-12-10",
     "text": "Little behind the scenes thing for me: I can now see who's on Peeg and when they last changed something, so I can do updates when nobody's in the middle of stuff. If the site ever blips for a few seconds late at night, that's me patching."
