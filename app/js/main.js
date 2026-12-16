@@ -8,6 +8,7 @@ import { Toolbox } from './toolbox.js';
 import { isDiag, kids, suspects, edge } from './diag.js';
 import { changePassword, manageAccounts, renderAccounts, signOut } from './ui/accounts.js';
 import { openNotify } from './ui/notify.js';
+import { openTrackingSetup } from './ui/tracking.js';
 import { actOpen, actRows, openActivity } from './ui/activity.js';
 import { ckSum, newTroubleshooting, openChecklist, openCkBoard, renderChecklist, renderCkBoard } from './ui/checklists.js';
 import { openFinder } from './ui/finder.js';
@@ -26,6 +27,7 @@ import { openPage, renderPage, renderSection } from './ui/pages.js';
 import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
 import { leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk, stName } from './ui/projects.js';
+import { checkTracking } from './ui/orders.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
@@ -128,6 +130,8 @@ export const I = {
   camera: '<svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13.5" r="3.5"/></svg>',
   clip: '<svg viewBox="0 0 24 24"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.4 7.4a1.7 1.7 0 0 1-2.4-2.4L14.5 7.6"/></svg>',
   box: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
+  truck: '<svg viewBox="0 0 24 24"><path d="M2.5 6.5h11v10h-11zM13.5 9.5h4l3 3.5v3.5h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5V4.5h-11v11h4"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
   recall: '<svg viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.01"/></svg>',
@@ -362,6 +366,7 @@ export async function switchCar(id, { initial = false } = {}) {
   dropTrashFiles(ws.purgeTrash());   // entries older than TRASH_DAYS leave the trash (and their files go)
   importTools();
   ws.startSync();
+  checkTracking();   // packages the carrier says came get marked delivered (ui/orders.js, Ship24 through track.py)
   viewer.loadCar(car);
   viewer.preset('all');
   $$('#presets button').forEach(b => b.classList.toggle('on', b.dataset.preset === 'all'));
@@ -793,6 +798,7 @@ function openMenu(name, anchor) {
       { h: `Signed in as ${me.user}${me.admin ? ' (admin)' : ''}` },
       { label: 'Change password…', go: changePassword },
       { label: 'Notifications…', go: openNotify },
+      { label: 'Package tracking…', go: () => openTrackingSetup(() => import('./ui/orders.js').then(m => m.checkTracking(true))) },
       ...(wrappedYear() ? [{ label: `Peeg Wrapped ${wrappedYear()}`, go: () => openWrapped(wrappedYear()) }]
         : me.admin ? [{ label: `Preview Peeg Wrapped ${new Date().getFullYear()}`, go: () => openWrapped(new Date().getFullYear(), true) }] : []),
       ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),

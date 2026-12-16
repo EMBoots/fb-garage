@@ -83,4 +83,17 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   can be deleted / should show in the activity feed (`orders`, request 52, is the latest example).
 - **Project board columns** (request 52): a car's columns are `car.pjCols` (own columns are new project statuses). Show a status with
   `stName`, count it with `stLike`, place a card with `colOf` (ui/projects.js), never `PSTATUS[p.status]`; `done` always exists.
+- **Package tracking** (request 52 follow-ups, `track.py`): UPS / FedEx numbers go to the carriers' own APIs with the site's keys, which
+  an admin pastes in Accounts › Package tracking (owner's choice: not in the compose file; `GARAGE_UPS_*` / `GARAGE_FEDEX_*` env still
+  win), everything else to **Ship24** with **each person's own key** (owner's choice; your name › Package tracking…, `ui/tracking.js`).
+  This is the one exception to "secrets only in env": these keys live in the data folder **sealed** (`seal`, with `GARAGE_SECRET_KEY` or
+  the server's own `data/secret.key`, which must stay out of backups: backup.py `SKIP_FILES`), and never go back to the browser. Never scrape UPS / FedEx / USPS pages (they
+  block bots, and USPS's own API is shipper / paid-contract only), and never pool or rotate Ship24 keys to get past a person's free plan.
+  Each new Ship24 number costs that person's quota, reading it again doesn't: keep the "only fresh orders on the way, never after
+  delivered" rules and the payer order (`_payers`: who added the order, the viewer, the owner, the shares) in `refresh` / `_route`. The
+  browser marks packages delivered (`applyLive` in ui/orders.js), so the shopping-list rules stay in one place. Test with the stand-ins in
+  `tests/test_track.py` (`GARAGE_TRACK_API`, `GARAGE_UPS_API`, `GARAGE_FEDEX_API`).
+- **Money counted once** (request 52 follow-up): a history job's `shop` = shopping items it used; `jobMoney` (workspace.js) is the one rule
+  for its cost with them (`shopIn`: the typed cost includes them). Every total that adds jobs and shopping (project stats, history page,
+  spending report, service record, Wrapped's `_job_extra`) goes through it: a new total must too.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

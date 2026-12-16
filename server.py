@@ -42,6 +42,7 @@ import fun
 import backup
 import locations
 import notify
+import track
 import wrapped
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -1175,7 +1176,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     # writes that don't change anyone's garage: signing in / out, blackjack, test messages, admin checks
     NOT_EDITS = ("/api/auth/", "/api/fun", "/api/notify/test", "/api/notify/example", "/api/admin/notify/check",
-                 "/api/admin/notify/run", "/api/admin/notify/patch", "/api/admin/backups")
+                 "/api/admin/notify/run", "/api/admin/notify/patch", "/api/admin/backups", "/api/tracking")
 
     def note_edit(self):
         """after a write went through: remember when this person last changed something, and on which car (Accounts page)"""
@@ -1513,6 +1514,10 @@ class Handler(SimpleHTTPRequestHandler):
                                    "limit": None if store.is_admin(user) else locations.LOC_MAX, "made": locations.made_by(user)})
         if u.path == "/api/notify":   # your Discord reminder settings (owner request 41)
             return self.send_json(notify.me(user))
+        if u.path == "/api/tracking":   # ?car= → live status of the car's packages (UPS / FedEx / Ship24; asks again for stale ones in the background)
+            return self.send_json(track.view(user, q.get("car", "")))
+        if u.path == "/api/tracking/key":   # your own Ship24 key: linked? (never the key itself)
+            return self.send_json(track.key_view(user))
         if u.path == "/api/notify/watch":   # ?car= → which of its maintenance items you get reminders for (request 43)
             return self.send_json(notify.watch_view(user, q.get("car", "")))
         if u.path == "/api/discord/link":   # Link Discord: off to Discord's sign-in, back at /api/discord/callback
@@ -1531,6 +1536,9 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/admin/notify":
             self.need_admin(user)
             return self.send_json(notify.admin_view(self.origin()))
+        if u.path == "/api/admin/tracking":   # the site's UPS / FedEx keys (never the secrets)
+            self.need_admin(user)
+            return self.send_json(track.admin_view())
         if u.path == "/api/fun":   # play-money balance, claim timer and the blackjack round (without the hole card)
             self.need(user, "fun.blackjack")
             return self.send_json(fun.public(user))
@@ -1757,6 +1765,8 @@ class Handler(SimpleHTTPRequestHandler):
             name = dict(urllib.parse.parse_qsl(u.query)).get("name", "")
             return self.send_json(store.save_file(user, m.group(1), name, self.rfile, int(self.headers.get("Content-Length", 0))))
         body = self.body_json()
+        if u.path == "/api/tracking/refresh":   # { car } → ask the carriers / Ship24 again about the car's packages now
+            return self.send_json(track.view(user, str((body or {}).get("car") or "") if isinstance(body, dict) else "", force=True))
         if u.path == "/api/notify/test":   # send yourself a test reminder
             return self.send_json(notify.test(user))
         if u.path == "/api/notify/example":   # { car, item, draft? } → what that item's reminder looks like (request 43)
@@ -1867,6 +1877,8 @@ class Handler(SimpleHTTPRequestHandler):
             offset = int(dict(urllib.parse.parse_qsl(u.query)).get("offset", -1))
             return self.receive_chunk(upload_job(user, m.group(1)), offset)
         body = self.body_json()
+        if u.path == "/api/tracking/key":   # { key } → link your own Ship24 account (checked with Ship24, stored sealed)
+            return self.send_json(track.set_key(user, (body or {}).get("key") if isinstance(body, dict) else ""))
         m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
         if m:
             self.need_admin(user)
@@ -1887,6 +1899,10 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/admin/notify":   # { channel, base }
             self.need_admin(user)
             return self.send_json(notify.admin_save(body, self.origin()))
+        if u.path == "/api/admin/tracking":   # { src: ups|fedex, id, secret, test } → checked with the carrier, then kept sealed
+            self.need_admin(user)
+            b = body if isinstance(body, dict) else {}
+            return self.send_json(track.admin_set(str(b.get("src") or ""), b, user))
         if u.path == "/api/admin/site":   # { operator, contact, location, updated }
             self.need_admin(user)
             return self.send_json(store.save_site(body if isinstance(body, dict) else {}))
@@ -1950,6 +1966,11 @@ class Handler(SimpleHTTPRequestHandler):
         return self.handle_errors(lambda: self.delete_api(u, user))
 
     def delete_api(self, u, user):
+        if u.path == "/api/admin/tracking":   # ?src=ups|fedex → forget the site's keys for it
+            self.need_admin(user)
+            return self.send_json(track.admin_drop(urllib.parse.parse_qs(u.query).get("src", [""])[0]))
+        if u.path == "/api/tracking/key":   # unlink your Ship24 key
+            return self.send_json(track.drop_key(user))
         if u.path == "/api/notify/link":   # unlink your Discord account
             notify.unlink(user)
             return self.send_json({"ok": True})
@@ -2075,6 +2096,7 @@ def main():
         return
     backup.start()
     notify.start()
+    track.start()
     print(f"Garage running at http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}  (data: {DATA})", flush=True)
     try:
         srv.serve_forever()

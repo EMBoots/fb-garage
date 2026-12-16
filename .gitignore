@@ -32,6 +32,10 @@ desktop.ini
 /data/groups.json
 /data/logins.json
 /data/presence.json
+/data/tracking.json
+/data/tracking-config.json
+/data/secret.key
+/data/users/*/track-key.json
 /data/site.json
 /data/users/_migrated-*/
 
