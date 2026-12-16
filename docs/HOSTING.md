@@ -179,6 +179,48 @@ Troubleshooting: "won't let the bot DM you" = the person must share a server wit
 URL won't save = the public key in the stack doesn't match the portal's, or the site isn't reachable; Link Discord says "Invalid OAuth2
 redirect_uri" = the Redirects entry must be exactly the URL above.
 
+## Package tracking (optional)
+Live status for the packages of your RockAuto orders (In transit, Out for delivery, Delivered…), and packages that mark themselves
+delivered. The carriers' websites block automated lookups, so Peeg uses their APIs instead:
+
+- **UPS** and **FedEx** straight from the carriers, with this site's own API keys (steps A and B). Free with a carrier account, and no
+  monthly count to watch.
+- **USPS and everything else** through **Ship24** (since April 2026 USPS only gives tracking data to the shipper or to paid, contracted
+  services). Each person links their **own** Ship24 key in Peeg (step C), so nobody shares one free plan. Until UPS / FedEx are set up,
+  their packages go through Ship24 too.
+
+Nothing goes in the compose file: an admin pastes the UPS / FedEx keys in **Accounts › Package tracking**, and Peeg checks them with the
+carrier before saving. Every key is kept scrambled with a secret Peeg makes for itself the first time (`secret.key` in the data folder).
+That secret is **not** in the backups, so a backup zip only holds scrambled keys; after restoring Peeg onto another server, paste the UPS /
+FedEx keys again and people link their Ship24 keys again (the pages say so).
+(The old way still works and wins if you use it: `GARAGE_UPS_ID` / `GARAGE_UPS_SECRET`, `GARAGE_FEDEX_ID` / `GARAGE_FEDEX_SECRET` and
+`GARAGE_SECRET_KEY` under the `garage` service's `environment:`. Optional there: `GARAGE_TRACK_HOURS: "2"` = how often the server checks
+everything on the way, in hours.)
+
+**A. UPS**
+1. Sign in at developer.ups.com with a UPS account that has an account (shipper) number. A free account is fine.
+2. Make an app, add the **Tracking** API to it, and copy its **Client ID** and **Client Secret**.
+3. In Peeg: **Accounts › Package tracking › UPS**, paste both, **Check and save**. Tick *These are test keys* only for keys from UPS's
+   test (CIE) server.
+
+**B. FedEx**
+1. Sign in at developer.fedex.com with a fedex.com login, make a project and pick the **Track API**. It asks for a FedEx account number
+   (a free FedEx account has one).
+2. A new project starts with test keys. Move it to **production** and copy the production **API Key** and **Secret Key**.
+3. In Peeg: **Accounts › Package tracking › FedEx**, paste both, **Check and save** (tick *These are test keys* if you only have the
+   test ones for now; untick it and paste the production ones later).
+
+**C. Ship24 (each person's own key)**
+1. Each person: make a free account at ship24.com, pick the free plan (**10 new tracking numbers a month**; reading a number again costs
+   nothing, and it never charges you), copy the **API key** from its dashboard, then in Peeg open **your name › Package tracking…** and
+   paste it. Peeg checks it with Ship24 and never shows it again (only its last 4 characters).
+2. A person's key pays for the packages on orders **they** added. An order added by someone without a key uses the key of whoever opens
+   it, then the car's owner, then the people it's shared with. Package tracking… shows how many of the month's 10 you've used.
+
+In Peeg, a car's **Shopping list › RockAuto orders** shows what the carrier last said for each package, and **Tracking** has a Refresh
+button. Problems (keys turned down, a month's numbers used up) show at the bottom of the Tracking menu and on the Accounts page. Peeg
+only starts following a number on Ship24 while its order is Ordered / Shipped and less than 60 days old, and stops once it's delivered.
+
 ## Optional extra protection
 - Peeg sends `http://garage.frankbrown.it` to `https://` itself. Cloudflare can do it at the edge too: **SSL/TLS → Edge Certificates →
   Always Use HTTPS** on.

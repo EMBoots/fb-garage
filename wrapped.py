@@ -57,6 +57,19 @@ def _in(year, date):
     return isinstance(date, str) and date[:4] == str(year)
 
 
+def _job_extra(e, shop_by_id):
+    """a job's cost without the shopping-list items linked to it (they're counted with the shopping); a copy of jobMoney's `extra`
+    (workspace.js): with `shopIn` (the default) the typed cost includes them, else they come on top of it"""
+    cost = _money(e.get("cost"))
+    ids = list(dict.fromkeys(x for x in e.get("shop") or [] if isinstance(x, str)))
+    items = [shop_by_id[i] for i in ids if isinstance(shop_by_id.get(i), dict) and shop_by_id[i].get("status") != "need"]
+    if not items:
+        return cost
+    parts = sum(_money(s.get("price")) * max(1, int(_num(s.get("qty")) or 1)) for s in items)
+    total = cost + parts if e.get("shopIn") is False else max(cost, parts)
+    return total - parts
+
+
 def _mine(rec, key, user, owner):
     who = rec.get(key)
     return who == user if who else owner == user
@@ -106,6 +119,7 @@ def compute(user, year, tz_minutes=0):
         except Exception:
             continue
         owner = c.get("owner")
+        shop_by_id = {s.get("id"): s for s in ws.get("shopping", []) if isinstance(s, dict)}
         cj = 0
         odo = []
         for e in ws.get("history", []):
@@ -118,7 +132,7 @@ def compute(user, year, tz_minutes=0):
             elif e.get("by") in ("shop", "dealer"):
                 shop_jobs += 1
             if not (e.get("refs") or {}).get("projectSummary") and _mine(e, "buyer", user, owner):
-                job_cost += _money(e.get("cost"))
+                job_cost += _job_extra(e, shop_by_id)
             for pid in e.get("parts") or []:
                 parts[pid] += 1
             if _num(e.get("mileage")) is not None:

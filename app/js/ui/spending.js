@@ -2,6 +2,7 @@
 // Counted: service history jobs that are done or in progress (not the wrap-up entry a finished project makes, which repeats its parts),
 // shopping items marked ordered / have (price × qty, on the day they were bought), and fill-ups from the fuel log.
 import { $, $$, api, car, esc, fmtMoney, garage, money, openTab, toast, ws, youOr } from '../main.js';
+import { jobMoney } from '../workspace.js';
 
 export const SP_CATS = [
   ['maintenance', 'Maintenance', 'Work'], ['repair', 'Repairs', 'Work'], ['upgrade', 'Upgrades', 'Work'], ['otherwork', 'Other work', 'Work'],
@@ -16,9 +17,11 @@ export function openSpending() { SPN.other.clear(); openTab({ id: 'spend', type:
 /** line items of one workspace doc: [{ date, car, cat, what, amount, by }] */
 export function spendItems(doc, c) {
   const out = [];
+  // a job's shopping-list items are counted with the shopping below, so the job only adds the rest (jobMoney)
+  const byId = new Map((doc.shopping || []).map(s => [s.id, s])), seen = new Set();
   for (const e of doc.history || []) {
     if (!['done', 'in-progress'].includes(e.status) || e.refs?.projectSummary) continue;
-    const a = money(e.cost);
+    const a = jobMoney(e, byId, seen).extra;
     if (!a) continue;
     out.push({ date: e.date || (e.created || '').slice(0, 10), car: c, cat: ['maintenance', 'repair', 'upgrade'].includes(e.kind) ? e.kind : 'otherwork',
       what: e.title || '(untitled job)', amount: a, by: e.buyer || '', ref: { h: e.id } });

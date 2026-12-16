@@ -88,6 +88,19 @@ class Compute(unittest.TestCase):
         self.assertEqual(s["total"], round(40 + 129.99 + 150, 2))
         self.assertTrue(s["persona"]["name"])
 
+    def test_list_items_in_a_job_count_once(self):
+        shop = {"s1": {"price": "$89.99", "qty": "1", "status": "have"}, "s2": {"price": "$20", "qty": "2", "status": "ordered"}, "s3": {"price": "$5", "status": "need"}}
+        self.assertEqual(wrapped._job_extra({"cost": "$100", "shop": ["s2", "s3"]}, shop), 60.0)                 # $100 includes $40 of pads
+        self.assertEqual(wrapped._job_extra({"cost": "$100", "shop": ["s2"], "shopIn": False}, shop), 100.0)    # labour on top of the parts
+        self.assertEqual(wrapped._job_extra({"cost": "", "shop": ["s1", "s2", "s2"]}, shop), 0.0)               # just the parts
+        self.assertEqual(wrapped._job_extra({"cost": "$30", "shop": ["gone"]}, shop), 30.0)
+        ws = store.get_workspace(self.car["id"])
+        ws["history"][0].update(cost="$129.99", shop=["s1"])   # the oil change's $129.99 included the torque wrench
+        store.put_workspace("owner", self.car["id"], ws, ws["rev"])
+        s = wrapped.compute("owner", 2027)
+        self.assertEqual((s["jobCost"], s["spend"]), (40.0, 129.99))
+        self.assertEqual(s["total"], round(40 + 129.99 + 150, 2))   # not 129.99 twice
+
     def test_time_zone(self):
         s = wrapped.compute("owner", 2027, tz_minutes=300)           # UTC-5: 01:15 UTC is 20:15 the evening before
         self.assertEqual((s["latest"]["time"], s["latest"]["date"]), ("20:15", "2027-03-02"))

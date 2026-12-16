@@ -245,6 +245,23 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     building it; `parseOrder` was tested on made-up text in the usual shapes (one line per part, table cells, one value per line).
     Then: **"within the project dashboard … change what columns are there and make custom columns"** → the board's columns are
     `car.pjCols` (rename, move, hide built-in ones, own columns that count as one of them; Columns… on the board, §5 Board columns).
+    Then: **"when linking to parts already in the shopping list … the ability to also pick … a few in my order are not matching
+    properly"** → a per-line **On your list** picker in the order form and on saved orders (§5 RockAuto orders › Picking).
+    Then, before that was pushed: **"a little menu for tracking number tracking … paste … the order page so we know what's in what
+    carrier"** → packages (§5 RockAuto orders › Packages): tracking numbers with the parts in each, read from a pasted shipping email /
+    order page, Mark delivered per package, and a Tracking menu of everything on the way. Then: **"I need USPS, so you gotta figure out a
+    way … to check"** → live status through **Ship24** (`track.py`, §5 Live tracking): the carriers' sites block bots, UPS / FedEx's free
+    APIs need a carrier account each, and USPS's tracking API is only for the shipper or paid contracts since April 2026, so one tracking
+    service is the legitimate way to get USPS. Packages the carrier says came are marked delivered by themselves. Then: **"I will also
+    need FedEx and UPS … unlimited calls to USPS for free … could I not just connect like 5 accounts?"** (answer: there's no free unlimited
+    USPS API for a recipient; rotating several free accounts dodges Ship24's per-person limit, so no) and **"use Route as a backbone?"**
+    (no: Route has no public API for people, only its own app). Then: **"go ahead with the Ship24, FedEx, and UPS building in. For Ship24,
+    make that user specific so each user can link their own Ship24 account"** → UPS / FedEx straight from their APIs with the site's keys,
+    Ship24 with **each person's own key** (your name › Package tracking…, stored sealed), §5 Live tracking. Tested against
+    stand-ins only (no real keys yet). Then: **"make it so I can update those in the admin portal as I don't exactly want that in the
+    docker compose yml"** → Accounts › Package tracking (UPS / FedEx keys checked and kept sealed in `data/tracking-config.json`; the
+    sealing secret is made by the server itself, `data/secret.key`, not in backups; env variables still win). And: **"in the service history you can link parts in Peeg to those items and it'll make the total
+    spent accurate and not doubled up"** → a job's **From your list** (`shop`, `shopIn`, `jobMoney`; §5 Money counted once).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -271,13 +288,13 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Checklist board** (tab `ckboard`): every checklist / troubleshooting chart as cards; columns by status (derived), type, project or car part; drag to another project / part, up and down for your own order; sort, find, show done | done |
 | Project board: drag up / down a column for your own order (`rank`), Sort menu (My order / priority / target / progress / changed / name) | done |
 | **Board columns** (request 52): Columns… on the project board: rename, move, hide built-in columns (not Done), add own ones that count as planned / in progress / blocked; a column with projects asks where they go; same for everyone on the car | done (scratch server: add / rename / hide with a move / drag into an own column / project page select, desktop, 375 px, light theme) |
-| **RockAuto orders** (request 52): second view of the shopping list (+ a row on top of the left panel): paste the confirmation email / order page or drop .eml / .html / PDF / screenshot → check the lines → saved order; parts onto the list (matched by part number), status follows the order, tracking links, edit / read again / delete | done with made-up order text (four shapes, an .eml with an HTML part); **not yet tried on a real RockAuto email or page** |
+| **RockAuto orders** (request 52): second view of the shopping list (+ a row on top of the left panel): paste the confirmation email / order page or drop .eml / .html / PDF / screenshot → check the lines → saved order; parts onto the list (matched by part number, or picked by hand), status follows the order, edit / read again / delete; **packages** (tracking numbers with their parts, Paste shipping info, Mark delivered) and a **Tracking** menu; **live status** from UPS / FedEx (site keys) and Ship24 (each person's own key; `track.py`, `ui/tracking.js`) with packages marking themselves delivered | done with made-up order text (four shapes, an .eml with an HTML part, four package layouts, a shipping email without the order number); **not yet tried on a real RockAuto email or page**; tracking tested against stand-ins of Ship24 / UPS / FedEx only |
 | **Fun stuff › bot blackjack** (Help, role Blackjack): play-money funnybucks per account (1000 to start, +100 claim per hour), server-side game (hit / stand / double / split), stats | done |
 | Shopping list (status, qty, price totals, sources, thumbnails, copy "to buy" list) | done |
 | PartsGeek live catalog per car (derived from year/make/model) | done |
 | **Price compare**: RockAuto + PartsGeek listings for a part in one table (sort, filter brand/notes, front/rear, per-store part type, OEM reference, saved items from other stores) | done |
 | Summit Racing: search link + clipper (no live catalog – blocked) | done |
-| **Service history** per car: shop / dealer / previous-owner / my jobs; date, time, end date, mileage, cost, type, status, parts, notes, timestamped progress log; timeline or board page (Planned / In progress / Done, drag to change status), total spent, left list, per-part "last done", log from checklist, copy as text | done |
+| **Service history** per car: shop / dealer / previous-owner / my jobs; date, time, end date, mileage, cost, type, status, parts, notes, timestamped progress log; timeline or board page (Planned / In progress / Done, drag to change status), total spent, left list, per-part "last done", log from checklist, copy as text; **From your list**: shopping items used in a job, counted once in every total | done |
 | RockAuto live lookup per car (part types → listings with price/brand/image; part-number search) | done |
 | Amazon: search links, pasted-link cleanup (→ `/dp/ASIN`), clipper | done |
 | Harbor Freight: search links, clipper | done |
@@ -342,7 +359,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
 | **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
 | **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
-| Automated tests | `tests/` (88, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
+| Automated tests | `tests/` (107, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -382,6 +399,11 @@ Environment variables: `GARAGE_PORT`, `GARAGE_HOST` (default 127.0.0.1; Docker 0
 `GARAGE_MANUALS` (default ./manuals), `GARAGE_ADMIN_USER` + `GARAGE_ADMIN_PASSWORD` (create the admin on first start),
 `GARAGE_SECURE_COOKIE=1` (force Secure cookies; normally automatic via `X-Forwarded-Proto: https`), `GARAGE_LEMON_URL` (default
 `https://lemon-manuals.la`; point it at a local stand-in for testing).
+Package tracking (HOSTING.md › Package tracking; normally set in Accounts › Package tracking, these override it): `GARAGE_UPS_ID` +
+`GARAGE_UPS_SECRET`, `GARAGE_FEDEX_ID` + `GARAGE_FEDEX_SECRET` (the carriers' APIs), `GARAGE_SECRET_KEY` (≥ 16 characters, instead of the
+server's own `data/secret.key`; seals the keys, so changing it means pasting / linking them again), `GARAGE_TRACK_HOURS` (2),
+`GARAGE_TRACKING=off`; stand-ins / test servers: `GARAGE_TRACK_API` (Ship24), `GARAGE_UPS_API` (`https://wwwcie.ups.com` = UPS's test
+server), `GARAGE_FEDEX_API` (`https://apis-sandbox.fedex.com`).
 
 **First start / sign-in:** with no accounts the server prints `First-time setup: … setup code: XXXX-XXXX`. The setup page
 (`/login.html`) needs that code; the first account is admin and the old single-user garage (`data/users/local/…`) is moved into it
@@ -402,6 +424,7 @@ notify.py                 Discord maintenance reminders: the check thread, Disco
 ed25519.py                Ed25519 signature check (RFC 8032 reference code) for Discord's button requests
 locations.py              locations (where tools / spare parts are kept, who sees them), spare parts across cars, the one-time conversion
 wrapped.py                Peeg Wrapped: a person's year in the garage, worked out on request (owner request 45)
+track.py                  live package status for RockAuto orders: UPS / FedEx APIs, Ship24 with each person's key (data/tracking.json)
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
@@ -439,6 +462,7 @@ data/partsgeek/<y>_<make>_<model>.json  cached PartsGeek part types (committed f
 data/users/local/garage.json                    legacy single-user garage (committed; claimed by the first admin at setup)
 data/users/local/cars/fleetwood94/workspace.json the owner's original notes etc. (committed; private repo)
 data/cars/, data/accounts.json, data/sessions.json, data/groups.json, data/locations.json, data/logins.json, data/site.json, data/users/<user>/  live multi-user data, git-ignored (never commit)
+data/tracking.json, data/tracking-config.json, data/secret.key   package tracking cache, the site's sealed UPS / FedEx keys, the sealing secret (git-ignored; secret.key not in backups)
 data/manual.db, data/tree.json                  generated, git-ignored
 manuals/                                        extracted LEMON sites, git-ignored
 .claude/launch.json        Claude Code preview config (runs on 8766 so it doesn't clash with the owner's 8765)
@@ -652,7 +676,8 @@ that date), else due on the next date (soon within 30 days); no set known → un
 ```json
   "orders": [{ "id", "store": "RockAuto", "title": "RockAuto order #<number>" (activity / trash), "number", "date", "status": "ordered|shipped|delivered|returned|cancelled",
                "items": [{ "id", "brand", "pn", "name", "qty", "price", "car"?, "cat"? (RockAuto's car / group headings), "core"?, "alt"? ({#…} numbers),
-                           "shop"?: shopping item id }], "subtotal", "shipping", "tax", "total", "tracking": [{ "carrier": UPS|FedEx|USPS|DHL, "number" }],
+                           "shop"?: shopping item id, "pkg"?: the tracking number it ships under }], "subtotal", "shipping", "tax", "total",
+               "tracking": [{ "carrier": UPS|FedEx|USPS|OnTrac|DHL, "number", "st"?: "delivered", "at"?: YYYY-MM-DD }],
                "notes", "text" (what was read, ≤ 20k chars), "by", "created", "updated" }]
 ```
 `parseOrder(text)` (one line per part with prices / qty / line total, tab-separated cells, or one value per line; brand = leading capitals
@@ -664,8 +689,69 @@ parts. Lines go on the list with `putOnList` (a shopping item with the same norm
 instead; new ones get `source` RockAuto, `url` = RockAuto's part-number search, `bought` = the order date, `notes` "RockAuto order #…",
 a suggested car part, the picked project). `followStatus`: ordered / shipped → linked items `need` → `ordered`; delivered → `have`; never
 back to `need`; returned / cancelled leave them. Money: the shopping items carry it (spending report, list totals); an order's total /
-shipping / tax are only shown on the order (`orderTotal`). Reading an order whose number is already there updates it (`withLinks` keeps
-the links of lines with the same part number).
+shipping / tax are only shown on the order (`orderTotal`). Reading an order whose number is already there updates it (`mergeRead`: lines
+with the same part # (or the same name when there's none) are updated and keep their id / link / package, new ones are added, the rest
+kept; the form says how many were kept).
+**Packages** (request 52 follow-up): `trackingIn(lines, number)` = `[{ carrier, number, line }]` (UPS 1Z…; 12 / 15 / 20-22 digit,
+`XX…US` and OnTrac `C/D` + 14 numbers on or after a line matching `CARRIER_LINE`). `assignPkgs(lines, items, tracks)`: an item's line =
+the first line with its part # as a token; numbers above the first part → each part goes to the number above it (the order page), else
+to the number below it (shipping emails); every number below every part → can't tell (''). One number → the parts the text names, or
+all. `parseOrder` sets `pkg`; `packagesFrom(text, items)` / `readShipping(o, texts)` / `mergeRead(o, …, shipOnly)` do it for an order
+that's already here (Paste shipping info on the card; Add an order with the same number; a paste with numbers but no parts and no known
+number → `attach`: pick the order). A line's package = `pkg` when it's one of the order's numbers, else the only number (`pkgOfLine`).
+`packages(o)` → `[{ t, items, done }]` (done = `st` or the order is delivered). `setDelivered(id, number, on)`: the package's linked
+items → `have`; all packages in and every line in one → the order `delivered` (+ `followStatus`); un-marking a delivered order's
+package → `shipped` (items stay). The order's status select set to Delivered marks every package (`markAll`); the form keeps `st` / `at`
+by number. New tracking numbers on an Ordered order make it Shipped. The **Tracking** menu (`trackMenu`, `.trk-pop`, fixed under the
+button, closes on Esc / a click outside): packages not done of orders that aren't returned / cancelled, on-the-way orders with no number
+(Paste shipping info → that card, `t.ordPaste`), packages that came in the last 14 days; Track = the carrier's page (`trackUrl`), copy,
+Mark delivered. `t.ordFocus` scrolls to and flashes a card (`[data-oid]`). Icons `truck`, `copy` in `I`.
+**Live tracking** (`track.py`; module docstring has the rules). The site's UPS / FedEx keys (`_cred`): `GARAGE_UPS_ID` / `_SECRET`,
+`GARAGE_FEDEX_ID` / `_SECRET` from the environment if set, else `data/tracking-config.json` = `{ ups|fedex: { id, box (sealed secret),
+last4, test, set, by } }` from Accounts › Package tracking (`admin_view` / `admin_set`, which asks for a token with the keys first and
+refuses ones the carrier turns down / `admin_drop`; `test` = the carrier's test server, `SANDBOX`). Sealing (`_master`): `GARAGE_SECRET_KEY`
+(≥ 16) else `data/secret.key`, made once by the server (`_file_secret`, random, mode 600; in backup.py `SKIP_FILES`), so a restored
+backup on a new server shows the keys as `lost`. Where a number goes (`_route`): UPS (1Z… or carrier UPS) → UPS's
+Tracking API when it has keys (OAuth client credentials, Basic auth, `GET /api/track/v1/details/<n>` with
+`transId` / `transactionSrc`; `parse_ups`: status type D / I / M / X…, out for delivery / pick-up from the description, deliveryDate DEL /
+RDD / SDD); FedEx → the Track API (OAuth form body, `POST /track/v1/trackingnumbers`, 30 a request,
+`parse_fedex`: latestStatusDetail.derivedCode DL / OD / HL / DE…, dateAndTimes ACTUAL_DELIVERY / ESTIMATED_DELIVERY, scanEvents); a token is
+kept until it expires and made again once on a 401. Everything else (and UPS / FedEx while those aren't set) → **Ship24 with a person's
+own key**: `data/users/<user>/track-key.json` = `{ box (seal(): HMAC-SHA256 stream + MAC), last4, added }`
+(git-ignored; `key_of`, `set_key` checks the key with `GET /trackers?page=1&limit=1` first, `drop_key`, `key_view` for the dialog;
+`lost` = it can't be opened since the secret changed). Who pays for a new tracker (`_payers`): the people who added the orders with that
+number (`o.by`), the person looking, the car's owner, the shares; a key is skipped while `quotaOut` this month, or for a day after it was
+turned down (`hard`). A tracker is read again only with the key that made it (`rec.who`); if that key is gone, the next payer starts one.
+`data/tracking.json` = `{ n: { number: { src: ups|fedex|ship24, who, tid, ms (pending / info_received / in_transit / out_for_delivery /
+failed_attempt / available_for_pickup / delivered / exception), text, where, at, eta, done (delivered date), events [≤ 25], checked, made,
+error } }, keys: { user: { err, hard, hardAt, quotaOut: "YYYY-MM", used: { "YYYY-MM": n } } }, state: { errs: { ups|fedex: { err, at } },
+lastRun } }` (git-ignored; a cache of the services' answers). `numbers_of(car)` = numbers on orders that are ordered / shipped / delivered
+(`done` = marked delivered in Peeg, `fresh` = order ≤ `MAX_AGE_DAYS` 60, `by`). `refresh(numbers, force, viewer, people)`: Ship24 with no
+tracker of this key → `POST /trackers/track` (one of that person's month; only fresh), else `GET /trackers/<tid>/results` (free; a 404 makes
+it again); UPS / FedEx have no quota (old orders too); skipped while younger than `STALE` (25 min; Refresh: `FORCE_GAP` 60 s) or once
+`done`. A refused key / no plan / 429 / 5xx / no network stops that source or key for the pass (`_stops`; Ship24 errors go on the key,
+UPS / FedEx ones in `state.errs`); `quota_limit_reached` marks the key `quotaOut` and its old trackers go on. The `start()` thread runs
+`run()` every `GARAGE_TRACK_HOURS` (2) for every car with the car's people as payers (drops answers unused for 150 days).
+`view()` → `{ on, ups, fedex, ship24 (you have a key), ship24People, keysReady, hours, busy, err, needKey, quotaOut, n }`; `needKey` = a
+package on the way that only Ship24 could follow and nobody it could use has a key (the Tracking menu's Link yours line).
+**Money counted once** (request 52 follow-up): a history entry may have `"shop": [shopping item id]` (items used in the job) and
+`"shopIn": bool` (default true: the typed `cost` includes them). `jobMoney(e, shopping, seen)` (workspace.js) → `{ cost, parts (linked
+items not "need"), total (shopIn: max(cost, parts), else cost + parts), extra (total − parts), items (not in `seen` yet), counted }`.
+Used by `projectStats` (the project's items, then each job's `extra` + its items not counted yet), the history page (sum of `counted`,
+"who spent what" = `[e.buyer, extra]` + each item's buyer), its board columns, `serviceRecordHtml`, `spendItems` (jobs add `extra`, the
+items come in as shopping), `jobCostText(e)` (a job's cost as shown) and `wrapped._job_extra` (a Python copy). The form's From your list
+(`#hshop`: chips + a select with Suggested (same car part / project), Have it / ordered, To buy; items already in another job are left
+out) and the "counted once" line under it; cards show `shopLine(e)`; shopping rows `jobNote` (Used in: → `openHistory({ focus })`).
+Client (ui/orders.js): `TRK` + `checkTracking(force)` (on car open from `switchCar`, the orders page if older than 10 min, the Tracking
+menu if older than 2 min, window focus after 15 min; re-asks every 4 s while `busy`), `applyLive()` → `setDelivered(…, r.done)` for
+packages the carrier says came (editors only; not one with `st: 'open'` = the person un-marked it), `liveHtml(t, full)` (`.trk-live
+.ms-<milestone>`, `details.trk-ev` with every update on the card). Menu header: checked … ago + Refresh (`I.repeat`); errors in `.trk-err`.
+**Picking** (request 52 follow-up): the form's `select[data-fpick]` per line: "" = automatic (`autoLabel`: keep the link / same part # /
+new item, or "Not on the list" while Put the parts on the list is off), `new`, `none` (unlink), or a shopping item id (`pickOpts`: Best
+guesses by `likeness` = same part # or shared name words, then To buy / Ordered / Have it; `pickable` leaves out items another order line
+claims). Kept on the line as `pick` until saved; the save handles picks first (`linkItem`: the item goes to ordered / have like the order,
+gets the part # if it had none), then the automatic ones, and drops `pick`. Saved orders: `select[data-pick=<line>]` next to Link / Put
+on the list. The form's attribute differs on purpose: the card binds `select[data-pick]` inside itself, and the edit form sits in the card.
 **Trash** (workspace.js): `delete*()` first `_trash(kind, rec)`; `restore(tid)` puts a copy back with a fresh `updated` (newer than its
 tombstone, so `store._undelete` lifts the tombstone on save), deletes `deleted[rec.id]` and tombstones the trash entry; `forget(tid)` /
 `purgeTrash()` (entries older than `TRASH_DAYS`, run when a car is opened, not for view-only) take entries out; main.js `dropTrashFiles`
@@ -1048,6 +1134,10 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 | GET / PUT | `/api/notify/watch` | `?car=` → `{ setUp, linked, mode, on: [item id] }` / `{ car, item, on, draft? }` or `{ car, all }` → `{ on, mode, sent, error }` (request 43) |
 | POST | `/api/notify/example` | `{ car, item, draft? }` → `{ ok, where }`: that item's reminder as an example |
 | PUT | `/api/notify/shared` | `{ car, on }` → `{ on, sent, error }`: the car's shared thread (request 44; owner / edit) |
+| GET | `/api/tracking?car=` | view: `{ on, ups, fedex, ship24, ship24People, keysReady, hours, busy, err, needKey, quotaOut, n: { number: { src, ms, text, where, at, eta, done, events, error, checked } } }`; asks UPS / FedEx / Ship24 in the background for stale numbers (`track.view`) |
+| GET / PUT / DELETE | `/api/admin/tracking` | admin: `{ secretFrom: env\|file, ready, people (Ship24 keys linked), ups\|fedex: { on, from: env\|site\|"", id, last4, test, set, by, lost, err } }` / `{ src, id, secret (empty = keep), test }` (checked with the carrier first; 400 with the reason) / `?src=` forget them |
+| GET / PUT / DELETE | `/api/tracking/key` | your own Ship24 key: `{ ready, has, last4, added, lost, used, free, quotaOut, err, ups, fedex }` / `{ key }` (checked with Ship24, then stored sealed; 400 with the reason) / unlink |
+| POST | `/api/tracking/refresh` | `{ car }` → the same, asking again for every number on the way that wasn't checked in the last minute |
 | POST | `/api/admin/notify/patch` | admin: post the waiting patch notes now → `{ posted, …admin view }` |
 | DELETE | `/api/notify/link` | unlink your Discord account |
 | GET | `/api/discord/link` | 302 to Discord's sign-in (Link Discord) |
@@ -1069,7 +1159,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 ### Module map (owner request 38)
 `main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
 codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, pages (manual reader), photos, projects, recalls, records,
-shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, trash, troubleshoot. The function names
+shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
   *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
@@ -1568,6 +1658,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - CSS class names collide: `.split` is the panel splitter (4 px wide, hidden on phones) – that's why the spending lines are `.spent-split`.
   The shopping page's container is `.shop` (padding 14px 20px 80px), and history entries/dots by a shop also get the
   class `shop` (`.hdot.shop`, `.tl-card.shop`, `.h-card.shop`). Anything new that takes `e.by` as a class must reset padding, or be more specific.
+  (A job form's shopping-list chips were `.chip-x.shop` at first and came out as big padded boxes: they're `.chip-x.lst`.)
+- `.hform label` is a flex column (label text over its field): a checkbox label inside the history form needs `flex-direction: row`
+  (`.hform label.hshop-in`, `.hform label.mt-chip`; the Counts as chips had the same problem).
 - The phone CSS had `.hist, .shop { padding… }`, which also padded the shop-coloured dot (`.hdot.shop`) into a big blue oval; it's
   `.shop:not(.hdot):not(.tl-card):not(.h-card)` now (see the `.shop` note above).
 - Static files are revalidated with `If-Modified-Since`, which has one-second precision: a file rewritten twice within a second (tree.json

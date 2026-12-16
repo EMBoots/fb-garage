@@ -4,6 +4,7 @@
 import { $, $$, I, api, closeModal, esc, h, inspect, inspector, me, openModal, openTab, panel, renderDoc, setGarage, state, timeAgo, toast, toolbox, ws } from '../main.js';
 import { fmtSize } from './manuals.js';
 import { drawDiscord } from './notify.js';
+import { drawTracking } from './tracking.js';
 
 /** forget everything this browser kept for offline use (signing out, another account) */
 function clearOffline() {
@@ -50,7 +51,7 @@ function makePassword() {
 }
 const initial = (u) => esc((u || '?')[0].toUpperCase());
 
-const SECTIONS = [['people', 'People', 'people'], ['roles', 'Roles', 'shield'], ['groups', 'Groups'], ['invites', 'Invites'], ['log', 'Sign-in log'], ['backups', 'Backups'], ['discord', 'Discord'], ['site', 'Site']];
+const SECTIONS = [['people', 'People', 'people'], ['roles', 'Roles', 'shield'], ['groups', 'Groups'], ['invites', 'Invites'], ['log', 'Sign-in log'], ['backups', 'Backups'], ['discord', 'Discord'], ['tracking', 'Package tracking'], ['site', 'Site']];
 /** what the page last loaded (the person panel reads it) */
 const ACC = { users: [], rd: { roles: [], permissions: {} }, groups: [], invites: [] };
 const load = async () => {
@@ -73,7 +74,7 @@ export function renderAccounts(el, t) {
     <div id="acc"><span class="spinner"></span></div></div>`;
   $$('.acc-secs button', el).forEach(b => b.onclick = () => { t.sec = b.dataset.s; renderAccounts(el, t); });
   const box = $('#acc', el);
-  const draw = { people: drawPeople, roles: drawRoles, groups: drawGroups, invites: drawInvites, log: drawLog, backups: drawBackups, discord: drawDiscord, site: drawSite }[t.sec] || drawPeople;
+  const draw = { people: drawPeople, roles: drawRoles, groups: drawGroups, invites: drawInvites, log: drawLog, backups: drawBackups, discord: drawDiscord, tracking: drawTracking, site: drawSite }[t.sec] || drawPeople;
   draw(box, t, () => renderAccounts(el, t)).catch(e => { box.innerHTML = `<p class="err small">${esc(e.message)}</p>`; });
 }
 

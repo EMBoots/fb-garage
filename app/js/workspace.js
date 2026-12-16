@@ -13,6 +13,29 @@ export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
 
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+/** a shopping item's money: price × qty */
+export const itemAmount = (s) => num(s?.price) * (parseFloat(s?.qty) || 1);
+/**
+ * a service-history job's money with the shopping items linked to it (`e.shop`, request 52 follow-up) counted once.
+ * Only bought items count (not "need"). `e.shopIn` !== false: the typed cost already includes them (it's at least their total);
+ * false: the cost is the rest (labour, shop fees) and they add to it.
+ * → { cost, parts, total (the job in all), extra (what the shopping list doesn't already count), items, counted }
+ * `shopping` = an array or a Map id → item. With `seen` (a Set of item ids, shared over several jobs / the items already counted):
+ * `items` = the linked items not counted yet (added to `seen`), `counted` = extra + those = what this job adds to a running total.
+ * Keep in step with wrapped.py `_job_extra`.
+ */
+export function jobMoney(e, shopping, seen) {
+  const get = shopping instanceof Map ? (id) => shopping.get(id) : (id) => (shopping || []).find(s => s.id === id);
+  const cost = num(e?.cost);
+  const linked = [...new Set(e?.shop || [])].map(get).filter(s => s && s.status !== 'need');
+  const parts = linked.reduce((a, s) => a + itemAmount(s), 0);
+  const total = !linked.length ? cost : e.shopIn === false ? cost + parts : Math.max(cost, parts);
+  const items = linked.filter(s => !seen?.has(s.id));
+  items.forEach(s => seen?.add(s.id));
+  return { cost, parts, total, extra: total - parts, items, counted: total - parts + items.reduce((a, s) => a + itemAmount(s), 0) };
+}
+
 export class Workspace extends EventTarget {
   constructor(car, me = '') {
     super();
@@ -352,18 +375,24 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     const p = this.project(pid), l = this.linked(pid);
     const steps = l.checklists.flatMap(c => c.items || []);
     const stepsDone = steps.filter(i => i.done).length;
-    const price = (s) => { const n = parseFloat(String(s.price).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n * (+s.qty || 1); };
-    const cost = (e) => { const n = parseFloat(String(e.cost).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+    const price = itemAmount;
     const have = l.shopping.filter(s => s.status === 'have').length;
     const total = steps.length + l.shopping.length, done = stepsDone + have;
+    // money as [buyer, amount] pairs ('' = nobody named), for "who spent what" on shared cars: the project's bought items, then its
+    // history entries (not the wrap-up entry made when the project is finished: it repeats the parts total) with the list items
+    // linked to them counted once (jobMoney)
+    const seen = new Set(), byId = new Map(this.data.shopping.map(s => [s.id, s]));
+    const spentBy = l.shopping.filter(s => s.status !== 'need').map(s => { seen.add(s.id); return [s.buyer || '', price(s)]; });
+    for (const e of l.history.filter(e => !e.refs?.projectSummary)) {
+      const m = jobMoney(e, byId, seen);
+      spentBy.push([e.buyer || '', m.extra], ...m.items.map(s => [s.buyer || '', price(s)]));
+    }
     return {
       steps: steps.length, stepsDone, items: l.shopping.length, have,
       toBuy: l.shopping.filter(s => s.status === 'need').length,
       toBuyCost: l.shopping.filter(s => s.status === 'need').reduce((a, s) => a + price(s), 0),
-      // history entries count too, except the wrap-up entry made when the project is finished (it repeats the parts total)
-      spent: l.shopping.filter(s => s.status !== 'need').reduce((a, s) => a + price(s), 0) + l.history.filter(e => !e.refs?.projectSummary).reduce((a, e) => a + cost(e), 0),
-      // the same money as [buyer, amount] pairs ('' = nobody named), for "who spent what" on shared cars
-      spentBy: [...l.shopping.filter(s => s.status !== 'need').map(s => [s.buyer || '', price(s)]), ...l.history.filter(e => !e.refs?.projectSummary).map(e => [e.buyer || '', cost(e)])],
+      spent: spentBy.reduce((a, [, n]) => a + n, 0),
+      spentBy,
       pct: p?.status === 'done' ? 1 : total ? done / total : 0, total, done,
     };
   }

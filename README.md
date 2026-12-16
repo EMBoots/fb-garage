@@ -144,6 +144,12 @@ project page or under a part's Notes & lists makes a troubleshooting checklist: 
 Jobs done on the car by you, shops, dealers or previous owners, with date, mileage, cost, parts and a progress log.
 - **Timeline** (newest first) or **Board** (Planned / In progress / Done; drag a card to change its status, click it for details).
 - **Total spent** counts done and in-progress jobs; costs on planned jobs show separately as an estimate.
+- **From your list** in the job form: pick the parts, tools and supplies from the shopping list that went into the job (the parts you
+  picked for the job and its project come first). Their money is then counted **once** everywhere (service history, project board,
+  spending report, service record, Peeg Wrapped), not once on the list and again in the job's cost. Leave **The cost above already
+  includes these** ticked when the cost you typed covers them (the rest counts as labour and other costs), or untick it when the cost is
+  only the rest and the parts come on top. The job shows what it used; the shopping list shows **Used in:** the job. A part still
+  “To buy” counts once it's bought.
 - **Scan a report**: pick photos or PDFs of an invoice, receipt or inspection sheet (on a phone you can take the photo right there).
   The text is read in your browser (PDFs with real text instantly; photos and scanned pages by OCR, a few seconds a page) and a new
   entry is filled in: what was done, date and drop-off time, finished date, mileage, the shop (and whether it is a dealer), the grand
@@ -180,9 +186,28 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   page, a PDF of it or a screenshot. Peeg reads the order number, date, the parts (brand, part #, description, qty, price), shipping, tax,
   total and tracking numbers; check them in the form (fix or add lines) and **Save order**. With **Put the parts on the shopping list**
   ticked each part goes on the list as Ordered (or Have it, for a delivered order), on the project you pick; a part already on the list with
-  the same part number is marked instead of added twice. Change an order's status and its parts on the list follow (Delivered → Have it).
-  Each order shows its parts, where each one is on your list (click to jump to it), tracking links and the totals. Reading the same order
-  again updates it. The list's own totals and the spending report count the parts; shipping and tax are only shown on the order.
+  the same part number is marked instead of added twice. When it matches the wrong item (or misses one), pick the right one in the
+  **On your list** column of the form (or **Add it as a new item** / **Leave it off the list**); on a saved order, ✕ unlinks a part and
+  **or pick one on the list…** links it to any item on the list (closest names first). Change an order's status and its parts on the list follow (Delivered → Have it).
+  Each order shows its parts, where each one is on your list (click to jump to it), its packages and the totals. Reading the same order
+  again updates it: parts with the same part number are updated, new ones added, the rest kept (✕ in the form takes one out). The list's
+  own totals and the spending report count the parts; shipping and tax are only shown on the order.
+- **Packages and tracking**: RockAuto often ships one order in several boxes from different warehouses. Paste the shipping email or the
+  order from Order Status & Returns (**Paste shipping info** on the order, or **Add an order**) and Peeg picks out each tracking number
+  (UPS, FedEx, USPS, OnTrac, DHL) and which parts are in that package; fix it in the form's **Package** column. A shipping email without
+  the order number asks which order it's for. Each package shows its carrier, number (click to track it on the carrier's site, or copy
+  it) and parts; **Mark delivered** when it comes puts its parts on the list as Have it, and the last one makes the order Delivered.
+  **Tracking** (next to the search box) lists every package on the way across your orders, orders with no tracking number yet, and what
+  came in the last two weeks.
+- **Live tracking** (docs/HOSTING.md › Package tracking): UPS and FedEx packages come straight from the carriers once an admin has
+  pasted the site's keys in **Accounts › Package tracking**; USPS and every other carrier come through **Ship24** with your own free key (**your name › Package tracking…**, 10 new packages
+  a month; it pays for the orders you add, and orders added by someone without a key use the key of whoever opens them, then the car's
+  owner's). Each package shows what the carrier last said
+  (Label made, In transit, Out for delivery, Delivered, a problem…) with where and when, the expected day, and every update under it. The
+  server checks everything on the way every couple of hours and when you open your orders (Refresh in the Tracking menu asks now). When
+  the carrier says a package came, Peeg marks it delivered for you, like the button does; if you click it back to not delivered, Peeg leaves
+  it alone. Without any of that, Track opens the carrier's own page (their sites block automated lookups, and USPS only gives tracking
+  data to shippers and paid services, so a tracking service is the way in).
 
 ## Toolbox
 Your tools and spare parts, sorted by **where they're kept** (left panel › Toolbox, or **Garage › Toolbox**).

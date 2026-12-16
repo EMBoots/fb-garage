@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-15-order-tracking",
+    "date": "2026-12-15",
+    "text": "RockAuto orders got better. Paste the shipping email or your order page into an order and it'll figure out the tracking numbers and which parts are in which box, since they like to ship stuff from three different warehouses. Each box shows what the carrier last said, like in transit or out for delivery, and when it shows up it marks itself delivered and those parts flip to have it. UPS and FedEx come straight from them once I get the keys in. For USPS and everything else, grab a free Ship24 account and link it under your name, Package tracking, so everybody gets their own 10 packages a month instead of sharing one. Also if a part matched the wrong thing on your shopping list you can just pick the right one now. And in service history you can pick the parts from your shopping list that went into a job, so the total spent stops counting them twice."
+  },
+  {
     "id": "2026-12-15-rockauto-orders-board-columns",
     "date": "2026-12-15",
     "text": "Shopping list has a RockAuto orders tab now. Copy your order confirmation email (or the order page) and paste it in, or drop the saved email or a PDF of it, and it pulls out the parts, prices and tracking for you. The parts can go right onto the shopping list as ordered and flip to have it when you mark the order delivered. Also the project board columns are yours now: hit Columns on the board to rename them, move them around, hide the ones you don't use or add your own like Waiting on parts."

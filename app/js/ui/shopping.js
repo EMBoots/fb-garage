@@ -9,6 +9,7 @@ import { showPhoneHelp } from './fun.js';
 import { openProject, stName } from './projects.js';
 import { openToolbox, placeName } from './toolbox.js';
 import { trashed } from './trash.js';
+import { openHistory } from './history.js';
 import { onTheWay, renderOrders } from './orders.js';
 
 // ================================================================ shopping
@@ -175,6 +176,11 @@ const shopPlace = (s) => {
   return x ? { loc: x.owner ? x.at || x.loc : toolbox.locOf(x), bin: x.bin || '' } : { loc: s.place || '', bin: s.bin || '' };
 };
 /** a shopping row's "owned together" line: who owns it with the buyer and where it's kept */
+/** a service-history job this item went into: its money is counted there once, not twice (request 52 follow-up) */
+function jobNote(s, pad) {
+  const e = ws.history.find(x => (x.shop || []).includes(s.id));
+  return e ? `<div class="small" style="padding-left:${pad}px"><a href="#" data-openh="${esc(e.id)}" title="Counted once with this job in the totals">${ic('history')}Used in: ${esc(e.title || 'a job')}</a></div>` : '';
+}
 function ownNote(s, pad) {
   const buyer = s.buyer || car.owner, o = (s.owners || []).filter(u => u !== buyer), p = shopPlace(s), w = s.status !== 'need' || s.place ? placeName(p.loc, p.bin) : '';
   if (!o.length && !w) return '';
@@ -360,7 +366,7 @@ export function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${esc(s.status)}" data-id="${esc(s.id)}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${jobNote(s, s.img ? 42 : 6)}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
       <td data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
@@ -404,6 +410,8 @@ export function renderShopping(el, t) {
     if (wh) wh.onclick = (e) => { e.preventDefault(); openToolbox({ key: s.kind === 'tool' ? `t::${Toolbox.shopId(car.id, s.id)}` : `p:${car.id}:${s.id}` }); };
     const op = $('[data-openpj]', tr);
     if (op) op.onclick = (e) => { e.preventDefault(); openProject(op.dataset.openpj); };
+    const oh = $('[data-openh]', tr);
+    if (oh) oh.onclick = (e) => { e.preventDefault(); openHistory({ focus: oh.dataset.openh }); };
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); trashed(s.id, `“${s.name || 'Item'}”`); };
     tb.append(tr);
   }

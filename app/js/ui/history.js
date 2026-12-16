@@ -8,9 +8,23 @@ import { partPicker } from './shopping.js';
 import { localDay, openProject } from './projects.js';
 import { setRecall } from './recalls.js';
 import { trashed } from './trash.js';
+import { itemAmount, jobMoney } from '../workspace.js';
 
 /** a cost as typed ("$64", "186.4") shown as money ("$64.00"); anything with words in it stays as typed */
 export const costText = (c) => /^\s*\$?\s*[\d,]+(\.\d+)?\s*$/.test(c || '') ? fmtMoney(money(c)) : (c || '');
+/** a job's cost as shown: as typed, or with shopping-list items linked to it the whole job, counted once (jobMoney) */
+export function jobCostText(e) {
+  if (!(e.shop || []).length) return costText(e.cost);
+  const m = jobMoney(e, ws.shopping);
+  return m.items.length ? fmtMoney(m.total) : costText(e.cost);
+}
+/** the shopping-list items a job used, on its card */
+function shopLine(e) {
+  const items = (e.shop || []).map(id => ws.shopping.find(s => s.id === id)).filter(Boolean);
+  if (!items.length) return '';
+  const m = jobMoney(e, ws.shopping);
+  return `<div class="h-shop small">${ic('shopping')}From your list: ${items.map(s => `${esc(s.name || 'item')}${s.status === 'need' ? ' <span class="faint">(to buy)</span>' : ''}`).join(', ')}${m.parts ? ` <span class="faint">· ${esc(fmtMoney(m.parts))} of parts ${e.shopIn === false ? 'on top of the cost' : 'in the cost'}, counted once</span>` : ''}</div>`;
+}
 
 // ================================================================ service history
 export const BY = { me: 'Me', shop: 'Shop', dealer: 'Dealer', 'previous-owner': 'Previous owner', other: 'Other' };
@@ -50,7 +64,7 @@ export function leftHistory(el, q = '') {
       const y = (e.date || '').slice(0, 4) || 'Undated';
       if (y !== year) { list.append(h(`<div class="grp-h">${esc(y)}</div>`)); year = y; }
       const row = h(`<div class="li li-col"><span><span class="hdot ${esc(e.by)}"></span>${esc(e.title || '(untitled job)')}${e.status !== 'done' ? ` <span class="badge">${esc(STATUS[e.status])}</span>` : ''}</span>
-        <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${e.cost ? ' · ' + esc(costText(e.cost)) : ''}</span></div>`);
+        <span class="sub">${esc(fmtDate(e.date))}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · ${esc(BY[e.by] || e.by)}${e.who ? ' (' + esc(e.who) + ')' : ''}${jobCostText(e) ? ' · ' + esc(jobCostText(e)) : ''}</span></div>`);
       row.onclick = () => openHistory({ focus: e.id });
       list.append(row);
     }
@@ -131,7 +145,7 @@ export async function addPhotos(files, status) {
 export function historyHit(e, q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [e.title, e.who, e.notes, e.cost, e.mileage, BY[e.by], KIND[e.kind], ...(e.parts || []).map(pname), ...(e.docs || []).map(d => d.name + ' ' + (d.text || ''))].join(' ').toLowerCase();
+  const hay = [e.title, e.who, e.notes, e.cost, e.mileage, BY[e.by], KIND[e.kind], ...(e.parts || []).map(pname), ...(e.shop || []).map(id => ws.shopping.find(s => s.id === id)?.name || ''), ...(e.docs || []).map(d => d.name + ' ' + (d.text || ''))].join(' ').toLowerCase();
   return words.every(w => hay.includes(w));
 }
 /** escaped text with the search words highlighted */
@@ -169,6 +183,8 @@ function historyForm(e, { onSave, onCancel }) {
       ${carPeople().length ? `<label>Paid by${buyerSel(e.id || 'buyer' in e ? e.buyer || '' : e.by === 'previous-owner' ? '' : me.user, 'class="field" name="buyer"')}</label>` : ''}
     </div>
     <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
+    <div class="hfull hlab" title="Parts, tools and supplies from this car's shopping list that went into this job: their money is counted once in every total, not again with the job's cost">From your list<span class="chips" id="hshop"></span></div>
+    <div class="hfull hshop-x" id="hshop-x"></div>
     ${ws.schedule.length ? `<div class="hfull hlab" title="Ticked items count as done on this date / mileage (Quick items › Maintenance schedule)">Counts as<span class="chips" id="hsched">${ws.schedule.map(x => `<label class="chip-x mt-chip"><input type="checkbox" value="${esc(x.id)}" ${(e.sched || []).includes(x.id) ? 'checked' : ''}> ${esc(x.title)}</label>`).join('')}</span></div>` : ''}
     <label class="hfull">Notes<textarea class="field" name="notes" data-size="h-notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
     <div class="hfull h-files">Reports &amp; photos<div id="hdocs"></div>
@@ -183,7 +199,46 @@ function historyForm(e, { onSave, onCancel }) {
     c.innerHTML = '';
     parts.forEach(pid => { const x = h(`<span class="chip-x part">${esc(pname(pid))}<button type="button">✕</button></span>`); $('button', x).onclick = () => { parts.splice(parts.indexOf(pid), 1); drawParts(); }; c.append(x); });
     c.append(partPicker({ adder: true, placeholder: '+ part', exclude: parts, onChange: (id) => { parts.push(id); drawParts(); } }));
+    drawShop();   // its suggestions follow the parts
   };
+  // shopping-list items used in the job (request 52 follow-up): counted once in every total (jobMoney); an item belongs to one job
+  const shop = (e.shop || []).filter(id => ws.shopping.some(s => s.id === id));
+  let shopIn = e.shopIn !== false;
+  const elsewhere = new Set(ws.history.filter(x => x.id !== e.id).flatMap(x => x.shop || []));
+  const shopSum = () => {
+    const x = $('#hshop-x', f);
+    const m = jobMoney({ cost: f.cost.value, shop, shopIn }, ws.shopping);
+    const need = shop.map(id => ws.shopping.find(s => s.id === id)).filter(s => s && s.status === 'need').length;
+    const sum = !m.items.length ? '' : !shopIn ? `Counted once: ${fmtMoney(m.cost)} + ${fmtMoney(m.parts)} of parts = ${fmtMoney(m.total)}`
+      : m.cost >= m.parts ? `Counted once: ${fmtMoney(m.parts)} of parts + ${fmtMoney(m.extra)} for the rest = ${fmtMoney(m.total)}`
+      : `The cost is less than these parts, so the job counts as their ${fmtMoney(m.parts)}`;
+    x.innerHTML = shop.length ? `<label class="hshop-in"><input type="checkbox" data-a="in" ${shopIn ? 'checked' : ''}> The cost above already includes these</label>
+      <span class="small faint">${esc(sum)}${need ? `${sum ? '. ' : ''}${need === 1 ? 'One is' : need + ' are'} still “To buy”: counted once bought.` : ''}</span>` : '';
+    const cb = $('[data-a=in]', x);
+    if (cb) cb.onchange = () => { shopIn = cb.checked; shopSum(); };
+  };
+  const drawShop = () => {
+    const c = $('#hshop', f);
+    c.innerHTML = '';
+    for (const id of shop) {
+      const s = ws.shopping.find(x => x.id === id);
+      const x = h(`<span class="chip-x lst">${esc(s.name || 'item')} <span class="faint">${itemAmount(s) ? esc(fmtMoney(itemAmount(s))) : ''}${s.status === 'need' ? ' · to buy' : ''}</span><button type="button" title="Take it off this job">✕</button></span>`);
+      $('button', x).onclick = () => { shop.splice(shop.indexOf(id), 1); drawShop(); };
+      c.append(x);
+    }
+    const left = ws.shopping.filter(s => !shop.includes(s.id) && !elsewhere.has(s.id));
+    const sugg = left.filter(s => (s.part && parts.includes(s.part)) || (e.project && s.project === e.project));
+    const rest = left.filter(s => !sugg.includes(s));
+    const day = (s) => s.bought || (s.updated || '').slice(0, 10);
+    const opt = (s) => `<option value="${esc(s.id)}">${esc(String(s.name || 'item').slice(0, 60))}${itemAmount(s) ? ' · ' + esc(fmtMoney(itemAmount(s))) : ''}</option>`;
+    const grp = (label, xs) => xs.length ? `<optgroup label="${esc(label)}">${xs.map(opt).join('')}</optgroup>` : '';
+    const sel = h(`<select class="field hshop-add" title="${left.length ? 'Add an item from the shopping list' : 'Nothing else on the list (items already in another job are left out)'}"><option value="">+ from the shopping list…</option>${grp('Suggested', sugg)}${grp('Have it / ordered', rest.filter(s => s.status !== 'need').sort((a, b) => day(b).localeCompare(day(a))))}${grp('To buy', rest.filter(s => s.status === 'need'))}</select>`);
+    sel.disabled = !left.length;
+    sel.onchange = () => { if (sel.value) { shop.push(sel.value); drawShop(); } };
+    c.append(sel);
+    shopSum();
+  };
+  f.cost.addEventListener('input', shopSum);
   drawParts();
   // attached reports: files already saved with the entry stay unless removed (deleted on Save); files added here are
   // deleted again on Cancel
@@ -245,6 +300,8 @@ function historyForm(e, { onSave, onCancel }) {
     const v = Object.fromEntries(['title', 'date', 'time', 'mileage', 'by', 'who', 'kind', 'status', 'end', 'cost', 'notes', 'buyer'].filter(k => f[k]).map(k => [k, f[k].value.trim()]));
     v.parts = parts;
     v.docs = docs;
+    v.shop = [...shop];
+    v.shopIn = shopIn;
     if ($('#hsched', f)) v.sched = $$('#hsched input:checked', f).map(i => i.value);
     dropFiles(removed);
     onSave(v);
@@ -258,8 +315,12 @@ export function renderHistory(el, t) {
   const filter = t.filter || 'all';
   const all = ws.historySorted();
   const items = all.filter(e => (filter === 'all' || (filter === 'mine' ? e.by === 'me' : filter === 'others' ? e.by !== 'me' : e.status === filter)) && historyHit(e, t.q));
-  const spent = all.filter(e => e.status !== 'planned').reduce((a, e) => a + money(e.cost), 0);   // planned jobs aren't paid for yet
-  const planned = all.filter(e => e.status === 'planned').reduce((a, e) => a + money(e.cost), 0);
+  // planned jobs aren't paid for yet; shopping items linked to a job count once (jobMoney), each for the first job that has it
+  const byId = new Map(ws.shopping.map(s => [s.id, s])), seen = new Set();
+  const paid = all.filter(e => e.status !== 'planned').map(e => [e, jobMoney(e, byId, seen)]);
+  const spent = paid.reduce((a, [, m]) => a + m.counted, 0);
+  const planned = all.filter(e => e.status === 'planned').reduce((a, e) => a + jobMoney(e, byId, seen).counted, 0);
+  const paidBy = paid.flatMap(([e, m]) => [[e.buyer, m.extra], ...m.items.map(s => [s.buyer || '', itemAmount(s)])]);
   const mine = all.filter(e => e.by === 'me').length;
   const miles = all.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
   el.innerHTML = `<div class="hist">
@@ -268,7 +329,7 @@ export function renderHistory(el, t) {
       <div class="stat"><b>${all.length}</b><span>entries</span></div>
       <div class="stat"><b>${mine}</b><span>by me</span></div>
       <div class="stat"><b>${all.length - mine}</b><span>shops / previous owners</span></div>
-      <div class="stat total"><b>${fmtMoney(spent)}</b><span>total spent</span>${spentSplit(all.filter(e => e.status !== 'planned').map(e => [e.buyer, money(e.cost)]))}</div>
+      <div class="stat total"><b>${fmtMoney(spent)}</b><span>total spent</span>${spentSplit(paidBy)}</div>
       ${planned ? `<div class="stat"><b>${fmtMoney(planned)}</b><span>planned (estimate)</span></div>` : ''}
       <div class="stat"><b>${miles.length ? Math.max(...miles).toLocaleString() : '—'}</b><span>highest logged miles</span></div>
       <div class="stat"><b>${all.filter(e => e.status === 'in-progress').length}</b><span>jobs in progress</span></div>
@@ -278,7 +339,7 @@ export function renderHistory(el, t) {
       ${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
       <span class="spacer"></span><button class="btn sm" id="hmaint" title="What's due: oil changes, filters, fluids…">${I.maint} Maintenance${schedDue().length ? ` <span class="mt-count">${schedDue().length} due</span>` : ''}</button><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hrec" title="The whole history with receipts as one printable document (Save as PDF)">${I.page} Service record</button><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
     <div class="h-search"><input class="field" id="hq" placeholder="Search jobs, shops, notes and scanned reports…" value="${esc(t.q || '')}">${t.q ? `<span class="small">${items.length} match${items.length === 1 ? '' : 'es'}</span>` : ''}</div>
-    ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(items.filter(e => e.status === st).reduce((a, e) => a + money(e.cost), 0), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
+    ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(((seen) => items.filter(e => e.status === st).reduce((a, e) => a + jobMoney(e, byId, seen).counted, 0))(new Set()), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
       <p class="small" style="margin-top:10px">Drag a card to another column to change its status. Click a card for its details, updates and edit.</p>` : '<div class="timeline" id="tl"></div>'}
   </div>`;
   const newBox = $('#hnew', el);
@@ -322,7 +383,7 @@ export function renderHistory(el, t) {
   $$('.filters [data-f]', el).forEach(b => b.onclick = () => { t.filter = b.dataset.f; t.draft = null; renderHistory(el, t); });
   $$('#hview [data-v]', el).forEach(b => b.onclick = () => { store.set('histView', b.dataset.v); t.draft = null; renderHistory(el, t); });
   $('#hcopy', el).onclick = () => {
-    const txt = `${car.name} – service history\n\n` + all.map(e => `${e.date || '????-??-??'}${e.mileage ? '  ' + fmtMiles(e.mileage) : ''}  ${e.title}  [${BY[e.by]}${e.who ? ': ' + e.who : ''}]${e.cost ? '  ' + e.cost : ''}${e.status !== 'done' ? '  (' + STATUS[e.status] + ')' : ''}${e.notes ? '\n    ' + e.notes.replace(/\n/g, '\n    ') : ''}`).join('\n');
+    const txt = `${car.name} – service history\n\n` + all.map(e => `${e.date || '????-??-??'}${e.mileage ? '  ' + fmtMiles(e.mileage) : ''}  ${e.title}  [${BY[e.by]}${e.who ? ': ' + e.who : ''}]${jobCostText(e) ? '  ' + jobCostText(e) : ''}${e.status !== 'done' ? '  (' + STATUS[e.status] + ')' : ''}${e.notes ? '\n    ' + e.notes.replace(/\n/g, '\n    ') : ''}`).join('\n');
     navigator.clipboard.writeText(txt).then(() => toast('Copied'));
   };
   if (board) return historyBoard(el, t, items);
@@ -357,7 +418,7 @@ function historyBoard(el, t, items) {
       }
       const c = h(`<div class="pj-card h-card ${esc(e.by)}" draggable="true" data-h="${esc(e.id)}">
         <div class="t">${esc(e.title || '(untitled job)')}</div>
-        <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${e.cost ? `<span class="h-cost">${esc(costText(e.cost))}${e.buyer && carPeople().length ? ` <small class="faint">${esc(youOr(e.buyer))}</small>` : ''}</span>` : ''}</div>
+        <div class="m"><span>${esc(fmtDate(e.date))}</span>${e.mileage ? `<span>${esc(fmtMiles(e.mileage))}</span>` : ''}<span><span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</span>${jobCostText(e) ? `<span class="h-cost">${esc(jobCostText(e))}${e.buyer && carPeople().length ? ` <small class="faint">${esc(youOr(e.buyer))}</small>` : ''}</span>` : ''}</div>
         <div class="m"><span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.project && ws.project(e.project) ? `<span>${ic('projects')}${esc(ws.project(e.project).title)}</span>` : ''}${(e.log || []).length ? `<span>${e.log.length} update${e.log.length > 1 ? 's' : ''}</span>` : ''}${(e.docs || []).length ? `<span title="Attached reports / photos">${ic('clip')}${e.docs.length}</span>` : ''}</div>
         ${(e.parts || []).length ? `<div class="chips" style="margin-top:5px">${e.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${e.parts.length > 3 ? `<span class="faint small">+${e.parts.length - 3}</span>` : ''}</div>` : ''}
       </div>`);
@@ -395,10 +456,11 @@ function historyCard(e, el, t) {
     <div class="tl-dot"></div>
     <div class="tl-head"><b>${esc(e.title || '(untitled job)')}</b>
       <span class="badge">${esc(KIND[e.kind] || e.kind)}</span>${e.status !== 'done' ? `<span class="badge st-${esc(e.status)}">${esc(STATUS[e.status])}</span>` : ''}${e.project && ws.project(e.project) ? `<a href="#" class="small" data-a="pj">project: ${esc(ws.project(e.project).title)}</a>` : ''}
-      <span class="spacer"></span><span class="tl-cost">${esc(costText(e.cost))}${e.cost && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
+      <span class="spacer"></span><span class="tl-cost">${esc(jobCostText(e))}${jobCostText(e) && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.sched || []).some(id => ws.schedItem(id)) ? `<div class="small" style="margin-top:3px">${I.maint} counts as ${e.sched.map(id => ws.schedItem(id)?.title).filter(Boolean).map(esc).join(', ')}</div>` : ''}
     ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
+    ${shopLine(e)}
     ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
     ${(e.docs || []).length ? docLinks([...e.docs.filter(d => d.kind !== 'photo'), ...e.docs.filter(d => d.kind === 'photo')]) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}
     ${(e.log || []).length ? `<div class="tl-log">${e.log.map(l => `<div><span class="faint">${esc(fmtStamp(l.at))}</span> ${esc(l.text)}</div>`).join('')}</div>` : ''}
