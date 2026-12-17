@@ -96,4 +96,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Money counted once** (request 52 follow-up): a history job's `shop` = shopping items it used; `jobMoney` (workspace.js) is the one rule
   for its cost with them (`shopIn`: the typed cost includes them). Every total that adds jobs and shopping (project stats, history page,
   spending report, service record, Wrapped's `_job_extra`) goes through it: a new total must too.
+- **Note page** (request 53, `ui/noteeditor.js`; HANDOFF §7 Note editor): notes stay **Markdown** in `n.body`; the page edits it in place
+  through `mdHtml` (Markdown → blocks) and `toMd` (blocks → Markdown). A new block type needs both directions plus `decorate`, and the
+  round trip must give the same Markdown back (check with `toMd(document.querySelector('.nb'))`). Don't use Chrome's list / formatBlock
+  commands (they nest blocks in paragraphs); conversions run after the input event (microtask). Pictures pasted into a note live in the
+  car's files and go when the note leaves the trash (`noteFiles` / `stillUsed`). Link cards come from `/api/unfurl` (public sites only,
+  never the `NO_FETCH` stores); videos only from youtube-nocookie.com, the one frame host in the CSP, loaded when someone presses play.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

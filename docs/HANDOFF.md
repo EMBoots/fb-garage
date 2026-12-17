@@ -262,6 +262,13 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     docker compose yml"** → Accounts › Package tracking (UPS / FedEx keys checked and kept sealed in `data/tracking-config.json`; the
     sealing secret is made by the server itself, `data/secret.key`, not in backups; env variables still win). And: **"in the service history you can link parts in Peeg to those items and it'll make the total
     spent accurate and not doubled up"** → a job's **From your list** (`shop`, `shopIn`, `jobMoney`; §5 Money counted once).
+53. **Notes "more Notion or Confluence adjacent"**: "consolidating down the write and read into one all encompassing area, the ability to
+    add link embeds, the ability copy and paste photos into the text area, etc." → the note page is one page that is read and written in
+    place (`ui/noteeditor.js`, §7 Note editor): a toolbar, a **/** menu of blocks, Markdown shortcuts while typing, to-dos ticked on the
+    page, note / tip / warning / danger boxes, tables, code; **pasted / dropped / picked photos and PDFs** go in the car's files; a link on
+    an empty line becomes a **card** (title, description, picture from `/api/unfurl`) and a **YouTube link plays in the note**
+    (youtube-nocookie.com, only after you press play). Notes are still Markdown, so nothing else had to change. Markdown text is one
+    click away (the M↓ button) for anyone who wants it.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -281,7 +288,8 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | Layers: outliner eye toggles, presets (Full / Body off / Engine bay / Chassis / Interior), X-ray, Explode, Isolate | done |
 | Part → manual sections matching, labor times (both table formats), OEM GM part numbers | done |
 | Reader for manual pages; "Make checklist from steps"; "Add to note" | done |
-| Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin, split/edit/read) | done |
+| Notes (Markdown, `[[part:…]]` / `[[page:…]]` / `[[Note title]]` links, #tags, backlinks, pin) | done |
+| **Note page** (request 53): read and written in one place (no Edit / Split / Read), toolbar, / menu, Markdown shortcuts, to-dos, callouts, tables, code, photos / PDFs pasted / dropped / picked, link cards and YouTube players, its own undo, Markdown view | done (scratch server: typing every shortcut, / menu, [[ links, tables, paste of a picture / link / Markdown / a web page, undo / redo, view only, project page view, trash removing pasted pictures, both side panels, 375 px, light theme). Not yet on a real phone keyboard |
 | Checklists (per part, progress, reorder, paste many lines) | done |
 | **Troubleshooting checklists**: flowchart of checks (answers), actions (tick done), groups of checks (OK / Bad each, a cause per check) and possible causes; pick the answer you got (path lit, other branches ruled out), suspect list with status (auto / likely / ruled out / found), drag boxes (onto a box / into a line / to Start) or Move menu, symptom, Log in history, parts / tools per cause and per action (link from the shopping list or add there; cart badge with total); in Checklists, project pages, the Part tab and post-its | done |
 | Checklist steps: drag by the ⠿ grip to reorder (↑ ↓ still there) | done |
@@ -359,7 +367,7 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
 | **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
 | **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
-| Automated tests | `tests/` (107, stdlib unittest, ~25 s) + CI step; UI still tested by hand |
+| Automated tests | `tests/` (114, stdlib unittest, ~30 s) + CI step; UI still tested by hand |
 
 ---
 
@@ -652,6 +660,9 @@ Progress = checklist steps done + shopping items `have`, over the total; spent =
 wrap-up entry made by Mark done (`refs.projectSummary`), which repeats the parts total. Deleting a project un-links its items (kept).
 The client PUTs the whole document (debounced 600 ms). Server writes atomically and keeps one `.bak`.
 A note is linked to a part if `parts` contains it **or** its body contains `[[part:<id>`.
+**Note bodies** (request 53) stay GitHub Markdown, plus: `> [!info|tip|warn|danger]` callouts, `<https://…>` alone between blank lines =
+a link card (YouTube = a player), `![caption](/api/cars/<car>/files/<id>)` = a picture in the car's files (pasted / dropped), `[name.pdf](/api/cars/<car>/files/<id>)`
+= a PDF. `stripMd` (main.js) turns those into plain words for previews.
 **Owner request 37 additions** to the workspace (all merged like the others: `COLLECTIONS` in store.py and workspace.js):
 ```json
   "schedule": [{ "id", "title", "miles": n|"", "months": n|"", "part": partId|null, "notes", "start": { "date", "mileage" }|null, "created", "updated",
@@ -1052,6 +1063,7 @@ Who changed what (above, under the workspace).
 | GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 | GET | `/api/vehicle/vin?vin=` | NHTSA vPIC decode (17 chars, no I/O/Q; cached 30 days in memory): `{ vin, year, make, model, trim, engine, trans, bodyClass, driveType, shape: {body, drive, engine, config} }`; 404 when NHTSA doesn't know it, 502 when it can't be reached |
+| GET | `/api/unfurl?url=` | a link card for notes (request 53): `{ url, site, title, desc, img, icon, video (YouTube id), blocked? }` or `{ error }`; public addresses only (`fetch_page`), not the stores in `NO_FETCH` (`blocked`), YouTube through its oEmbed; kept 6 h in memory (`UNFURL`, ≤ 400) |
 | GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
 **Auth model:** everything except `/login.html`, `/legal.html`, `/api/legal`, `/css/*`, `/js/*`, `/manifest.json`, `/sw.js`, `/icons/*`, `/api/health` and `/api/auth/*` requires a signed-in session
@@ -1065,6 +1077,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
   `<script>` blocks of `app/*.html` (hashed at run time, recomputed when a page changes). Inline `on…=` handlers, `javascript:` links and
   injected `<script>`s can't run, so a missed `esc()` can't become XSS. **A new CDN library (or version) must be added to `CDN`**, or the
   browser refuses it (a CSP error in the console). Don't add inline handlers in app pages; bind them in JS.
+- Frames: only Peeg's own pages and `https://www.youtube-nocookie.com` (the note page's YouTube player, request 53).
 - `/m/…` (raw manual files: someone else's HTML / SVG) get `MANUAL_CSP` (`sandbox`, no scripts). `/lemon/` sends `LEMON_CSP`. Stored car
   files (sniffed images / PDFs only) get no CSP, just `nosniff`.
 - Manual pages shown in the app and rendered markdown go through `cleanHtml()` (DOMPurify; a strict fallback strips scripts / handlers when
@@ -1158,7 +1171,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 
 ### Module map (owner request 38)
 `main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
-codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, pages (manual reader), photos, projects, recalls, records,
+codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, noteeditor (the note page's editor, request 53), pages (manual reader), photos, projects, recalls, records,
 shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
@@ -1264,8 +1277,30 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   checklist | shopping | history | projects | project | toolbox`. Open tabs persist per car in localStorage `garage:tabs:<carId>`. Tabs shrink to
   96 px, then the bar scrolls (mouse wheel scrolls it sideways, the active tab is scrolled into view); middle click closes a tab.
 - Reader: `openPage(m,p,title)`, `renderPage`, `renderSection`, `pickNote(linkText)`.
-- Notes: `openNote`, `renderNote`, `renderMarkdown` (wiki links → `<a data-part|data-page|data-note|data-newnote|data-tag>` then marked + DOMPurify),
-  `bindWikiLinks`, `drawNoteChips`, `[[` autocomplete (`wikiAutocomplete`, `acKeys`, `acPick`).
+- Notes: `openNote`, `renderNote` (the note page: crumb + Edited … + Markdown / pin / delete, title, chips, the old photo strip only when the
+  note has strip photos, the editor, backlinks; `t.src` = Markdown text view with the old `[[` autocomplete `wikiAutocomplete` / `acKeys`),
+  `renderMarkdown` (= `mdHtml(src)` from ui/noteeditor.js: the read-only views, i.e. project pages and the job sheet), `bindWikiLinks`
+  (+ `hydrateEmbeds`, video play), `drawNoteChips`.
+- **Note editor** (request 53, `ui/noteeditor.js`; module comment has the shapes): `mdHtml(md, editor)` = `preMd` (`[[…]]` → chips with
+  `data-md` = the source, `#tags` outside code, a `<https://…>` line between blank lines → `div.nb-embed[data-url]`) → marked → `cleanHtml`
+  → `decorate` (to-dos → `li[data-task="x"|""]` in the editor / `li.task` + checkbox elsewhere, `> [!kind]` quotes → `div.nb-callout
+  [data-kind]` info / tip / warn / danger, a paragraph of only pictures → `figure.nb-img`, in the editor quotes / callouts / items hold
+  their lines with `<br>` instead of `<p>`s and code blocks are a bare `<pre data-lang>`). `toMd(root)` writes it back (tested to give the
+  same Markdown back; text is escaped so it can't turn into syntax; `.nb-x` = UI inside the page, never written). `noteEditor(box, { body,
+  editable, onChange, nav })` → `{ root, flush, focus }`: one `contenteditable` page; saves 450 ms after an edit (`dirty`: opening a note
+  never rewrites it); **own undo** (snapshots of the page; Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z and the browser's historyUndo) because the
+  conversions change the page directly. **Lists are made by hand** (`toList`, `unList`, `indent`, `outdent`, `retag`): Chrome's list
+  command nests the list inside the paragraph and loses the cursor. Typing rules (`blockRules` on a space: `#`, `-`, `1.`, `[]`, `>`,
+  `[!warn]`; `inlineRules`: `**x**`, `*x*`, `_x_`, `` `x` ``, `~~x~~`; Enter on ``` or ---) run in a microtask after the input event,
+  because an edit command can't run inside another one. Enter on an empty last line leaves a quote / callout / code block; Enter on an
+  empty item and Backspace at an item's start go up a level / back to text; Backspace at the start of a heading / quote makes it text.
+  `/` menu (`CMDS`, ranked by name), `[[` menu (`wikiMenu`), link pop-up under the cursor (open / change / card / unlink), Ctrl+K link,
+  Ctrl+E code, Ctrl+Shift+7/8/9 lists, Ctrl+Alt+0-3 text / headings. Paste: pictures / PDFs → `addFiles` (`uploadFile` into the car's
+  files; pictures over 900 KB scaled to ≤ 2560 px JPEG, HEIC → JPEG copy), a link → a card on an empty line / a link in text / the
+  selection made a link, HTML → `toMd` → blocks (data: pictures dropped), Markdown-looking text → blocks, else plain text. Drop works the
+  same. Cards: `/api/unfurl` once per address per page load (`UNF`); YouTube shows its thumbnail until Play (`playVideo` puts the
+  youtube-nocookie iframe in). The trash: a note leaving it deletes the files its text points at (`noteFiles`) unless another note, a
+  trashed note, a job or a photo still uses them (`stillUsed`, ui/trash.js).
 - Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
 - Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` from `edge()`; `.dg-a`
   line labels carry `data-line="parent:child"` and pick (test) / tick (action); group rows `[data-sub="group:check"]` with OK / Bad), side
@@ -1805,7 +1840,9 @@ Run on a free port: `set GARAGE_PORT=8766 && python server.py`, open http://loca
 - Outliner: expand Brakes → click "Rear drum brakes": X-ray turns on, tires ghost, Part tab fills, post-its show the linked note/checklist with leader lines.
 - Part tab: manual sections list (chips open pages/sections), labor table ("Replace · Front · One Side 1.0 h" for calipers), OEM numbers (RA / + buttons).
 - Open a procedure page → "Make checklist from steps" (Brake Pad: Service and Repair → 13 steps).
-- Notes: type `[[cali` → autocomplete → link renders; part chip / tag chips.
+- Notes: type `[[cali` → menu → chip; `/` menu; `# `, `- `, `[] `, `> ` and **bold** shortcuts; paste a screenshot, a YouTube link and a
+  web page on empty lines; Ctrl+Z / Ctrl+Shift+Z; tick a to-do; the M↓ button shows the same text as Markdown. The browser pane's typing
+  tool inserts whole strings at once, so shortcuts need one `insertText` per character (a small `typ()` helper with `execCommand`).
 - Paint tab: swatch changes body live; Panel overrides; select a body part → Part tab "Panel color".
 - Garage menu → Add car (e.g. 2006 Honda Civic → Find on RockAuto → pick engine) → switch back → remove it.
 - Shopping: RockAuto finder (brake pad → 44 listings for the Fleetwood), Amazon/HF panes, paste link, clipper:

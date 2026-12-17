@@ -75,6 +75,71 @@ class Recalls(unittest.TestCase):
                 server._store_url(bad)
 
 
+
+class LinkPreview(unittest.TestCase):
+    """/api/unfurl: the cards for links in notes (owner request 53)."""
+    def setUp(self):
+        server.UNFURL.clear()
+        self.saved = (server.check_link, server.fetch_page, server._link_opener)
+
+    def tearDown(self):
+        server.check_link, server.fetch_page, server._link_opener = self.saved
+        server.UNFURL.clear()
+
+    def test_youtube_ids(self):
+        for u in ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ?t=5", "https://m.youtube.com/watch?feature=x&v=dQw4w9WgXcQ",
+                  "https://www.youtube.com/shorts/dQw4w9WgXcQ", "youtube.com/embed/dQw4w9WgXcQ"):
+            self.assertEqual(server.youtube_id(u), "dQw4w9WgXcQ", u)
+        for u in ("https://www.youtube.com/channel/abc", "https://example.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/short"):
+            self.assertEqual(server.youtube_id(u), "", u)
+
+    def test_private_addresses_are_refused(self):
+        for u in ("http://127.0.0.1/x", "http://localhost:8765/api/me", "file:///etc/passwd", "https://10.0.0.5/"):
+            with self.assertRaises(ValueError):
+                server.unfurl(u)
+
+    def test_page_card(self):
+        import urllib.parse as up
+        server.check_link = lambda u: up.urlsplit(u)
+        calls = []
+        page = """<html><head><title>Plain title</title><meta property="og:title" content="Brake &amp; rotor guide">
+            <meta name="description" content="How to   swap rotors.">
+            <meta property="og:image" content="/img/rotor.jpg"><meta property="og:site_name" content="Garage Tips">
+            <link rel="shortcut icon" href="/fav.png"></head></html>"""
+        server.fetch_page = lambda u: (calls.append(u), ("https://tips.example/guides/rotors", page))[1]
+        j = server.unfurl("https://tips.example/rotors")
+        self.assertEqual((j["title"], j["desc"], j["site"]), ("Brake & rotor guide", "How to swap rotors.", "Garage Tips"))
+        self.assertEqual(j["img"], "https://tips.example/img/rotor.jpg")
+        self.assertEqual(j["icon"], "https://tips.example/fav.png")
+        server.unfurl("https://tips.example/rotors")
+        self.assertEqual(len(calls), 1, "kept for a while")
+        server.fetch_page = lambda u: ("https://x.example/", '<meta property="og:image" content="javascript:alert(1)">')
+        self.assertEqual(server.unfurl("https://x.example/")["img"], "")
+
+    def test_blocked_stores_and_youtube(self):
+        import urllib.parse as up
+        server.check_link = lambda u: up.urlsplit(u)
+        def nope(u):
+            raise AssertionError("must not fetch " + u)
+        server.fetch_page = nope
+        j = server.unfurl("https://www.amazon.com/dp/B000123")
+        self.assertTrue(j["blocked"])
+        self.assertEqual(j["title"], "")
+
+        class Down:
+            def open(self, *a, **k):
+                raise OSError("offline")
+        server._link_opener = Down()
+        j = server.unfurl("https://youtu.be/dQw4w9WgXcQ")
+        self.assertEqual((j["video"], j["site"]), ("dQw4w9WgXcQ", "YouTube"))
+        self.assertTrue(j["img"].startswith("https://i.ytimg.com/vi/dQw4w9WgXcQ/"))
+
+    def test_csp_allows_the_video_player_only(self):
+        csp = server.app_csp()
+        frame = [d for d in csp.split("; ") if d.startswith("frame-src")][0]
+        self.assertEqual(frame, "frame-src 'self' https://www.youtube-nocookie.com")
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

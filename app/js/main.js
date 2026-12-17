@@ -157,6 +157,26 @@ export const I = {
   glovebox: '<svg viewBox="0 0 24 24"><path d="M3 8.5h18l-1.5 10h-15z"/><path d="M3.8 12.5h16.4M10 15.5h4"/><path d="M6 8.5 7.5 5h9L18 8.5"/></svg>',
   bs: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 7.5h6M9 11h4"/><circle cx="13.5" cy="15.5" r="2.3"/><path d="m15.2 17.2 1.8 1.8"/></svg>',
   wrapped: '<svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="10" rx="1"/><path d="M3 10h18M12 10v10M12 10c-1.5-4-6.5-4.5-6.5-2 0 1.5 3 2 6.5 2 3.5 0 6.5-.5 6.5-2 0-2.5-5-2-6.5 2"/></svg>',
+  bold: '<svg viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg>',
+  italic: '<svg viewBox="0 0 24 24"><path d="M10 5h8M6 19h8M14 5l-4 14"/></svg>',
+  strike: '<svg viewBox="0 0 24 24"><path d="M4 12h16M16.5 7.5C16 6 14.3 5 12 5 9.4 5 8 6.3 8 8c0 1.5 1 2.4 2.7 3M8 16.5C8.5 18 10.1 19 12.3 19c2.6 0 4.2-1.3 4.2-3 0-.8-.3-1.5-.9-2"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg>',
+  ul: '<svg viewBox="0 0 24 24"><path d="M9.5 6H20M9.5 12H20M9.5 18H20"/><circle cx="4.8" cy="6" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="18" r=".9"/></svg>',
+  ol: '<svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 4.5 5.5 4v5M3.5 14.5c.3-1 2.6-1.2 2.6.4 0 1.2-2.6 2.4-2.6 3.6h2.8"/></svg>',
+  todo: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="6.5" height="6.5" rx="1.2"/><path d="m4.6 16.4 1.8 1.8 3.2-3.4M13.5 7.3H20M13.5 16.5H20"/></svg>',
+  quote: '<svg viewBox="0 0 24 24"><path d="M5 5v14M9.5 7H20M9.5 12H20M9.5 17h7"/></svg>',
+  callout: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 11v5M8 7.8v.4M12 9h5.5M12 13h5.5M12 17h3"/></svg>',
+  codeblk: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m9 9.5-2.5 2.5L9 14.5M15 9.5l2.5 2.5-2.5 2.5M13 8.5l-2 7"/></svg>',
+  hr: '<svg viewBox="0 0 24 24"><path d="M3 12h18M7 6.5h10M7 17.5h10" /></svg>',
+  table: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M3 10h18M3 14.5h18M9.5 10v9M15 10v9"/></svg>',
+  image: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8.5 8"/></svg>',
+  embed: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9.5h5M7 13h7M7 16h4"/><rect x="15.5" y="8.5" width="2.5" height="2.5" rx=".5"/></svg>',
+  wiki: '<svg viewBox="0 0 24 24"><path d="M8 4H5v16h3M16 4h3v16h-3M10 12h4"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8.5 5.5v13l10-6.5z"/></svg>',
+  md: '<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 15V9l2.5 3L11 9v6M16 9v6M13.8 12.8 16 15l2.2-2.2"/></svg>',
+  h1: '<svg viewBox="0 0 24 24"><path d="M4 6v12M11 6v12M4 12h7M16 9.5 18.5 8v10"/></svg>',
+  h2: '<svg viewBox="0 0 24 24"><path d="M4 6v12M11 6v12M4 12h7M15 10a2.1 2.1 0 0 1 4.2.4c0 2-4.2 4-4.2 7.6h4.6"/></svg>',
+  h3: '<svg viewBox="0 0 24 24"><path d="M4 6v12M11 6v12M4 12h7M15 8h4.3l-2.6 3.6a2.7 2.7 0 1 1-2 4.6"/></svg>',
 };
 // a line icon inline with text (lists, rows, buttons); k = a key of I
 export const ic = (k) => `<span class="li-ic">${I[k] || ''}</span>`;
@@ -1219,7 +1239,7 @@ function onFrame() {
 }
 
 // ================================================================ post-its
-export function stripMd(s) { return (s || '').replace(/\[\[(?:part|page):[^|\]]+\|([^\]]+)\]\]/g, '$1').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || (/^part:/.test(a) ? pname(a.slice(5)) : /^page:/.test(a) ? 'manual page' : a)).replace(/[#*_`>]/g, '').replace(/^\s*[-+]\s+\[( |x)\]\s*/gm, '• ').replace(/\n{2,}/g, '\n').trim(); }
+export function stripMd(s) { return (s || '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^<(https?:\/\/[^>\s]+)>$/gm, '$1').replace(/\[([^\]]+)\]\((?:https?:|\/)[^)]*\)/g, '$1').replace(/^>\s*\[!\w+\]\s*$/gm, '').replace(/~~/g, '').replace(/\\([\\`*_~<\[\]#>+.-])/g, '$1').replace(/\[\[(?:part|page):[^|\]]+\|([^\]]+)\]\]/g, '$1').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || (/^part:/.test(a) ? pname(a.slice(5)) : /^page:/.test(a) ? 'manual page' : a)).replace(/[#*_`>]/g, '').replace(/^\s*[-+]\s+\[( |x)\]\s*/gm, '• ').replace(/\n{2,}/g, '\n').trim(); }
 
 function renderStickies() {
   const box = $('#stickies');

@@ -821,6 +821,77 @@ def link_info(url, car=None):
     return {**info, "url": url, "kind": guess_kind(info["name"])}
 
 
+
+# ------------------------------------------------------- link previews (notes) ----
+# A link on a line of its own in a note shows as a card (title, description, picture), and a YouTube link as a player.
+# Read like a pasted shopping link: public sites only (fetch_page), never the stores that block bots (NO_FETCH: those just
+# show their address). Answers are kept in memory for a few hours so a note full of links doesn't ask again on every draw.
+UNFURL = {}                  # url -> (time, answer)
+UNFURL_SECS = 6 * 3600
+UNFURL_MAX = 400
+YT_RE = re.compile(r"^(?:https?://)?(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/)|youtu\.be/)([\w-]{11})")
+
+
+def youtube_id(url):
+    m = YT_RE.match(url.strip())
+    return m.group(1) if m else ""
+
+
+def _meta_tags(page):
+    meta = {}
+    for tag in re.findall(r"<meta\s[^>]+>", page, re.I):
+        a = {k.lower(): v1 or v2 for k, v1, v2 in re.findall(r'([\w:.-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')', tag)}
+        key = a.get("property") or a.get("name") or a.get("itemprop")
+        if key and "content" in a:
+            meta.setdefault(key.lower(), " ".join(html.unescape(a["content"]).split()))
+    return meta
+
+
+def _web_link(v, base):
+    """an http(s) address from a page (made absolute against the page), else ''"""
+    v = urllib.parse.urljoin(base, (v or "").strip())
+    return v if re.match(r"https?://", v) and len(v) < 2000 else ""
+
+
+def unfurl(url):
+    url = url.strip()
+    u = check_link(url)
+    host = u.hostname.lower()
+    site = host[4:] if host.startswith("www.") else host
+    hit = UNFURL.get(url)
+    if hit and time.time() - hit[0] < UNFURL_SECS:
+        return hit[1]
+    out = {"url": url, "site": site, "title": "", "desc": "", "img": "", "icon": "", "video": ""}
+    yt = youtube_id(url)
+    if yt:
+        out.update(video=yt, site="YouTube", img=f"https://i.ytimg.com/vi/{yt}/hqdefault.jpg")
+        try:
+            req = urllib.request.Request("https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(f"https://www.youtube.com/watch?v={yt}", safe=""),
+                                         headers={"User-Agent": UA})
+            with _link_opener.open(req, timeout=10) as r:
+                j = json.loads(r.read(200000).decode("utf-8", "ignore"))
+            out.update(title=str(j.get("title") or "")[:300], desc=str(j.get("author_name") or "")[:200])
+        except Exception:
+            pass                                  # the player still works without a title
+    elif any(host == b or host.endswith("." + b) or (b.endswith(".") and b in host) for b in NO_FETCH):
+        out["blocked"] = True                     # these stores refuse bots: just their address
+    else:
+        final, page = fetch_page(url)
+        meta = _meta_tags(page)
+        title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+        out["title"] = (meta.get("og:title") or meta.get("twitter:title") or (" ".join(html.unescape(title.group(1)).split()) if title else ""))[:300]
+        out["desc"] = (meta.get("og:description") or meta.get("twitter:description") or meta.get("description") or "")[:400]
+        out["img"] = _web_link(meta.get("og:image") or meta.get("og:image:url") or meta.get("twitter:image") or "", final)
+        out["site"] = (meta.get("og:site_name") or site)[:80]
+        icon = re.search(r"<link\s[^>]*rel=[\"'][^\"']*\bicon\b[^\"']*[\"'][^>]*>", page, re.I)
+        href = re.search(r"href=[\"']([^\"']+)[\"']", icon.group(0), re.I) if icon else None
+        out["icon"] = _web_link(html.unescape(href.group(1)) if href else "/favicon.ico", final)
+    if len(UNFURL) >= UNFURL_MAX:
+        for k in sorted(UNFURL, key=lambda k: UNFURL[k][0])[:UNFURL_MAX // 4]:
+            UNFURL.pop(k, None)
+    UNFURL[url] = (time.time(), out)
+    return out
+
 # ------------------------------------------------------- manual uploads ----
 # The browser sends a LEMON zip in chunks (each well under Cloudflare's 100 MB request limit), the server checks
 # what's inside, and after the user confirms the name it unpacks and indexes it in a background thread.
@@ -1127,7 +1198,7 @@ def app_csp():
             "img-src 'self' data: blob: https: http:",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
-            "frame-src 'self'", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'")))
+            "frame-src 'self' https://www.youtube-nocookie.com", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'")))
     return _csp_cache["csp"]
 
 
@@ -1625,6 +1696,15 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(labor(q.get("m"), q.get("p", 0)) or {"rows": []})
         if u.path == "/api/partsinfo":
             return self.send_json(parts_info(q.get("q", ""), manuals=ms))
+        if u.path == "/api/unfurl":
+            try:
+                return self.send_json(unfurl(q.get("url", "")))
+            except ValueError as e:
+                return self.send_json({"error": str(e)})
+            except urllib.error.HTTPError as e:
+                return self.send_json({"error": f"the site refused (HTTP {e.code})"})
+            except Exception as e:  # network trouble, timeouts …
+                return self.send_json({"error": f"couldn't read that page ({type(e).__name__})"})
         if u.path == "/api/link":
             car = self.car_for(user, q["car"]) if q.get("car") else None
             try:
