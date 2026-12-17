@@ -86,6 +86,20 @@ python tools/add_manual.py "C:\path\to\folder of LEMON zips"      # many at once
 Each hand-built 3D model is one parameter set in `app/js/car.js` (`TEMPLATES`); its `info` (make, model, generation, years) puts it in the Car list.
 Catalog models are one line per generation in `app/js/models/<brand>.js` (format at the top of `app/js/catalog.js`).
 
+## Notes
+A note is one page you read and write in the same place (like Notion or Confluence). Click anywhere and type.
+- **Type `/`** for blocks: headings, bulleted / numbered / to-do lists, quote, note / tip / warning / danger boxes, code, divider, table,
+  photo or PDF, link card or video, a link to a part / manual page / note, today's date, the car's odometer. The toolbar on top has the same.
+- **Markdown shortcuts** as you type: `# ` `## ` `### ` headings, `- ` list, `1. ` numbered, `[] ` to-do, `> ` quote, `**bold**`,
+  `*italic*`, `` `code` ``, `~~strike~~`, ``` then Enter for code, --- then Enter for a line. Tab / Shift+Tab move list items in and out;
+  Enter on an empty item (or line in a box) gets you out. Ctrl+K makes a link, Ctrl+Z / Ctrl+Shift+Z undo / redo.
+- **`[[`** links a car part, a manual page you've opened, or another note (or makes a new one when you click it). #tags work as before.
+- **Photos:** paste a screenshot or photo (Ctrl+V), drop one in, or use / › Photo or PDF. They're saved with the car (phone photos are made
+  smaller first). Click one to open it full size.
+- **Links:** paste a link on an empty line and it becomes a card with the page's title, description and picture; a YouTube link becomes a
+  player (nothing loads from YouTube until you press play). Paste a link on text you selected to make it a link.
+- Tick a to-do by clicking its box. The **M↓** button shows the note as Markdown text, if you'd rather type that.
+
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.
 - **Board**: columns Ideas / Planned / In progress / Blocked / Done; drag a card to another column to change its status, or up and down a

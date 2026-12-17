@@ -15,10 +15,22 @@ export function dropTrashFiles(entries) {
     const r = x.rec || {};
     if (x.kind === 'history') dropFiles(r.docs);
     if (x.kind === 'photos') dropFiles([{ id: r.file, thumb: r.thumb, view: r.view }]);
-    if (x.kind === 'notes') dropFiles(ws.dropPhotos(p => p.note === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+    if (x.kind === 'notes') {
+      dropFiles(ws.dropPhotos(p => p.note === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+      dropFiles(noteFiles(r.body).filter(id => !stillUsed(id, r.id)).map(id => ({ id })));
+    }
     if (x.kind === 'checklists') dropFiles(ws.dropPhotos(p => p.checklist === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
     if (x.kind === 'glovebox') dropFiles(ws.dropPhotos(p => p.glove === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
   }
+}
+/** files of this car a note's text points at (pictures / PDFs pasted into it, request 53) */
+export const noteFiles = (body) => [...String(body || '').matchAll(/\/api\/cars\/[^/\s)]+\/files\/([\w.-]+)/g)].map(m => m[1]);
+/** is a file still used by another note, a trashed note, a job or a photo? */
+function stillUsed(id, but) {
+  if (ws.notes.some(n => n.id !== but && noteFiles(n.body).includes(id))) return true;
+  if (ws.trash.some(x => x.kind === 'notes' && x.rec?.id !== but && noteFiles(x.rec?.body).includes(id))) return true;
+  if (ws.history.some(e => (e.docs || []).some(d => [d.id, d.thumb, d.view].includes(id)))) return true;
+  return ws.photos.some(p => [p.file, p.thumb, p.view].includes(id));
 }
 /** after a delete: "Moved to the trash" with Undo */
 export function trashed(id, label) {

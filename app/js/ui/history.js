@@ -97,7 +97,7 @@ export function partHistory(box, pid) {
 // docs = [{ id, thumb (preview file id), view (JPEG copy of a HEIC photo, opened instead of it), name, type, size, kind, pages, text, scanned, note }]
 // kind 'photo' = a job / part photo (attached as is, nothing read); otherwise (no kind) a scanned report
 export const fileUrl = (id) => `/api/cars/${encodeURIComponent(car.id)}/files/${encodeURIComponent(id)}`;
-async function uploadFile(blob, name) {
+export async function uploadFile(blob, name) {
   const r = await fetch(`/api/cars/${encodeURIComponent(car.id)}/files?name=${encodeURIComponent(name || 'scan')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `upload failed (HTTP ${r.status})`);
