@@ -14,7 +14,8 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 
 ## Ground rules
 - **Browser-only.** The owner plans to host this as a website. No desktop wrappers (pywebview/Electron were rejected).
-- **Stack:** Python stdlib only on the server. Vanilla ES modules + Three.js 0.160 from CDN in the browser. No build step, and Node isn't installed. Keep it that way unless the owner asks.
+- **Stack:** Python stdlib only on the server. Vanilla ES modules + Three.js 0.160 in the browser; every library and font is served by
+  Peeg under `/lib/` (`libs.py` fetches each file once from jsDelivr / Google Fonts and keeps it in `data/libs/`). No build step, and Node isn't installed. Keep it that way unless the owner asks.
 - **Platform:** Windows 11, PowerShell + Git Bash, Python 3.13 (`python`). `gh` CLI isn't installed; git uses Git Credential Manager.
 - **Owner's data:** don't touch the real data in `data/users/local/` except through the app. Clean up test cars and test items you create.
 - **Shopping sites:** Amazon, Harbor Freight, Summit Racing and most parts stores block automated access (captcha / bot check). Don't scrape or bypass them. Use search links and the clipper bookmarklet. RockAuto and PartsGeek are fine to fetch politely: keep the delays and the caching.
@@ -33,14 +34,14 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Accounts & sharing:** `store.py` (accounts, roles/permissions, sessions, cars with owner/shares, workspace merge). New permissions go in `store.PERMISSIONS`; check them server-side with `Handler.need(user, perm)`. Every API write needs the `X-Garage: 1` header and a signed-in session. Never commit `data/accounts.json` / `sessions.json`.
 - **Security:** every stored value that goes into HTML goes through `esc()` (ids and enum fields too: people a car is shared with can save
   anything through the API); outside HTML (manual pages, markdown) through `cleanHtml()`. App pages run under a Content-Security-Policy
-  (`server.app_csp`): no inline `on…=` handlers, and a new CDN library goes in `server.CDN`. Server-side fetches go through `http_get`
+  (`server.app_csp`): no inline `on…=` handlers, and a new library (or version) goes in `libs.LIBS` and is loaded from `/lib/npm/…` (never straight from a CDN). Server-side fetches go through `http_get`
   (store hosts only) or `fetch_page` (public addresses only). HANDOFF §6 Security headers, §13 Security.
 - **Manual uploads:** chunked upload → `tools/add_manual.py` (`inspect_zip`, `suggest`, `install_zip`, `remove_manual`) in a background thread; the CLI uses the same functions. Bulk: upload jobs with `auto` install themselves (HANDOFF §5).
 - **Fun stuff** (`fun.py`, Help › Fun stuff, permission `fun.blackjack` / role Blackjack): play money only. Never add anything that
   buys, sells, cashes out or trades funnybucks. Game state stays on the server (the client never gets the shoe or the hole card).
 - **Testing with accounts:** run a second server on a *copy* of the data (`GARAGE_DATA`, `GARAGE_PORT=8767`), never on the owner's real data folder; read the setup code from its log.
 - **Deployment:** Docker (`Dockerfile`, `docker-compose.yml` with Cloudflare Tunnel), image built by `.github/workflows/docker.yml` to ghcr.io; owner guide in `docs/HOSTING.md`.
-- **Testing:** `python -m unittest discover -s tests -v` (stdlib unittest, ~15 s; CI runs it before building the image). `tests/_env.py`
+- **Testing:** `python -m unittest discover -s tests -v` (stdlib unittest, about a minute; CI runs it before building the image). `tests/_env.py`
   points `GARAGE_DATA` at a temp folder before anything is imported, so tests never touch real data; add tests there for server / store
   changes. The UI has no automated tests: verify in a browser (HANDOFF §13), and hard-reload (Ctrl+F5) after JS changes. The Claude app's
   browser pane can't register service workers, so test `app/sw.js` another way (HANDOFF §11).
@@ -102,4 +103,9 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   commands (they nest blocks in paragraphs); conversions run after the input event (microtask). Pictures pasted into a note live in the
   car's files and go when the note leaves the trash (`noteFiles` / `stillUsed`). Link cards come from `/api/unfurl` (public sites only,
   never the `NO_FETCH` stores); videos only from youtube-nocookie.com, the one frame host in the CSP, loaded when someone presses play.
+- **Request 54** (HANDOFF §1): note history (`store.record_note_versions`, `ui/notehistory.js`), note templates (`ui/templates.js`), the
+  calendar feed (`calfeed.py`, `/cal/<token>.ics` is public: the token is the key), torque specs (`car.torque`, `ui/torque.js`), receipts
+  (`ui/receipts.js`, `shopping[].receipt` files cleaned up through the trash), hand over (`carshare.py`: export never includes the
+  glovebox / people's names unless ticked, import always makes a new car of the importer's). The server stops cleanly on SIGTERM: keep
+  slow work out of the main thread's shutdown path. A new server `.py` module goes on the Dockerfile's COPY line (a test checks it).
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

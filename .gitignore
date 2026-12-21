@@ -6,6 +6,9 @@
 /data/manual.db-*
 /data/tree.json
 
+# Browser libraries the server fetched once and keeps (libs.py)
+/data/libs/
+
 # Save backups / temp files written by the server
 *.bak
 *.tmp

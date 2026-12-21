@@ -26,6 +26,7 @@ import { openNote, renderNote } from './ui/notes.js';
 import { openPage, renderPage, renderSection } from './ui/pages.js';
 import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
+import { torqueOf, torquePanel } from './ui/torque.js';
 import { leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk, stName } from './ui/projects.js';
 import { checkTracking } from './ui/orders.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
@@ -131,6 +132,7 @@ export const I = {
   clip: '<svg viewBox="0 0 24 24"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7l-7.4 7.4a1.7 1.7 0 0 1-2.4-2.4L14.5 7.6"/></svg>',
   box: '<svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/></svg>',
   truck: '<svg viewBox="0 0 24 24"><path d="M2.5 6.5h11v10h-11zM13.5 9.5h4l3 3.5v3.5h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5V4.5h-11v11h4"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
   pencil: '<svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg>',
@@ -803,6 +805,7 @@ function openMenu(name, anchor) {
       ...garage.cars.map(c => ({ label: `<span class="swatch" style="background:${esc(c.paint?.body || '#888')}"></span>${esc(c.name)}${c.nickname ? ` <span class="faint">“${esc(c.nickname)}”</span>` : ''}${c.role !== 'owner' ? ` <span class="faint">${esc(ownerLabel(c).slice(3))}</span>` : ''}`, check: c.id === car?.id, go: () => switchCar(c.id) })),
       { sep: 1 },
       { label: 'Add car…', go: openAddCar },
+      { label: 'Import a car from a Peeg zip…', go: () => import('./ui/handover.js').then(m => m.importCar()) },
       { label: 'Car settings', go: () => setProp('car', true) },
       { label: 'Paint & colors', go: () => setProp('paint', true) },
       { label: 'Manuals…', go: openManuals },
@@ -812,6 +815,7 @@ function openMenu(name, anchor) {
       ...(car ? [{ label: 'Glovebox', go: () => openGlovebox() }, { label: 'Quote checker', go: () => openQuotes() }] : []),
       ...(car ? [{ label: 'Activity…', go: openActivity }, { label: `Trash${ws?.trash.length ? ` <span class="faint">(${ws.trash.length})</span>` : ''}…`, go: openTrash }] : []),
       { sep: 1 },
+      ...(car && canEdit() ? [{ label: 'Hand over this car…', go: () => import('./ui/handover.js').then(m => m.openHandover()) }] : []),
       ...(car ? [{ label: isOwner() ? 'Remove this car…' : 'Leave this shared car…', go: removeCar }] : []),
     ],
     account: () => [
@@ -819,6 +823,7 @@ function openMenu(name, anchor) {
       { label: 'Change password…', go: changePassword },
       { label: 'Notifications…', go: openNotify },
       { label: 'Package tracking…', go: () => openTrackingSetup(() => import('./ui/orders.js').then(m => m.checkTracking(true))) },
+      { label: 'Calendar feed…', go: () => import('./ui/calendar.js').then(m => m.openCalendar()) },
       ...(wrappedYear() ? [{ label: `Peeg Wrapped ${wrappedYear()}`, go: () => openWrapped(wrappedYear()) }]
         : me.admin ? [{ label: `Preview Peeg Wrapped ${new Date().getFullYear()}`, go: () => openWrapped(new Date().getFullYear(), true) }] : []),
       ...(me.admin ? [{ label: 'Accounts', go: () => manageAccounts() }] : []),
@@ -1436,6 +1441,8 @@ function propsPart(sc) {
   partHistory(histBox, id);
   const phBox = panel(sc, 'photos', 'Photos', ws.photosFor({ part: id }).length);
   phBox.append(photoStrip({ part: id }, { onChange: () => { phBox.closest('details').querySelector('[data-badge]').textContent = ws.photosFor({ part: id }).length; } }));
+  const tqBox = panel(sc, 'torque', 'Torque specs', torqueOf(id).length);
+  torquePanel(tqBox, id, tqBox.closest('details').querySelector('[data-badge]'));
   const linksBox = panel(sc, 'links', 'Notes & lists', '');
   linksBox.id = 'i-links';
   const laborBox = panel(sc, 'labor', 'Labor times & OEM parts', '…');
@@ -1902,10 +1909,10 @@ export function openModal(title, html, narrow = false) {
   $('#modal-title').textContent = title;
   $('#modal-body').innerHTML = html;
   $('.modal-card').classList.toggle('narrow', narrow);
-  $('.modal-card').classList.remove('mn-side');
+  $('.modal-card').classList.remove('mn-side', 'nh-wide');
   $('#modal').classList.remove('hidden');
 }
-export function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; $('.modal-card').classList.remove('mn-side'); }
+export function closeModal() { $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = ''; $('.modal-card').classList.remove('mn-side', 'nh-wide'); }
 
 // ================================================================ global search
 /** the top bar's search box only opens Spotlight (ui/spotlight.js), where the searching happens */

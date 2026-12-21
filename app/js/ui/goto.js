@@ -24,6 +24,9 @@ import { openSpending } from './spending.js';
 import { openToolbox } from './toolbox.js';
 import { openTrash } from './trash.js';
 import { openWrapped, wrappedYear } from './wrapped.js';
+import { openCalendar } from './calendar.js';
+import { importCar, openHandover } from './handover.js';
+import { openReceipt } from './receipts.js';
 
 /** a left-panel list: open the panel too (on a phone, switch to it) */
 function showLeft(mode) {
@@ -74,6 +77,9 @@ const PAGES = () => [
   ['Fuel & mileage', 'fuel', 'gas fuel mpg fill-up fillup odometer miles', 'Fill-ups, MPG and fuel cost per mile.', openFuel, 'fuel'],
   ['Spending report', 'coin', 'money cost costs spent spending csv export budget', 'What the car has cost, by category, year and month.', openSpending],
   ['Service record (print / PDF)', 'doc', 'print pdf record sell selling', 'A printable history for selling the car or your files.', serviceRecordDialog],
+  ['Scan a receipt', 'receipt', 'receipt autozone oreilly napa advance harbor freight store bought scan photo', 'A store receipt onto the shopping list as Have it, with prices.', () => { openShopping(); openReceipt(); }],
+  ['Hand over this car', 'doc', 'sell selling sold next owner export zip transfer give', 'One zip with the service record, data, photos and receipts for the next owner.', () => openHandover()],
+  ['Import a car from a Peeg zip', 'plus', 'import zip hand over transfer bought', 'Make a car from a zip another Peeg handed over.', () => importCar()],
   ['Trouble codes', 'code', 'obd obd2 obdii check engine light cel codes dtc', 'Look up a check-engine code and turn it into a troubleshooting chart.', () => openCodes()],
   ['Manuals', 'manual', 'service manual upload install lemon', 'Add or remove service manuals.', openManuals],
   ['Car settings', 'car', 'vin mileage odometer engine sharing share settings rockauto partsgeek template', 'Year, engine, VIN, mileage, manuals, catalogs and sharing.', () => showProps('car'), 'car'],
@@ -81,6 +87,7 @@ const PAGES = () => [
   ['Activity', 'clock', 'who changed what recent', 'Who added, changed or deleted what on this car.', openActivity],
   ['Trash', 'trash', 'deleted restore undo bin', 'Deleted things, kept 30 days.', openTrash, 'trash'],
   ['Add a car', 'plus', 'new car', 'Put another car in your garage.', openAddCar],
+  ['Calendar feed', 'clock', 'calendar ical ics google apple outlook subscribe due dates', 'Due dates, project targets and deliveries in your phone\'s calendar.', () => openCalendar()],
   ['Notifications', 'bell', 'discord reminders alerts fuel thread', 'Maintenance reminders and fuel logging on Discord.', () => openNotify()],
   ['Accounts', 'people', 'users people roles groups invites sign-in log backups admin site', 'People, roles, invites, sign-ins and backups.', () => manageAccounts(), null, () => me?.admin],
   ['Package tracking keys', 'truck', 'ups fedex ship24 tracking keys carrier api package admin', "The site's UPS and FedEx keys for live package status.", () => manageAccounts('tracking'), null, () => me?.admin],

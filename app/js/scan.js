@@ -2,16 +2,17 @@
 //  - readDocument(file): a photo is read with OCR (Tesseract.js); a PDF's own text is used when it has some, and pages
 //    that are just a scanned picture are rendered (pdf.js) and read with OCR. Also makes a small JPEG preview.
 //  - parseReport(text): best guesses for date, mileage, shop, total, what was done, and which parts of the car.
-// Both libraries load from the CDN only when a report is scanned (Tesseract's English data is ~3 MB, cached after).
+// Both libraries load (from Peeg's /lib/, libs.py) only when a report is scanned (Tesseract's English data is ~3 MB, cached after).
 // iPhone photos (HEIC) are decoded with heic-to (libheif in a worker, ~3 MB, loaded only for a HEIC file) and get a JPEG copy, because
-// most browsers other than Safari can't show HEIC.
-const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js';
-const TESS_LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int';
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
-const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+// most browsers other than Safari can't show HEIC. Full addresses: Tesseract's worker starts from a blob: and resolves them there.
+const LIB = location.origin + '/lib/npm/';
+const TESS = LIB + 'tesseract.js@5.1.1/dist/tesseract.esm.min.js';
+const TESS_PATHS = { workerPath: LIB + 'tesseract.js@5.1.1/dist/worker.min.js', corePath: LIB + 'tesseract.js-core@5.1.1', langPath: LIB + '@tesseract.js-data/eng@1.0.0/4.0.0_best_int' };
+const PDFJS = LIB + 'pdfjs-dist@4.10.38/build/pdf.min.mjs';
+const PDFJS_WORKER = LIB + 'pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 // fonts PDFs name without embedding them (Helvetica…) and character maps for CJK text
-const PDFJS_FILES = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
-const HEIC = 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/heic-to.min.js';
+const PDFJS_FILES = LIB + 'pdfjs-dist@4.10.38/';
+const HEIC = LIB + 'heic-to@1.6.7/dist/heic-to.min.js';
 const COPY_MAX = 4096;   // long side of the JPEG copy of a HEIC photo
 export const MAX_PAGES = 20;
 const OCR_SIDE = 3200;    // long side a photo is scaled to (up or down) before OCR: small print needs ~30 px tall capitals
@@ -128,7 +129,7 @@ async function readDoc(file, report) {
       report(`${label}: loading the text reader…`);
       const T = (await import(TESS)).default;
       worker = await T.createWorker('eng', 1, {
-        langPath: TESS_LANG,
+        ...TESS_PATHS,
         logger: (m) => { if (m.status === 'recognizing text') report(`${label}: reading text ${Math.round(m.progress * 100)}%`); },
       });
     }

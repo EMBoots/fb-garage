@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-21-history-receipts-handover",
+    "date": "2026-12-21",
+    "text": "Big batch of stuff. Notes now keep their old versions, so hit the little clock on a note to see what it said before and put it back if you wrecked it. New notes can start from a template like a job write-up or a diagnosis log. You can snap a photo of a parts store receipt and it'll put everything on your shopping list with the prices. Each part has a spot for torque specs now, and it'll try to pull them out of the manual for you. If you sell a car you can hand the new owner one zip with all its history, and they can load it into their own Peeg. There's also a calendar link so your maintenance dates show up in your phone's calendar. Updates should be quicker too, and Peeg should load fine on networks that blocked it before. Typing in notes on your phone works properly now as well."
+  },
+  {
     "id": "2026-12-16-notes-pages",
     "date": "2026-12-16",
     "text": "Notes got a big upgrade. No more edit and read modes, a note is just one page now and you click in and type, kind of like Notion. Hit / for headings, checklists, tables, warning boxes and all that, or just type the usual shortcuts like a dash for a list. You can paste screenshots and photos right into a note, and if you paste a link on its own line it turns into a little preview card. YouTube links turn into a video you can play right there, so save those how-to videos with your notes."

@@ -99,6 +99,10 @@ A note is one page you read and write in the same place (like Notion or Confluen
 - **Links:** paste a link on an empty line and it becomes a card with the page's title, description and picture; a YouTube link becomes a
   player (nothing loads from YouTube until you press play). Paste a link on text you selected to make it a link.
 - Tick a to-do by clicking its box. The **M↓** button shows the note as Markdown text, if you'd rather type that.
+- **Templates:** an empty note offers **Job write-up**, **Diagnosis log**, **Parts run** and **Road test**, plus any note of yours tagged
+  `#template`; they're in the **/** menu too (type `/template` or the name). `{{date}}`, `{{car}}` and `{{odometer}}` are filled in.
+- **History** (the clock button on top): earlier versions of the note, newest first: one per person per sitting (edits within 10 minutes
+  count as one), the last 40. Click one to read it, **Copy text** or **Restore this version** (the version it replaces is kept too).
 
 ## Projects
 What you're working towards on a car ("Brake lines + tires", "Pass inspection"). Open the **Projects** tab (flag icon) or **Garage › Projects board**.
@@ -193,6 +197,10 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
 - **From your phone**: share a product page to Peeg (see below).
 - **Order more** on an item you've ordered or already have puts the same thing on the list again as a new item to buy (same link, price,
   quantity and project), with its own status, so the one you have stays as it is.
+- **Scan a receipt** (next to Copy "to buy" list): a photo or PDF of a store receipt (AutoZone, O'Reilly, NAPA, Advance, Harbor
+  Freight…), or its text pasted in. Peeg reads the store, the date and each line (name, part number / SKU, quantity, price, discounts
+  and core charges), you check them, and they go on the list as **Have it** with the price and the day bought, or tick off the item that
+  was already on the list to buy. The receipt is kept with the items (a **Receipt** link on each).
 - The left **Shopping list** panel is grouped by project (then **No project**); click a project to fold it. Each shows what's left to buy.
 - **RockAuto orders** (the second tab at the top of the shopping list, or the row on top of the left panel): your RockAuto orders for this car.
   RockAuto has no export, so **Add an order** reads it from text: open the order confirmation email (or the order on rockauto.com ›
@@ -389,6 +397,24 @@ document for a buyer, a shop or your files: every job with date, mileage, the wo
 notes and parts, jobs still planned, the quick specs, the VIN and the receipts / report photos attached to the jobs. Print it, or pick
 **Save as PDF** in the print dialog. (It opens in a new window, so allow pop-ups for Peeg.)
 
+## Hand over a car
+Selling it or passing it on? **Garage › Hand over this car…** makes one zip file: the service record (opens in any browser, prints as a
+PDF), the car's details and whatever you tick (service history, maintenance schedule, notes, checklists, projects, shopping list, fuel log,
+photos; the glovebox, shop quotes and RockAuto orders only if you tick them), with the photos and receipts. People's names are taken out
+unless you keep them. The next owner can open the record as it is, or use **Garage › Import a car from a Peeg zip…** on their own Peeg to
+get the car with all of it. Nothing goes online: it's a file you hand over.
+
+## Calendar feed
+**Your name › Calendar feed…** gives you a private link to add to Google Calendar, Apple Calendar or Outlook ("Subscribe" / "From URL").
+It holds maintenance due dates (overdue ones on today), winter / summer tire swaps, project target dates, planned jobs and package
+deliveries, for the cars you pick; your calendar app checks it again every few hours. Anyone with the link can see those dates: **Make a
+new link** stops the old one, **Turn off** stops it altogether.
+
+## Torque specs
+The **Part** tab has a **Torque specs** card for that part: your own list (what, torque), saved with the car so everyone on it sees the
+same. **Find in the manual** reads the car's manual pages on the part and offers the torque values it finds (with the page to check).
+They show in garage mode (the specs button) for a checklist on that part, and on the job sheet.
+
 ## Spending report
 **Spending report** (on the Maintenance page, and under Maintenance schedule in Quick items) adds up what the car cost: service history jobs (done and in progress), parts and supplies bought on the
 shopping list and fuel, by category with bars, by year (one year → by month) and as a list. **All cars** puts your cars side by side.
@@ -436,8 +462,8 @@ then a summary you can copy. Tap / click or use the arrow keys to move through i
 projects count on every car you can open. Nothing new is stored for it. Admins can preview it any time.
 
 ## Tests
-`python -m unittest discover -s tests -v` (stdlib only, about 15 s): accounts, roles, sharing, workspace merging and the trash,
-the activity feed, the fuel log, invite links, locations and spare parts (and converting the old sharing), Discord reminders (with a stand-in Discord), Peeg Wrapped, blackjack, backups, the recall parser, and a smoke test that starts a real server on a scratch data folder.
+`python -m unittest discover -s tests -v` (stdlib only, about a minute): accounts, roles, sharing, workspace merging and the trash,
+the activity feed, note history, the fuel log, invite links, locations and spare parts (and converting the old sharing), Discord reminders (with a stand-in Discord), package tracking (stand-ins), Peeg Wrapped, blackjack, backups, the recall parser, the library proxy, the calendar feed, handing a car over, and a smoke test that starts a real server on a scratch data folder.
 GitHub Actions runs them before every image build; a failing test stops the build.
 
 ## Fun stuff
@@ -468,6 +494,9 @@ data/logins.json                          sign-in log (time, name, worked or not
 data/site.json                            who runs the site + contact, shown on the Privacy & terms page
 data/cars/<car>/files/                    photos / PDFs (service history, parts, notes, checklist steps) (+ index.json)
 data/cars/<car>/activity.json             who added / changed / deleted what on that car (last 500)
+data/cars/<car>/note-history.json         earlier versions of its notes (last 40 each)
+data/calendars.json                       calendar feed links (one per person) and what's in them
+data/libs/                                the browser libraries and fonts Peeg keeps (fetched once; not backed up)
 data/backups/peeg-<date>-<time>.zip       daily backups (GARAGE_BACKUPS / GARAGE_BACKUP_DAYS)
 data/notify.json                          Discord reminders: who linked which Discord account, DM or thread, which items, what was sent / snoozed,
                                           the last patch note posted

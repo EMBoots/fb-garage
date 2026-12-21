@@ -20,6 +20,10 @@ export function dropTrashFiles(entries) {
       dropFiles(noteFiles(r.body).filter(id => !stillUsed(id, r.id)).map(id => ({ id })));
     }
     if (x.kind === 'checklists') dropFiles(ws.dropPhotos(p => p.checklist === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
+    if (x.kind === 'shopping' && r.receipt?.id) {   // a scanned receipt (request 54) goes with the last item that used it
+      const f = r.receipt;
+      if (![f.id, f.thumb, f.view].some(id => id && stillUsed(id, r.id))) dropFiles([f]);
+    }
     if (x.kind === 'glovebox') dropFiles(ws.dropPhotos(p => p.glove === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
   }
 }
@@ -30,6 +34,8 @@ function stillUsed(id, but) {
   if (ws.notes.some(n => n.id !== but && noteFiles(n.body).includes(id))) return true;
   if (ws.trash.some(x => x.kind === 'notes' && x.rec?.id !== but && noteFiles(x.rec?.body).includes(id))) return true;
   if (ws.history.some(e => (e.docs || []).some(d => [d.id, d.thumb, d.view].includes(id)))) return true;
+  const rc = (s) => s?.id !== but && s?.receipt && [s.receipt.id, s.receipt.thumb, s.receipt.view].includes(id);
+  if (ws.shopping.some(rc) || ws.trash.some(x => x.kind === 'shopping' && rc(x.rec))) return true;
   return ws.photos.some(p => [p.file, p.thumb, p.view].includes(id));
 }
 /** after a delete: "Moved to the trash" with Undo */

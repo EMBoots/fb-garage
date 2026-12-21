@@ -7,6 +7,7 @@ import { $, $$, canEdit, car, carParts, esc, fmtMoney, ic, manual, openTab, pnam
 import { readDocument } from '../scan.js';
 import { rankParts } from '../parts.js';
 import { fmtDate, fmtMiles, openHistory } from './history.js';
+import { localDay } from './projects.js';
 import { schedList, dueText } from './maint.js';
 import { RECALLS, loadRecalls, openRecalls, recallKey } from './recalls.js';
 import { shelfItems } from './shelf.js';
@@ -89,7 +90,7 @@ export function checkLine(ln, q) {
   const out = [];
   const pid = partOf(ln);
   const odo = num(q.mileage) ?? odoNow();
-  const when = q.date || new Date().toISOString().slice(0, 10);
+  const when = q.date || localDay();
   const up = UPSELL.find(u => u.re.test(ln.text));
   if (up) out.push({ lv: up.kind === 'upsell' ? 'bad' : up.kind === 'fee' ? 'info' : 'warn', text: up.why, tag: { upsell: 'Common upsell', diy: 'Easy DIY', fee: 'Fee', interval: 'Check the interval' }[up.kind] });
 

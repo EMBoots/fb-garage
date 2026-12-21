@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import sqlite3
 import sys
@@ -40,6 +41,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import store
 import fun
 import backup
+import calfeed
+import carshare
+import libs
 import locations
 import notify
 import track
@@ -1165,18 +1169,14 @@ def setup_code():
 
 # ---------------------------------------------------------------- server ----
 COOKIE = "garage_session"
-PUBLIC = ("/login.html", "/legal.html", "/css/", "/js/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/invite")
+PUBLIC = ("/login.html", "/legal.html", "/css/", "/js/", "/lib/", "/favicon.ico", "/manifest.json", "/sw.js", "/icons/", "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/invite")
 CAR_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})(?:/(workspace|inbox|rev|shares|leave|recalls|activity))?")
 FILE_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/files(?:/([0-9a-f]{16}))?")   # service report photos / PDFs
+NOTE_HIST_RE = re.compile(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/notes/([A-Za-z0-9_-]{1,60})/history(?:/([0-9a-f]{12}))?")   # Note history
 
 
-# Content-Security-Policy of the app's pages: scripts only from Peeg itself, the exact CDN packages it uses and the inline
-# <script> blocks of app/*.html (by hash), so text someone slips into a page can never run as script. Keep the CDN list in
-# step with the <script> / import URLs (index.html, scan.js, gallery.html); a page that can't load a library shows it in the
-# browser console as a CSP error.
-CDN = ["https://cdn.jsdelivr.net/npm/" + x + "/" for x in
-       ("three@0.160.0", "marked@12.0.2", "dompurify@3.1.6", "pdfjs-dist@4.10.38", "tesseract.js@5.1.1", "tesseract.js@v5.1.1",
-        "tesseract.js-core@v5.1.1", "tesseract.js-core@5.1.1", "heic-to@1.6.7")]
+# Content-Security-Policy of the app's pages: scripts only from Peeg itself (libraries included: /lib/, libs.py) and the inline
+# <script> blocks of app/*.html (by hash), so text someone slips into a page can never run as script.
 _csp_cache = {"key": None, "csp": ""}
 
 
@@ -1189,15 +1189,14 @@ def app_csp():
             with open(p, encoding="utf-8") as f:
                 for body in re.findall(r"<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>", f.read(), re.S | re.I):
                     hashes.add("'sha256-" + base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode() + "'")
-        cdn = " ".join(CDN)
         _csp_cache.update(key=key, csp="; ".join((
             "default-src 'self'",
-            f"script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(hashes))} {cdn}",
-            f"worker-src 'self' blob: {cdn}",
-            "connect-src 'self' https://cdn.jsdelivr.net blob: data:",
+            f"script-src 'self' 'wasm-unsafe-eval' {' '.join(sorted(hashes))}",
+            "worker-src 'self' blob:",
+            "connect-src 'self' blob: data:",
             "img-src 'self' data: blob: https: http:",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self' data:",
             "frame-src 'self' https://www.youtube-nocookie.com", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'")))
     return _csp_cache["csp"]
 
@@ -1420,6 +1419,49 @@ class Handler(SimpleHTTPRequestHandler):
         with open(path, "rb") as f:
             shutil.copyfileobj(f, self.wfile)
 
+    def import_car(self, user):
+        """POST /api/cars/import: the zip streamed to a temp file (≤ 2 GB), then carshare.import_zip makes the car"""
+        size = int(self.headers.get("Content-Length") or 0)
+        if size <= 0:
+            return self.send_json({"error": "no file"}, 400)
+        if size > carshare.ZIP_MAX:
+            return self.send_json({"error": "that zip is too big"}, 413)
+        d = os.path.join(store.DATA, "uploads")
+        os.makedirs(d, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(suffix=".zip", dir=d)
+        try:
+            got = 0
+            with os.fdopen(fd, "wb") as f:
+                while got < size:
+                    buf = self.rfile.read(min(size - got, 1 << 20))
+                    if not buf:
+                        return self.send_json({"error": "upload interrupted"}, 400)
+                    f.write(buf)
+                    got += len(buf)
+            try:
+                car = carshare.import_zip(user, tmp)
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(car)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+    def send_lib(self, u):
+        try:
+            data, ctype = libs.get(u.path, u.query)
+        except libs.NotFound as e:
+            return self.send_json({"error": str(e)}, 404)
+        except Exception as e:
+            print(f"[libs] couldn't fetch {u.path}: {e}", flush=True)
+            return self.send_json({"error": f"couldn't fetch that library: {e}"}, 502)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400" if u.path == "/lib/fonts.css" else "public, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(data)
+
     def car_for(self, user, car_id, need="view"):
         car, _ = store.require(user, car_id, need)
         return car
@@ -1532,6 +1574,22 @@ class Handler(SimpleHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path == "/api/health":
             return self.send_json({"ok": True})
+        if u.path.startswith("/lib/"):   # the browser libraries and fonts, kept by Peeg (libs.py)
+            return self.send_lib(u)
+        m = re.fullmatch(r"/cal/([A-Za-z0-9_-]{30,60})\.ics", u.path)
+        if m:   # a person's calendar feed (request 54): no sign-in, the token in the link is the key
+            who = calfeed.user_of(m.group(1))
+            if not who:
+                return self.send_json({"error": "this calendar link doesn't work any more"}, 404)
+            data = calfeed.ics(who, self.origin())
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=900")
+            self.send_header("X-Robots-Tag", "noindex")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if u.path == "/api/legal":   # public: who runs this site (for the privacy / terms page)
             return self.send_json(store.get_site())
         if u.path == "/api/auth/invite":   # is this invite link still good? (login.html?invite=…)
@@ -1585,6 +1643,8 @@ class Handler(SimpleHTTPRequestHandler):
                                    "limit": None if store.is_admin(user) else locations.LOC_MAX, "made": locations.made_by(user)})
         if u.path == "/api/notify":   # your Discord reminder settings (owner request 41)
             return self.send_json(notify.me(user))
+        if u.path == "/api/calendar":   # your calendar feed: link, what's in it, the next few events (request 54)
+            return self.send_json(calfeed.view(user, self.origin()))
         if u.path == "/api/tracking":   # ?car= → live status of the car's packages (UPS / FedEx / Ship24; asks again for stale ones in the background)
             return self.send_json(track.view(user, q.get("car", "")))
         if u.path == "/api/tracking/key":   # your own Ship24 key: linked? (never the key itself)
@@ -1665,6 +1725,15 @@ class Handler(SimpleHTTPRequestHandler):
         m = FILE_RE.fullmatch(u.path)
         if m and m.group(2):
             return self.send_stored_file(user, m.group(1), m.group(2))
+        m = NOTE_HIST_RE.fullmatch(u.path)
+        if m:   # earlier versions of a note (request 54): the list, or one version's text
+            store.require(user, m.group(1), "view")
+            if not m.group(3):
+                return self.send_json({"versions": store.note_history(m.group(1), m.group(2))})
+            try:
+                return self.send_json(store.note_version(m.group(1), m.group(2), m.group(3)))
+            except KeyError:
+                return self.send_json({"error": "no such version"}, 404)
         m = CAR_RE.fullmatch(u.path)
         if m:
             cid, sub = m.group(1), m.group(2)
@@ -1844,7 +1913,30 @@ class Handler(SimpleHTTPRequestHandler):
         if m and not m.group(2):   # raw bytes of a photo / PDF; ?name= is the original file name
             name = dict(urllib.parse.parse_qsl(u.query)).get("name", "")
             return self.send_json(store.save_file(user, m.group(1), name, self.rfile, int(self.headers.get("Content-Length", 0))))
+        if u.path == "/api/cars/import":   # raw zip from Hand over (request 54) → a new car of yours
+            return self.import_car(user)
         body = self.body_json()
+        m = re.fullmatch(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/export", u.path)
+        if m:   # { kinds, people, record } → the car as a zip for its next owner (request 54; edit access)
+            b = body if isinstance(body, dict) else {}
+            kinds = [k for k in b.get("kinds") or [] if k in carshare.KINDS] if isinstance(b.get("kinds"), list) else None
+            f, size, name = carshare.export_zip(user, m.group(1), kinds, bool(b.get("people")), str(b.get("record") or "")[:20_000_000])
+            with f:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                while True:
+                    chunk = f.read(1 << 20)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            return
+        if u.path == "/api/calendar":   # make your calendar link (a new one: the old link stops working)
+            calfeed.make(user)
+            return self.send_json(calfeed.view(user, self.origin()))
         if u.path == "/api/tracking/refresh":   # { car } → ask the carriers / Ship24 again about the car's packages now
             return self.send_json(track.view(user, str((body or {}).get("car") or "") if isinstance(body, dict) else "", force=True))
         if u.path == "/api/notify/test":   # send yourself a test reminder
@@ -1957,6 +2049,12 @@ class Handler(SimpleHTTPRequestHandler):
             offset = int(dict(urllib.parse.parse_qsl(u.query)).get("offset", -1))
             return self.receive_chunk(upload_job(user, m.group(1)), offset)
         body = self.body_json()
+        if u.path == "/api/calendar":   # { kinds?, cars? } what goes in your calendar feed
+            try:
+                calfeed.save(user, body if isinstance(body, dict) else {})
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(calfeed.view(user, self.origin()))
         if u.path == "/api/tracking/key":   # { key } → link your own Ship24 account (checked with Ship24, stored sealed)
             return self.send_json(track.set_key(user, (body or {}).get("key") if isinstance(body, dict) else ""))
         m = re.fullmatch(r"/api/admin/roles/([0-9a-z_-]{1,40})", u.path)
@@ -2051,6 +2149,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json(track.admin_drop(urllib.parse.parse_qs(u.query).get("src", [""])[0]))
         if u.path == "/api/tracking/key":   # unlink your Ship24 key
             return self.send_json(track.drop_key(user))
+        if u.path == "/api/calendar":   # turn your calendar feed off (the link stops working)
+            calfeed.forget(user)
+            return self.send_json(calfeed.view(user, self.origin()))
         if u.path == "/api/notify/link":   # unlink your Discord account
             notify.unlink(user)
             return self.send_json({"ok": True})
@@ -2100,6 +2201,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise store.Denied("admins only")
             store.delete_user(m.group(1), user)
             notify.forget(m.group(1))
+            calfeed.forget(m.group(1))
             store.forget_presence(m.group(1))
             print(f"[auth] '{user}' deleted account '{m.group(1)}'", flush=True)
             return self.send_json({"ok": True})
@@ -2175,13 +2277,24 @@ def main():
         print(f"Close that window first, or open http://localhost:{PORT}")
         return
     backup.start()
+    libs.warm()
     notify.start()
     track.start()
     print(f"Garage running at http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}  (data: {DATA})", flush=True)
+    # Docker stops the container with SIGTERM: stop taking requests, let a save that's being written finish, then exit at once
+    # (without this, Docker waited its 10 s timeout and killed python, so every update took the site down that much longer).
+    def stop(signum, frame):
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, stop)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    srv.server_close()
+    if store._lock.acquire(timeout=5):   # writes happen under this lock: wait for the one in progress
+        store._lock.release()
+    store.flush_presence()
+    print("Peeg stopped.", flush=True)
 
 
 if __name__ == "__main__":

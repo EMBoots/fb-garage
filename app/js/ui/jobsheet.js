@@ -3,6 +3,7 @@ import { MANUAL_LABEL, Manual } from '../manual.js';
 import { asText as diagText, isDiag } from '../diag.js';
 import { $, car, cleanHtml, closeModal, esc, ic, manual, openModal, pname, toast, toolbox, ws } from '../main.js';
 import { renderMarkdown } from './notes.js';
+import { torqueOf } from './torque.js';
 
 // ---------------------------------------------------------------- Printable job sheet (owner request 37)
 // One sheet to take to the car: steps with tick boxes, parts with part numbers, tools, notes, a blank notes box and (optionally)
@@ -52,6 +53,7 @@ function jobSheetHtml(spec, opt, pages) {
   const shop = (spec.shopping || []).filter(x => x.kind !== 'tool');
   const tools = [...(spec.tools || []), ...(spec.shopping || []).filter(x => x.kind === 'tool').map(x => x.name + (x.status === 'need' ? ' (to buy)' : ''))];
   const st = { need: 'To buy', ordered: 'Ordered', have: 'Have it' };
+  const tq = (spec.parts || []).flatMap(pid => torqueOf(pid).map(r => ({ ...r, part: pname(pid) })));
   return `<!doctype html><meta charset="utf-8"><title>${esc(spec.title)} · job sheet</title><style>${JS_CSS}</style>
     <h1>${esc(spec.title)}</h1>
     <div class="sub">${esc(car.name)} · ${esc([car.year, car.make, car.model, car.trim].filter(Boolean).join(' '))}${car.engine ? ' · ' + esc(car.engine) : ''}${vin ? ` · VIN <span class="mono">${esc(vin)}</span>` : ''}</div>
@@ -61,6 +63,8 @@ function jobSheetHtml(spec, opt, pages) {
     ${steps ? `<h2>Steps</h2>${steps}` : ''}
     ${shop.length ? `<h2>Parts &amp; supplies</h2><table><tr><th style="width:18px"></th><th>Item</th><th>Qty</th><th>Part number</th><th>Source</th><th>Status</th></tr>
       ${shop.map(x => `<tr><td><span class="bx" style="display:inline-block">${x.status === 'have' ? '&#10003;' : ''}</span></td><td>${esc(x.name || '(unnamed)')}${x.notes ? `<div style="color:#666;font-size:11px">${esc(x.notes.slice(0, 160))}</div>` : ''}</td><td>${esc(x.qty || 1)}</td><td class="mono">${esc(x.pn || '')}</td><td>${esc(x.source || '')}</td><td>${esc(st[x.status] || x.status || '')}</td></tr>`).join('')}</table>` : ''}
+    ${tq.length ? `<h2>Torque specs</h2><table><tr><th>Part</th><th>What</th><th>Torque</th></tr>
+      ${tq.map(r => `<tr><td>${esc(r.part)}</td><td>${esc(r.what)}</td><td class="mono">${esc(r.v)}</td></tr>`).join('')}</table>` : ''}
     ${tools.length ? `<h2>Tools</h2><ul class="ck">${tools.map(t => `<li><span class="bx"></span><span>${esc(t)}</span></li>`).join('')}</ul>` : ''}
     ${(spec.manuals || []).length ? `<h2>Manual pages</h2><ul>${spec.manuals.map(x => `<li>${esc(x.title || 'Manual page')} <span style="color:#666">(${esc(MANUAL_LABEL[x.m] || x.m)})</span></li>`).join('')}</ul>` : ''}
     ${opt.notes && (spec.notes || []).length ? `<h2>Notes</h2>${spec.notes.map(n => `<div class="note"><b>${esc(n.title)}</b>${cleanHtml(renderMarkdown(n.body || ''))}</div>`).join('')}` : ''}

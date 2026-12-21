@@ -1,6 +1,8 @@
 // notes: split out of main.js (owner request 38); shared helpers and state come from main.js
 import { $, $$, I, canEdit, carParts, closeTab, debounce, esc, h, ic, manual, openTab, pname, selectPart, setLeft, state, timeAgo, togglePanel, ws } from '../main.js';
 import { hydrateEmbeds, mdHtml, noteEditor, playVideo } from './noteeditor.js';
+import { openNoteHistory } from './notehistory.js';
+import { fill, templates, titleFor } from './templates.js';
 import { openPage } from './pages.js';
 import { partPicker } from './shopping.js';
 import { photoStrip } from './photos.js';
@@ -49,12 +51,14 @@ export function renderNote(el, t) {
   el.innerHTML = `<div class="nb-page">
     <div class="nb-top"><span class="nb-crumb">${ic('notes')}Notes${proj ? ` <span class="faint">›</span> ${esc(proj.title)}` : ''}</span><span class="spacer"></span>
       <span class="nb-when" title="${esc(new Date(n.updated || n.created || Date.now()).toLocaleString())}">${n.updated ? 'Edited ' + esc(timeAgo(n.updated)) : ''}</span>
+      <button class="hbtn" id="nhist" title="History: earlier versions of this note">${I.history}</button>
       ${ro ? '<span class="badge">View only</span>' : `<button class="hbtn${t.src ? ' on' : ''}" id="nsrc" title="${t.src ? 'Back to the page' : 'Edit as Markdown text'}">${I.md}</button>
       <button class="hbtn${n.pinned ? ' on' : ''}" id="npin" title="${n.pinned ? 'Unpin' : 'Pin to top'}">${I.pin}</button>
       <button class="hbtn" id="ndel" title="Delete note">${I.trash}</button>`}</div>
     <input class="nb-title" value="${esc(n.title)}" placeholder="Untitled" ${ro ? 'readonly' : ''} maxlength="200">
     <div class="chips nb-chips" id="nchips"></div>
     ${hasStrip ? '<div id="nphotos" class="nb-strip"></div>' : ''}
+    <div id="ntpl"></div>
     <div id="nedit" class="nb-edit"></div>
     <div id="nback"></div>
   </div>`;
@@ -75,11 +79,13 @@ export function renderNote(el, t) {
     ta.addEventListener('keydown', e => acKeys(e, ta));
     ta.addEventListener('blur', () => setTimeout(closeAc, 150));
   } else {
-    ed = noteEditor(box, { body: n.body, editable: !ro, nav: NAV, onChange: (md) => ws.updateNote(n.id, { body: md }) });
+    ed = noteEditor(box, { body: n.body, editable: !ro, nav: NAV, onChange: (md) => { ws.updateNote(n.id, { body: md }); if (md.trim()) $('#ntpl', el).innerHTML = ''; } });
   }
+  if (!ro && !t.src && !String(n.body || '').trim()) drawTemplates($('#ntpl', el), n, () => { t.mode = 'edit'; renderNote(el, t); });
   title.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === 'ArrowDown') && !e.isComposing) { e.preventDefault(); if (ed) ed.focus(false); else $('#nbody', box)?.focus(); }
   });
+  $('#nhist', el).onclick = () => { ed?.flush(); openNoteHistory(n, () => renderNote(el, t)); };
   if (!ro) {
     $('#nsrc', el).onclick = () => { ed?.flush(); t.src = !t.src; renderNote(el, t); };
     $('#npin', el).onclick = () => { ed?.flush(); ws.updateNote(n.id, { pinned: !n.pinned }); renderNote(el, t); };
@@ -91,6 +97,20 @@ export function renderNote(el, t) {
     t.mode = undefined;
     setTimeout(() => { if (/^(Untitled note|)$/.test(n.title)) { title.focus(); title.select(); } else if (ed) ed.focus(true); else $('#nbody', box)?.focus(); }, 0);
   }
+}
+// an empty note offers the templates (request 54): built-in ones and your notes tagged #template
+function drawTemplates(box, n, after) {
+  const list = templates().filter(tp => tp.id !== n.id);
+  box.innerHTML = `<div class="nb-tpl"><span class="faint small">Start from a template</span>
+    ${list.map((tp, i) => `<button class="btn sm" data-tpl="${i}" title="${tp.own ? 'Your note tagged #template' : 'A ready-made page'}">${esc(tp.name)}</button>`).join('')}
+    <span class="faint small nb-tpl-tip">Tag a note #template to add your own</span></div>`;
+  $$('[data-tpl]', box).forEach(b => b.onclick = () => {
+    const tp = list[+b.dataset.tpl];
+    const fields = { body: fill(tp.body) };
+    if (/^(Untitled note|)$/.test(n.title)) fields.title = titleFor(tp);
+    ws.updateNote(n.id, fields);
+    after();
+  });
 }
 function backlinksHtml(n) {
   const refs = ws.notes.filter(o => o.id !== n.id && (o.body || '').toLowerCase().includes('[[' + n.title.toLowerCase()));

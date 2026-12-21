@@ -20,7 +20,8 @@ body panels) and get everything about that part: service-manual sections, labor 
 parts lookups, and your own notes / checklists / shopping items.
 
 Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765) and, deployed with Docker, on their NAS at
-**https://garage.frankbrown.it** (see `docs/HOSTING.md`). Pure Python standard library on the server, vanilla JS + Three.js (CDN) in the browser. No build step, no Node.
+**https://garage.frankbrown.it** (see `docs/HOSTING.md`). Pure Python standard library on the server, vanilla JS + Three.js in the browser (the libraries are fetched once by the server and served
+by Peeg, `libs.py`). No build step.
 
 ### Owner's requests so far (chronological)
 1. Turn two LEMON manual zips into an Obsidian-like app; 3D low-poly Fleetwood with clickable parts and
@@ -269,6 +270,13 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
     an empty line becomes a **card** (title, description, picture from `/api/unfurl`) and a **YouTube link plays in the note**
     (youtube-nocookie.com, only after you press play). Notes are still Markdown, so nothing else had to change. Markdown text is one
     click away (the M↓ button) for anyone who wants it.
+54. A **bug sweep**, then **"Do the fixes and add those features"** (Claude's suggestions, Dec 2026). Fixes: note typing rules on phone
+    keyboards (they go by how the typed text ends and run on `compositionend`), the quote checker's date in UTC (`localDay`), a **clean
+    stop on SIGTERM** (an update was ~15 s down: python as PID 1 ignored SIGTERM until Docker killed it) and the **browser libraries served
+    by Peeg** (`libs.py`: fetched once from jsDelivr / Google Fonts, kept in `data/libs/`; the owner's work firewall blocks unrated sites,
+    and the pages no longer need any CDN). Features: **note history** with Restore, **note templates**, a **calendar feed** (a private
+    .ics link), **torque specs per part**, **scan a store receipt** into the shopping list, and **hand a car over** (a zip with the
+    printable record, the data and the files; import it as a new car on any Peeg) (§2, §5, §6, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -367,7 +375,15 @@ Runs on the owner's Windows laptop (`python server.py` → http://localhost:8765
 | **Glovebox** (request 45; Quick items, Garage menu): radio / key / wheel lock / alarm / paint codes, warranty, roadside, insurance, how-tos with steps; presets, hide on screen + Show / Copy, photos per entry, in the search box | done (scratch server: presets, hidden code, steps, Quick items card, a view-only person reading it, 375 px) |
 | **Quote checker / dealership BS checker** (request 45): paste or scan an estimate → lines with price / hours; checks against history, schedule, open recalls, glovebox warranty, the manual's labor book, the spare shelf and known upsells; verdicts, Do / Later / Skip, totals, copy questions, log the approved lines as a planned job | done (scratch server with a seeded history / schedule / shelf: an 8-line dealer quote flagged as expected, 375 px). **Labor-book comparison and Scan not tried in the browser** (no manuals on the scratch copy; the scan uses the history's reader) |
 | **Peeg Wrapped** (request 45): your name › Peeg Wrapped (December - January from 2027, a note when it comes out; admins can preview), story cards (work, most worked on, road + fuel, shopping, finished, written down, when, personality, summary + Copy) | done (unit tests; the browser: admin preview, a faked December 2027 with the note and menu item, 375 px) |
-| Automated tests | `tests/` (114, stdlib unittest, ~30 s) + CI step; UI still tested by hand |
+| **Note history** (request 54): the clock button on a note: versions newest first (one per person per sitting, 10 min; last 40), preview, Copy text, Restore (keeps what it replaced) | done (unit tests; scratch server: list, preview, restore, view only, 375 px) |
+| **Note templates** (request 54): Job write-up / Diagnosis log / Parts run / Road test + notes tagged #template, offered on an empty note and in the / menu; {{date}} {{car}} {{odometer}} | done (scratch server: both ways in, own template, light theme) |
+| **Calendar feed** (request 54): your name › Calendar feed…: a private `/cal/<token>.ics` link (maintenance due / overdue on today, tire swaps, project targets, planned jobs, deliveries), per car and kind, new link / off | done (unit tests; the dialog and the feed from a scratch server). **Not yet subscribed from a real Google / Apple calendar** |
+| **Torque specs per part** (request 54): Part tab card (`car.torque`), Find in the manual (reads torque values from the part's manual pages), garage mode specs overlay, job sheet | done with a stand-in manual page (no manuals on the scratch copy); **not tried on the real Fleetwood manuals** |
+| **Scan a receipt** (request 54): shopping list › Scan a receipt: photo / PDF / pasted text → store, date, lines (part # / SKU, qty, price, discounts, core) → check → Have it items or tick off ones to buy; the receipt kept with the items | done (made-up AutoZone / Harbor Freight receipts, one OCR'd from a canvas photo; receipt file cleanup through the trash). **Not yet a real receipt photo** |
+| **Hand over a car** (request 54): Garage › Hand over this car… (zip: record.html, peeg-car.json, files/), Garage › Import a car from a Peeg zip… | done (unit tests; export → import round trip on the scratch server) |
+| **Libraries served by Peeg** (request 54, `libs.py`): three, marked, DOMPurify, pdf.js, Tesseract (+ its English data), heic-to and the fonts under `/lib/`, fetched once and kept; the CSP allows no outside scripts / styles / fonts | done (scratch server: 3D, fonts, Markdown, OCR and a PDF with zero outside requests) |
+| **Clean stop** (request 54): SIGTERM finishes the request in flight, waits for a save, writes presence, prints "Peeg stopped." | done (unit test, skipped on Windows; tried in-process) |
+| Automated tests | `tests/` (123, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
 
@@ -397,8 +413,10 @@ If the extracted folders already exist, just run `python tools/build_index.py` (
 Without manuals the app still runs: the 3D model, notes, lists, paint and RockAuto all work; manual panels say
 "No manuals linked".
 
-Internet is needed in the browser for CDN libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6, and when scanning a
-report pdf.js 4.10.38 + Tesseract.js 5.1.1 with its English data (+ heic-to 1.6.7 for HEIC photos), all via jsDelivr; Inter + JetBrains Mono from Google Fonts) and on the server for RockAuto.
+The browser libraries (three.js 0.160.0, marked 12.0.2, DOMPurify 3.1.6, and when scanning pdf.js 4.10.38 + Tesseract.js 5.1.1 with
+its English data, heic-to 1.6.7 for HEIC photos; Inter + JetBrains Mono) are served by Peeg under `/lib/` (`libs.py`, request 54): the
+**server** fetches each file once from jsDelivr / Google Fonts and keeps it in `data/libs/`, so the server needs internet the first time
+(and for RockAuto); browsers never talk to those sites.
 
 Port: 8765 by default; override with env `GARAGE_PORT` (or `PORT`). The server refuses to start if the port is
 taken (prints a message) – this is intentional, see §11.
@@ -433,6 +451,9 @@ ed25519.py                Ed25519 signature check (RFC 8032 reference code) for 
 locations.py              locations (where tools / spare parts are kept, who sees them), spare parts across cars, the one-time conversion
 wrapped.py                Peeg Wrapped: a person's year in the garage, worked out on request (owner request 45)
 track.py                  live package status for RockAuto orders: UPS / FedEx APIs, Ship24 with each person's key (data/tracking.json)
+libs.py                   the browser libraries and fonts under /lib/: fetched once from jsDelivr / Google Fonts, kept in data/libs/
+calfeed.py                the calendar feed: a private .ics link per person (data/calendars.json)
+carshare.py               hand a car over: export a car as a zip, import such a zip as a new car
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
@@ -802,6 +823,31 @@ answer with `X-Peeg-Cache: 1` (from sw.js) → status `offline`. Car details (`s
                  "lines": [{ "id", "text", "price": n|null, "hours": n|null, "decision": ""|"do"|"later"|"skip" }], "by", "created", "updated" }]
   photos: + "glove": entryId (a glovebox entry's photos; dropped with it when it leaves the trash)
 ```
+**Request 54 additions:**
+```json
+  car.torque: { "<partId>": [{ "id", "what", "v" ("38 N·m (28 lb ft)"), "src"?: { "m", "p", "title" } }] }   (saved with the car, like specs)
+  shopping items: + "receipt": { "id", "thumb", "view", "name" } (file ids of a scanned store receipt; shared by the items read from it)
+```
+**Note history** (`store.record_note_versions`, called by `put_workspace`; never fails a save): `data/cars/<car>/note-history.json` =
+`{ noteId: [{ id (12 hex), at, t (epoch), user, title, body }] }`, oldest first. A save by the same person within `NOTE_HIST_MERGE` (600 s)
+updates their last version (one per sitting), except when the note goes back to an older version (Restore: the replaced one is kept); the
+first change also keeps the note as it was before (`user ""`); at most `NOTE_HIST_MAX` (40) per note, bodies over 400k characters aren't
+kept; notes that are neither live nor in the trash lose their history. `note_history` → newest first with `words` / `chars`, `note_version`.
+**Calendar feed** (`calfeed.py`, module docstring): `data/calendars.json` = `{ user: { token (32 random bytes, url-safe), made, cars: [id] |
+null (every car they can open), kinds: [maint, projects, jobs, deliveries] } }` (git-ignored, in backups; `notify.forget`-style cleanup on
+account delete). Events (all-day): maintenance with a due date from `notify.status` (overdue → on today, "Was due …"), tire swaps, open
+projects' `target`, planned jobs' `date`, deliveries with a carrier `eta` from tracking.json. RFC 5545 text escaping and 75-byte folding.
+**Receipts** (`ui/receipts.js`): `parseReceipt(text)` → `{ store (STORES), date, items: [{ name, pn, qty, price (each), total, off?, core? }],
+subtotal, tax, total }`: a price at the end of a line (a tax flag after it is fine), `N @ x.xx` on the line or the next one (a name line
+with no price waits for it), a part number / SKU at the start (4+ digits, or letters + 3 digits) or end, discount / negative lines taken
+off the item above, core charges kept apart, totals / payment lines skipped. `guess` = the open list item with the same part number or
+most name words in common. The trash drops a receipt's files when the last item using it leaves (`dropTrashFiles`, `stillUsed`).
+**Hand over** (`carshare.py`, module docstring): the zip = `peeg-car.json` (`{ format: "peeg-car", version: 1, exported, car: CAR_KEEP fields,
+kinds, workspace, files: { id: { name, type, size } } }`), `record.html` (`serviceRecordHtml` from the browser, picture links pointed at
+`files/`), `README.txt`, `files/<id>.<ext>` (the files the chosen collections mention). `PEOPLE` keys (buyer, by, owners…) go unless kept;
+`PLACES` (place, bin, loc, shelf) and project `tools` always go; the glovebox, quotes and orders only when ticked, photos only of what
+goes along. Import: a new car for the importer (never the old owner / shares), files only with good ids that sniff as photos / PDFs (≤ 40
+MB), note pictures pointed at the new car id, then `put_workspace` (so history / activity / imports run as usual).
 The quote checks themselves aren't stored: `checkLine(line, quote)` works them out on every draw (§7).
 **Peeg Wrapped** (`wrapped.py`) stores nothing: `compute(user, year, tz)` reads the workspaces of `store.cars_for(user)` and their
 `activity.json`. Jobs (`history` done, dated in the year), projects (`finished`), notes / checklists (`created`), troubleshooting causes
@@ -1063,6 +1109,12 @@ Who changed what (above, under the workspace).
 | GET | `/api/partsgeek/list?car=<id>&url=` | PartsGeek listings (url must be under the car's PartsGeek catalog) |
 | GET | `/api/compare?car=<id>&q=` | best part type + listings from RockAuto and PartsGeek in parallel: `{ rockauto: { types, chosen, items }, partsgeek: {…} }` |
 | GET | `/api/vehicle/vin?vin=` | NHTSA vPIC decode (17 chars, no I/O/Q; cached 30 days in memory): `{ vin, year, make, model, trim, engine, trans, bodyClass, driveType, shape: {body, drive, engine, config} }`; 404 when NHTSA doesn't know it, 502 when it can't be reached |
+| GET | `/lib/npm/<pkg>@<ver>/<path>`, `/lib/fonts.css?family=…`, `/lib/gstatic/<path>` | public: the browser libraries and fonts (`libs.py`; packages in `libs.LIBS` only; `Cache-Control: immutable`, fonts.css a day); 404 for anything else, 502 when the first fetch fails |
+| GET | `/cal/<token>.ics` | public (the token is the key): your calendar feed (`text/calendar`), 404 once the link is made again / turned off |
+| GET / POST / PUT / DELETE | `/api/calendar` | your calendar feed: `{ on, link, made, pick, kinds, cars, upcoming }` / make a (new) link / `{ kinds?, cars? }` / turn off |
+| GET | `/api/cars/<id>/notes/<noteId>/history[/<versionId>]` | view: `{ versions: [{ id, at, user, title, words, chars }] }` newest first / one version with its `body` (404 "no such version") |
+| POST | `/api/cars/<id>/export` | edit: `{ kinds, people, record }` → the car's zip (attachment; `carshare.export_zip`) |
+| POST | `/api/cars/import` | raw zip (≤ 2 GB, streamed to `data/uploads/`) → a new car of yours (`carshare.import_zip`); 400 with the reason |
 | GET | `/api/unfurl?url=` | a link card for notes (request 53): `{ url, site, title, desc, img, icon, video (YouTube id), blocked? }` or `{ error }`; public addresses only (`fetch_page`), not the stores in `NO_FETCH` (`blocked`), YouTube through its oEmbed; kept 6 h in memory (`UNFURL`, ≤ 400) |
 | GET | `/api/link?car=<id>&url=` | what a pasted product link is: `{ name, mfr, pn, price, img, notes, source, kind, type: {cat, name}, choices?: [listings], blocked?, note?, error? }` (`link_info()`) |
 
@@ -1073,9 +1125,9 @@ is checked with `same_origin()` instead, and `POST /api/discord/interactions` (D
 signature). Directory listings are disabled; manual files under `/m/` are protected.
 
 **Security headers and limits** (`Handler.end_headers`, owner request 29):
-- App pages get `Content-Security-Policy` = `app_csp()`: scripts only from Peeg, the exact CDN package folders in `server.CDN` and the inline
+- App pages get `Content-Security-Policy` = `app_csp()`: scripts only from Peeg (the libraries too, under `/lib/` since request 54) and the inline
   `<script>` blocks of `app/*.html` (hashed at run time, recomputed when a page changes). Inline `on…=` handlers, `javascript:` links and
-  injected `<script>`s can't run, so a missed `esc()` can't become XSS. **A new CDN library (or version) must be added to `CDN`**, or the
+  injected `<script>`s can't run, so a missed `esc()` can't become XSS. **A new library (or version) must be added to `libs.LIBS`** (and loaded from `/lib/npm/…`), or the
   browser refuses it (a CSP error in the console). Don't add inline handlers in app pages; bind them in JS.
 - Frames: only Peeg's own pages and `https://www.youtube-nocookie.com` (the note page's YouTube player, request 53).
 - `/m/…` (raw manual files: someone else's HTML / SVG) get `MANUAL_CSP` (`sandbox`, no scripts). `/lemon/` sends `LEMON_CSP`. Stored car
@@ -1172,7 +1224,8 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 ### Module map (owner request 38)
 `main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
 codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, noteeditor (the note page's editor, request 53), pages (manual reader), photos, projects, recalls, records,
-shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot. The function names
+shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot;
+request 54: calendar, handover, notehistory, receipts, templates, torque. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
   *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
@@ -1292,7 +1345,8 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   conversions change the page directly. **Lists are made by hand** (`toList`, `unList`, `indent`, `outdent`, `retag`): Chrome's list
   command nests the list inside the paragraph and loses the cursor. Typing rules (`blockRules` on a space: `#`, `-`, `1.`, `[]`, `>`,
   `[!warn]`; `inlineRules`: `**x**`, `*x*`, `_x_`, `` `x` ``, `~~x~~`; Enter on ``` or ---) run in a microtask after the input event,
-  because an edit command can't run inside another one. Enter on an empty last line leaves a quote / callout / code block; Enter on an
+  because an edit command can't run inside another one. They go by how the typed text ends (a space / the closing mark), not by single key presses, and also run on
+  `compositionend`, because phone keyboards send text in chunks; nothing is changed while a word is still being composed. Enter on an empty last line leaves a quote / callout / code block; Enter on an
   empty item and Backspace at an item's start go up a level / back to text; Backspace at the start of a heading / quote makes it text.
   `/` menu (`CMDS`, ranked by name), `[[` menu (`wikiMenu`), link pop-up under the cursor (open / change / card / unlink), Ctrl+K link,
   Ctrl+E code, Ctrl+Shift+7/8/9 lists, Ctrl+Alt+0-3 text / headings. Paste: pictures / PDFs → `addFiles` (`uploadFile` into the car's
@@ -1301,6 +1355,14 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   same. Cards: `/api/unfurl` once per address per page load (`UNF`); YouTube shows its thumbnail until Play (`playVideo` puts the
   youtube-nocookie iframe in). The trash: a note leaving it deletes the files its text points at (`noteFiles`) unless another note, a
   trashed note, a job or a photo still uses them (`stillUsed`, ui/trash.js).
+- **Request 54 UI:** `ui/notehistory.js` `openNoteHistory(n, onRestore)` (the note's `#nhist` button; a "Now" row first, the newest saved
+  version dropped when it's the same as now; preview with `mdHtml` + `hydrateEmbeds`; Restore = `ws.updateNote`). `ui/templates.js`
+  (`templates()` = `BUILT_IN` + notes tagged #template, `fill` for `{{date}}` / `{{car}}` / `{{odometer}}`); notes.js `drawTemplates` on an
+  empty editable note, noteeditor.js `tplCmds` in the / menu (`insertMd`, the paste code's "put Markdown at the caret", shared).
+  `ui/calendar.js` `openCalendar` (account menu). `ui/torque.js` `torquePanel(box, part, badge)` (Part tab, after Photos), `readTorque(lines)`
+  (values in N·m / lb ft / lb in, the words before the first value, or the line above), `suggest` (manual search "<term> torque" + Fastener
+  Tightening Specifications, ≤ 8 pages, lines naming the part or on a page about it), `torqueTable` (garage mode, job sheet).
+  `ui/receipts.js` `openReceipt` (shopping list button, Go to). `ui/handover.js` `openHandover` / `importCar` (Garage menu, Go to).
 - Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
 - Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` from `edge()`; `.dg-a`
   line labels carry `data-line="parent:child"` and pick (test) / tick (action); group rows `[data-sub="group:check"]` with OK / Bad), side
@@ -1424,9 +1486,9 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
 `clearOffline`, `flushCarPending`. `toast(msg, { label, go })` shows a button. Doc tabs `maint` and `recalls` are wired in `tabInfo`,
 `renderDoc`, `validTab` and the `refreshAfterChange` list (do the same for any new doc tab).
 **sw.js** (network first): GETs on this origin except `SKIP` (auth, admin, LEMON, store lookups, `rev` / `inbox` / `recalls` / `activity`
-polling, login page) and the CDNs go to the network; a 200, non-redirected answer is stored in cache `peeg-data-v1` (≤ 600 entries). With
+polling, login page, `/cal/`, `/api/calendar`) go to the network; a 200, non-redirected answer is stored in cache `peeg-data-v1` (≤ 600 entries). With
 no connection, or no answer within `NET_WAIT` (6 s) while a copy exists, the copy is returned with `X-Peeg-Cache: 1`. Stored files
-(`/api/cars/<id>/files/<16 hex>`) are cache-first. A navigation with nothing stored → a small offline page. Message `'clear'` drops the cache.
+(`/api/cars/<id>/files/<16 hex>`) and the libraries (`/lib/npm/`, `/lib/gstatic/`) are cache-first. A navigation with nothing stored → a small offline page. Message `'clear'` drops the cache.
 
 ### viewer.js
 - `new Viewer(el, { onSelect, onHover(id, event, point), onFrame, onView })`; `loadCar(car)` rebuilds the model.
@@ -1705,7 +1767,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 - LEMON over https from Git Bash's Python 3.10 failed with "certificate has expired" (old CA bundle); the laptop's Python 3.13 and the
   Docker image weren't tried against the real site yet. If the NAS shows that error in a LEMON download, it's the image's CA certificates.
 - **CSP**: a page that suddenly can't load a library, or a button with an inline `onclick` that does nothing, is the Content-Security-Policy
-  (§6 Security headers): add the CDN folder to `server.CDN` / bind the handler in JS. DOMPurify itself makes Chrome log "Executing inline
+  (§6 Security headers): add the package to `libs.LIBS` and load it from `/lib/npm/` / bind the handler in JS. DOMPurify itself makes Chrome log "Executing inline
   event handler violates…" while it cleans a note that contains one; nothing ran (the output is clean).
 - Python's https on the owner's work laptop fails with CERTIFICATE_VERIFY_FAILED (the work firewall re-signs certificates), with plain
   `urllib` too: RockAuto / pasted links / LEMON can't be tried from there. Test the link guards with http:// or an unverified context.
@@ -1756,16 +1818,16 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
    - Create the car via `POST /api/cars` (or the Add car dialog).
 5. Possible niceties:
    - Undo for deletes.
-   - Export/import a car (zip of its workspace).
-   - Print a job sheet (checklist + manual pages + parts list).
-   - Torque-spec quick panel per part.
+   - ~~Export/import a car~~ (done: Hand over, request 54). A read-only link for a buyer instead of a zip was suggested too, not built.
+   - ~~Print a job sheet~~ (done, request 37).
+   - ~~Torque-spec quick panel per part~~ (done, request 54).
    - Photo attachments on notes (stored per car).
    - ~~Mobile-friendly layout~~ (done). Next: try it on a real phone; offline copies of open pages; photo attachments from the phone camera.
-   - Offline vendoring of the CDN libraries.
+   - ~~Offline vendoring of the CDN libraries~~ (done: `libs.py`, request 54).
 6. **Tabled by the owner** (don't start these without asking; each was discussed and put off):
    - **Updates without downtime + staging** (request 49, Dec 2026; for now the owner updates at night). Today an update takes the site
      down ~15-20 s: python is PID 1 in the container with no SIGTERM handler, so Docker waits its 10 s kill timeout, then the new
-     container starts. Plan: (1) stop cleanly on SIGTERM; a Caddy container between cloudflared and Peeg that holds and retries requests
+     container starts (the clean stop on SIGTERM was built in request 54, so it's a few seconds now). Plan: (1) stop cleanly on SIGTERM (done); a Caddy container between cloudflared and Peeg that holds and retries requests
      during the swap (`lb_try_duration`); a "Peeg was updated, reload" note when the build changes under an open tab. Not two production
      copies at once: data is JSON files with in-process locks, and the Discord bot would run twice. (2) A staging stack at
      `staging.garage.frankbrown.it` on the same tunnel: its own data folder (a copy of production, refreshable), **admins only**, the

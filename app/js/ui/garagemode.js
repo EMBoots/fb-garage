@@ -1,9 +1,10 @@
 // garagemode: a checklist at the car (owner request 38). Full screen, one step at a time in big type, big Back / Done buttons,
 // the step's photos, and the screen kept awake (Screen Wake Lock API) while it's open.
-import { $, $$, I, canEdit, esc, h, toast, ws } from '../main.js';
+import { $, $$, I, canEdit, esc, h, pname, toast, ws } from '../main.js';
 import { addPhotosTo, photoSrc, photoViewer, pickImages } from './photos.js';
 import { openHistory } from './history.js';
 import { specsCard } from './specs.js';
+import { torqueOf, torqueTable } from './torque.js';
 
 const GM = { el: null, cid: null, i: 0, specs: false, lock: null, lockMsg: '', key: null, vis: null, touch: null, onClose: null };
 
@@ -104,7 +105,7 @@ function draw() {
       <button class="gm-x gm-spb${GM.specs ? ' on' : ''}" data-a="specs" title="The car's quick specs (oil, torque, tire pressure…)">${I.gauge}</button>
       <button class="gm-x" data-a="x" title="Close garage mode (Esc)">✕</button>
     </div>
-    ${GM.specs ? `<div class="gm-specs">${specsCard()}</div>` : ''}
+    ${GM.specs ? `<div class="gm-specs">${specsCard()}${c.part && torqueOf(c.part).length ? `<div class="gm-tq"><b>Torque · ${esc(pname(c.part))}</b>${torqueTable(c.part)}</div>` : ''}</div>` : ''}
     <div class="gm-prog"><div style="width:${n ? nDone / n * 100 : 0}%"></div></div>
     <div class="gm-dots">${c.items.map((x, j) => `<button class="gm-dot${x.done ? ' done' : ''}${j === i ? ' cur' : ''}" data-j="${j}" title="Step ${j + 1}"></button>`).join('')}</div>
     ${it ? `<div class="gm-body">

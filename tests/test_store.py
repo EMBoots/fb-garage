@@ -185,6 +185,49 @@ class Activity(unittest.TestCase):
         self.assertEqual(len(store.get_activity(self.cid)), 1)
 
 
+class NoteHistory(unittest.TestCase):
+    """Note history (request 54): a version per person per sitting, Restore keeps what it replaced, gone notes lose theirs."""
+    def setUp(self):
+        _env.fresh_data()
+        store.create_user("owner", "password 1")
+        store.create_user("friend", "password 2")
+        self.cid = store.create_car("owner", {"name": "Car"})["id"]
+        store.set_shares("owner", self.cid, [{"user": "friend", "role": "edit"}])
+
+    def rec(self, user, old, new, t):
+        store.record_note_versions(self.cid, user, {"notes": old}, {"notes": new}, t=t)
+
+    def test_sittings_and_restore(self):
+        n = lambda body, title="Bleed": {"id": "n1", "title": title, "body": body}
+        self.rec("owner", [n("RR LR")], [n("RR LR RF")], 1000)          # first change keeps the note as it was before, too
+        self.rec("owner", [n("RR LR RF")], [n("RR LR RF LF")], 1100)    # same sitting: the last version follows
+        vs = store.note_history(self.cid, "n1")
+        self.assertEqual([v["user"] for v in vs], ["owner", ""])
+        self.assertEqual(store.note_version(self.cid, "n1", vs[0]["id"])["body"], "RR LR RF LF")
+        self.rec("friend", [n("RR LR RF LF")], [n("just RR")], 1200)     # someone else: a new version
+        self.rec("friend", [n("just RR")], [n("RR LR RF LF")], 1250)     # a Restore in the same sitting keeps "just RR"
+        bodies = [store.note_version(self.cid, "n1", v["id"])["body"] for v in store.note_history(self.cid, "n1")]
+        self.assertEqual(bodies, ["RR LR RF LF", "just RR", "RR LR RF LF", "RR LR"])
+        self.rec("owner", [n("RR LR RF LF")], [n("x")], 1200 + store.NOTE_HIST_MERGE * 2)
+        self.assertEqual(len(store.note_history(self.cid, "n1")), 5)
+        with self.assertRaises(KeyError):
+            store.note_version(self.cid, "n1", "000000000000")
+
+    def test_through_saves_and_cleanup(self):
+        rev, _ = store.put_workspace("owner", self.cid, {"notes": [{"id": "a", "title": "A", "body": "one"}, {"id": "b", "title": "B", "body": "x"}]}, 0)
+        rev, _ = store.put_workspace("owner", self.cid, {"notes": [{"id": "a", "title": "A", "body": "two"}, {"id": "b", "title": "B", "body": "x"}]}, rev)
+        self.assertEqual(store.note_history(self.cid, "a")[0]["words"], 1)
+        self.assertEqual(len(store.note_history(self.cid, "b")), 1)
+        trash = [{"id": "t-a", "kind": "notes", "rec": {"id": "a", "title": "A", "body": "two"}}]
+        rev, _ = store.put_workspace("owner", self.cid, {"notes": [{"id": "b", "title": "B", "body": "y"}], "trash": trash}, rev)
+        self.assertTrue(store.note_history(self.cid, "a"), "kept while the note is in the trash")
+        rev, _ = store.put_workspace("owner", self.cid, {"notes": [{"id": "b", "title": "B", "body": "z"}], "trash": []}, rev)
+        self.assertEqual(store.note_history(self.cid, "a"), [], "gone with the note")
+        for i in range(store.NOTE_HIST_MAX + 5):
+            self.rec("owner" if i % 2 else "friend", [{"id": "b", "title": "B", "body": str(i)}], [{"id": "b", "title": "B", "body": str(i + 1)}], 10_000 + i)
+        self.assertEqual(len(store.note_history(self.cid, "b")), store.NOTE_HIST_MAX)
+
+
 class FuelAndSpecs(unittest.TestCase):
     """Owner request 38: the fuel log is a merged collection like the others, fill-ups show in the activity feed, specs live on the car."""
     def setUp(self):

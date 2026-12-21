@@ -868,6 +868,10 @@ def put_workspace(user, car_id, doc, base_rev):
             log_activity(car_id, norm_user(user), workspace_changes(cur, new))
         except Exception as e:
             print(f"[activity] {car_id}: {e}", flush=True)
+        try:   # earlier versions of notes (Note history); never fail a save over it
+            record_note_versions(car_id, norm_user(user), cur, new)
+        except Exception as e:
+            print(f"[note history] {car_id}: {e}", flush=True)
         if merged is not None:
             merged["rev"] = new["rev"]
         try:   # bought tools / shared parts go into the buyer's toolbox even if the buyer never opens this car
@@ -952,6 +956,72 @@ def get_activity(car_id, limit=100):
 
 def workspace_rev(car_id):
     return get_workspace(car_id)["rev"]
+
+
+# ================================================================ note history (request 54)
+# data/cars/<car>/note-history.json: { noteId: [{ id, at, t, user, title, body }] oldest first, at most NOTE_HIST_MAX }. Written on
+# every workspace save that changes a note's title or text: the same person saving the same note again within NOTE_HIST_MERGE
+# seconds updates their last version, so a version is one sitting, not one keystroke (except when the note goes back to an older
+# version: Restore, so the version it replaced is kept). The first change also keeps the note as it
+# was before (user "" = from before Note history). Histories of notes that are gone for good (not in the notes or the trash) go.
+NOTE_HIST_MAX = 40
+NOTE_HIST_MERGE = 10 * 60
+NOTE_HIST_BODY = 400_000
+
+
+def note_history_path(car_id):
+    return os.path.join(car_dir(car_id), "note-history.json")
+
+
+def _note_state(n):
+    return str(n.get("title") or "")[:300], str(n.get("body") or "")[:NOTE_HIST_BODY]
+
+
+def record_note_versions(car_id, user, cur, new, t=None):
+    old = {n.get("id"): n for n in cur.get("notes") or [] if isinstance(n, dict)}
+    changed = [n for n in new.get("notes") or [] if isinstance(n, dict) and n.get("id")
+               and (n.get("id") not in old or _note_state(old[n.get("id")]) != _note_state(n))]
+    if not changed:
+        return
+    t = t or time.time()
+    path = note_history_path(car_id)
+    doc = read_json(path, {})
+    doc = doc if isinstance(doc, dict) else {}
+    for n in changed:
+        nid = str(n["id"])[:60]
+        vers = doc.get(nid) if isinstance(doc.get(nid), list) else []
+        was = old.get(n["id"])
+        if not vers and was and any(_note_state(was)):
+            title, body = _note_state(was)
+            vers.append({"id": secrets.token_hex(6), "at": str(was.get("updated") or was.get("created") or now()), "t": 0, "user": "",
+                         "title": title, "body": body})
+        title, body = _note_state(n)
+        last = vers[-1] if vers else None
+        restored = any((v.get("title"), v.get("body")) == (title, body) for v in vers[:-1])   # a Restore keeps what it replaced
+        if last and last.get("user") == user and t - (last.get("t") or 0) < NOTE_HIST_MERGE and not restored:
+            last.update(at=now(), t=t, title=title, body=body)
+        else:
+            vers.append({"id": secrets.token_hex(6), "at": now(), "t": t, "user": user, "title": title, "body": body})
+        doc[nid] = vers[-NOTE_HIST_MAX:]
+    keep = {str(n.get("id")) for n in new.get("notes") or [] if isinstance(n, dict)}
+    keep |= {str((x.get("rec") or {}).get("id")) for x in new.get("trash") or [] if isinstance(x, dict) and x.get("kind") == "notes"}
+    write_json(path, {k: v for k, v in doc.items() if k in keep}, backup=False)
+
+
+def note_history(car_id, note_id):
+    """versions of a note, newest first, without their text"""
+    doc = read_json(note_history_path(car_id), {})
+    vers = doc.get(str(note_id)) if isinstance(doc, dict) and isinstance(doc.get(str(note_id)), list) else []
+    return [{"id": v.get("id"), "at": v.get("at"), "user": v.get("user") or "", "title": v.get("title") or "",
+             "words": len(str(v.get("body") or "").split()), "chars": len(str(v.get("body") or ""))} for v in reversed(vers) if isinstance(v, dict)]
+
+
+def note_version(car_id, note_id, vid):
+    doc = read_json(note_history_path(car_id), {})
+    for v in (doc.get(str(note_id)) or []) if isinstance(doc, dict) else []:
+        if isinstance(v, dict) and v.get("id") == vid:
+            return {k: v.get(k) for k in ("id", "at", "user", "title", "body")}
+    raise KeyError(vid)
 
 
 # ================================================================ toolbox (per account, shared by all of that person's cars)

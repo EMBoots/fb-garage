@@ -1,5 +1,5 @@
 // shopping: the shopping list page, the part picker every part list uses, pasted links and the clipper (split out of main.js, owner request 38)
-import { $, $$, api, buyerSel, car, carParts, carPeople, carQuery, chip, esc, extLink, fmtMoney, garage, h, I, ic, me, money, openModal, openTab, pname, renderDoc, selectPart, spentSplit, state, store, toast, toolbox, ws, youOr } from '../main.js';
+import { $, $$, api, buyerSel, canEdit, car, carParts, carPeople, carQuery, chip, esc, extLink, fmtMoney, garage, h, I, ic, me, money, openModal, openTab, pname, renderDoc, selectPart, spentSplit, state, store, toast, toolbox, ws, youOr } from '../main.js';
 import { shelfNote, shelfWarn } from './shelf.js';
 import { LAYER_BY_ID, LAYERS, rankParts } from '../parts.js';
 import { Toolbox } from '../toolbox.js';
@@ -11,6 +11,8 @@ import { openToolbox, placeName } from './toolbox.js';
 import { trashed } from './trash.js';
 import { openHistory } from './history.js';
 import { onTheWay, renderOrders } from './orders.js';
+import { openReceipt } from './receipts.js';
+import { fileUrl } from './history.js';
 
 // ================================================================ shopping
 function clipperCode() {
@@ -274,7 +276,7 @@ export function renderShopping(el, t) {
       <div class="shop-look hidden" id="sa-look"></div>
     </form>
     <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
-      <span class="spacer"></span><button class="btn sm" id="copylist">Copy “to buy” list</button></div>
+      <span class="spacer"></span>${canEdit() ? `<button class="btn sm" id="screceipt" title="A photo, PDF or the text of a store receipt → Have it items with prices">${I.receipt} Scan a receipt</button>` : ''}<button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
       <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
       ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(stName(p.status))} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
@@ -348,6 +350,7 @@ export function renderShopping(el, t) {
     t.pjs = !id ? [] : pjOn.has(id) ? t.pjs.filter(x => x !== id) : [...t.pjs, id];
     renderShopping(el, t);
   });
+  if ($('#screceipt', el)) $('#screceipt', el).onclick = openReceipt;
   $('#copylist', el).onclick = () => {
     const txt = need.map(s => `- ${s.name}${s.pn ? ' [' + s.pn + ']' : ''}${s.qty > 1 ? ' x' + s.qty : ''}${s.price ? ' – ' + s.price : ''}${s.url ? ' ' + s.url : ''}`).join('\n');
     navigator.clipboard.writeText(txt).then(() => toast('Copied'));
@@ -366,7 +369,7 @@ export function renderShopping(el, t) {
   const tb = $('#sbody', el);
   for (const s of items) {
     const tr = h(`<tr class="${esc(s.status)}" data-id="${esc(s.id)}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${jobNote(s, s.img ? 42 : 6)}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${jobNote(s, s.img ? 42 : 6)}${s.receipt?.id ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="${esc(fileUrl(s.receipt.view || s.receipt.id))}" target="_blank" rel="noopener">${ic('receipt')}Receipt${s.source ? ' · ' + esc(s.source) : ''}${s.bought ? ' · ' + esc(s.bought) : ''}</a></div>` : ''}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
       <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
       <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
       <td data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>

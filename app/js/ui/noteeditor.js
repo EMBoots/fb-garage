@@ -10,6 +10,7 @@ import { safeUrl as workspaceSafeUrl } from '../workspace.js';
 import { $$, I, car, carParts, cleanHtml, esc, h, ic, manual, pname, state, toast, ws } from '../main.js';
 import { fileUrl, uploadFile } from './history.js';
 import { preparePhoto } from '../scan.js';
+import { fill, templates } from './templates.js';
 
 // ---------------------------------------------------------------- Markdown → HTML (editor and read-only views)
 const EMBED_LINE = /^<(https?:\/\/[^\s<>]+)>$/;
@@ -705,6 +706,29 @@ export function noteEditor(box, { body, editable, onChange, nav, placeholder = '
     if (kind === 'wiki') { document.execCommand('insertHTML', false, wikiLink(o.ins) + ' '); tidy(); changed(true); return; }
     o.run();
   }
+  /** Markdown put in where the caret is: one paragraph goes into the line, blocks go after it (an empty line is replaced) */
+  function insertMd(md, b = blockOf()) {
+    const t = document.createElement('template');
+    t.innerHTML = mdHtml(md, true);
+    const kids = [...t.content.children];
+    if (kids.length === 1 && kids[0].nodeName === 'P') document.execCommand('insertHTML', false, kids[0].innerHTML);
+    else if (kids.length) {
+      const top = b ? topOf(b) : null;
+      if (top && top.nodeName === 'P' && isEmptyBlock(top)) { top.after(t.content); top.remove(); }
+      else if (top) top.after(t.content);
+      else root.append(t.content);
+      const lastIn = kids[kids.length - 1];
+      tidy();
+      if (lastIn.isConnected) setCaret(lastIn, 1e9);
+      changed(true);
+      return;
+    }
+    tidy();
+    changed();
+  }
+  // note templates (request 54, ui/templates.js) are in the / menu too, after the blocks
+  const tplCmds = () => templates().map(tp => ({ label: `Template: ${tp.name}`, icon: 'notes', hint: tp.own ? 'Your template' : 'Fills in the page',
+    words: `template ${tp.words}`, run: () => insertMd(fill(tp.body)) }));
   const CMDS = [
     { label: 'Text', icon: 'notes', hint: 'Plain writing', words: 'paragraph plain', run: () => setType('p') },
     { label: 'Heading 1', icon: 'h1', hint: '# and a space', words: 'title big h1', run: () => setType('h1') },
@@ -738,7 +762,7 @@ export function noteEditor(box, { body, editable, onChange, nav, placeholder = '
       if (l.split(/[\s-]+/).some(w => w.startsWith(q))) return 2;
       return (c.words || '').toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || l.includes(q) ? 1 : 0;
     };
-    const items = CMDS.map((c, i) => ({ c, i, k: score(c) })).filter(x => x.k).sort((a, b) => b.k - a.k || a.i - b.i).map(x => x.c);
+    const items = [...CMDS, ...tplCmds()].map((c, i) => ({ c, i, k: score(c) })).filter(x => x.k).sort((a, b) => b.k - a.k || a.i - b.i).map(x => x.c);
     if (!items.length) return closeMenu();
     const start = menu.start;
     showMenu('slash', items, start);
@@ -931,10 +955,14 @@ export function noteEditor(box, { body, editable, onChange, nav, placeholder = '
       if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); undo(e.inputType === 'historyRedo'); }
     });
     // the conversions run just after the browser's own edit (edit commands can't run inside another one)
-    root.addEventListener('input', e => { const ev = { inputType: e.inputType, data: e.data }; queueMicrotask(() => afterInput(ev)); });
+    // Phone keyboards send words and symbols in chunks ("- ", or a word through composition), so the rules look at how the typed text
+    // ends rather than at single characters; nothing changes the page while a word is still being composed.
+    root.addEventListener('input', e => { if (e.isComposing) return; const ev = { inputType: e.inputType, data: e.data }; queueMicrotask(() => afterInput(ev)); });
+    root.addEventListener('compositionend', e => { const ev = { inputType: 'insertText', data: e.data }; queueMicrotask(() => afterInput(ev)); });
     const afterInput = (e) => {
-      if (e.inputType === 'insertText' && e.data === ' ' && blockRules()) { changed(); return; }
-      if (e.inputType === 'insertText' && /^[*`~_]$/.test(e.data || '')) inlineRules(e.data);
+      const typed = e.inputType === 'insertText' || e.inputType === 'insertReplacementText', d = e.data || '';
+      if (typed && /[  ]$/.test(d) && blockRules()) { changed(); return; }
+      if (typed && /[*`~_]$/.test(d)) inlineRules(d.slice(-1));
       if (e.inputType === 'insertParagraph') {
         const li = blockOf()?.closest('li');
         if (li && li.dataset.task !== undefined) li.dataset.task = '';
@@ -1047,23 +1075,7 @@ export function noteEditor(box, { body, editable, onChange, nav, placeholder = '
         md = toMd(t.content);
       } else if (/(^|\n)\s*(#{1,3}\s|[-*+]\s|\d+[.)]\s|>\s|```|[-*] \[[ xX]\])|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|<https?:\/\/[^>\s]+>/.test(text)) md = text;
       if (md === null) { document.execCommand('insertText', false, text); return; }
-      const t = document.createElement('template');
-      t.innerHTML = mdHtml(md, true);
-      const kids = [...t.content.children];
-      if (kids.length === 1 && kids[0].nodeName === 'P') document.execCommand('insertHTML', false, kids[0].innerHTML);
-      else if (kids.length) {
-        const top = b ? topOf(b) : null;
-        if (top && top.nodeName === 'P' && isEmptyBlock(top)) { top.after(t.content); top.remove(); }
-        else if (top) top.after(t.content);
-        else root.append(t.content);
-        const lastIn = kids[kids.length - 1];
-        tidy();
-        if (lastIn.isConnected) setCaret(lastIn, 1e9);
-        changed(true);
-        return;
-      }
-      tidy();
-      changed();
+      insertMd(md, b);
     });
     root.addEventListener('dragover', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); root.classList.add('drop'); } });
     root.addEventListener('dragleave', () => root.classList.remove('drop'));

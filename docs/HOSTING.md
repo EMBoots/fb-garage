@@ -118,6 +118,13 @@ Names and password hashes (scrypt, never plain text) live in `data/accounts.json
 ## Updating
 Push to `main` (or ask Claude/Codex to) → wait for the Actions build → Portainer → **Stacks → garage → Editor → Update the stack** with **Re-pull image** switched on. Data and manuals are untouched.
 
+Peeg stops cleanly when Docker stops it (it finishes the save in progress and writes "Peeg stopped." in the log), so an update takes
+seconds, not the 10 s Docker used to wait before pulling the plug. Open tabs keep unsaved edits and send them once the new one is up.
+
+The browser libraries (3D, Markdown, PDF and OCR readers) and the fonts come from Peeg itself: the server fetches each file once from
+jsDelivr / Google Fonts and keeps it in `garage/data/libs/` (not in backups). The first start after an update fetches the core ones; the
+OCR files come when someone first scans something. Browsers never talk to those sites, so a work network that blocks them doesn't matter.
+
 ## Backups
 Peeg makes its own backup about once a day: a zip of everything people made (accounts, cars, notes, lists, projects, history, photos,
 toolboxes, groups, fun stats) named `peeg-YYYY-MM-DD-HHMMSS.zip`, kept 30 days (always the newest 3). Left out: the search index, store
@@ -236,6 +243,8 @@ only starts following a number on Ship24 while its order is Ordered / Shipped an
 | `garage.frankbrown.it` shows a Cloudflare 502 / 1033 | tunnel service URL must be `http://garage:8765`; both containers must be in the same stack; check the `garage-tunnel` log |
 | `pull access denied` / `unauthorized` when deploying | add the ghcr.io registry credentials (step 3), or make the package public |
 | Signed in fine at home over `http://NAS-IP:8765` but not via the domain (or the reverse) | don't set `GARAGE_SECURE_COOKIE`; the app works out https vs http itself |
+| The 3D view or fonts don't load after an update, and the log says `[libs]` | the NAS couldn't reach cdn.jsdelivr.net / fonts.googleapis.com to fetch a library the first time; check its internet access, then reload. Deleting `garage/data/libs/` makes it fetch them again |
+| A calendar app says the Peeg calendar link doesn't work | the link was made again or turned off (your name › Calendar feed…); add the new link |
 | Manual sections empty | upload the manual zips under Garage › Manuals… (the list shows which are "not installed"), then tick them under Car settings › Manuals |
 | Manual upload says the manuals folder isn't writable | remove `:ro` from the manuals volume in the stack and give the folder to uid 1000 (or the `user:` you set) |
 | Manual upload stops partway through | each piece is 8 MB, well under Cloudflare's 100 MB request limit; check the `garage` log, and that the NAS has free space for the zip plus its unpacked copy |

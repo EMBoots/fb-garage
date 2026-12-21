@@ -146,6 +146,36 @@ def free_port():
         return s.getsockname()[1]
 
 
+@unittest.skipIf(os.name == "nt", "Windows has no SIGTERM to send; CI (Linux) runs it")
+class CleanStop(unittest.TestCase):
+    def test_sigterm_stops_at_once(self):
+        """Docker stops the container with SIGTERM: the server has to exit by itself, quickly (an update used to wait 10 s for a kill)."""
+        import signal
+        d = tempfile.mkdtemp(dir=_env.TMP)
+        port = free_port()
+        env = dict(os.environ, GARAGE_PORT=str(port), GARAGE_DATA=os.path.join(d, "data"), GARAGE_MANUALS=os.path.join(d, "manuals"),
+                   GARAGE_ADMIN_USER="tester", GARAGE_ADMIN_PASSWORD="test-password-1", GARAGE_BACKUPS="off", GARAGE_TRACKING="off")
+        os.makedirs(env["GARAGE_MANUALS"], exist_ok=True)
+        proc = subprocess.Popen([sys.executable, "-u", os.path.join(_env.ROOT, "server.py")], cwd=_env.ROOT, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            for _ in range(150):
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1).read()
+                    break
+                except Exception:
+                    time.sleep(0.2)
+            t = time.time()
+            proc.send_signal(signal.SIGTERM)
+            out, _ = proc.communicate(timeout=8)
+            self.assertLess(time.time() - t, 6)
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("Peeg stopped.", out)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 class Smoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
