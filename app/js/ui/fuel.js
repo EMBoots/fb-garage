@@ -96,7 +96,7 @@ export function renderFuel(el, t) {
   const year = String(new Date().getFullYear());
   const thisYear = rows.filter(r => (r.x.date || '').startsWith(year)).reduce((s, r) => s + r.cost, 0);
   el.innerHTML = `<div class="hist fuel">
-    <h1>Fuel & mileage · ${esc(car.name)}</h1>
+    <h1>Fuel & mileage<span class="h-car"> · ${esc(car.name)}</span></h1>
     <div class="shop-summary">
       <div class="stat"><b>${st.mpg != null ? f1(st.mpg) : '—'}</b><span>MPG overall</span></div>
       <div class="stat"><b>${st.last != null ? f1(st.last) : '—'}</b><span>MPG last tank</span></div>
@@ -108,11 +108,11 @@ export function renderFuel(el, t) {
     ${ro ? '' : `<details class="fu-add" ${rows.length ? '' : 'open'}><summary class="btn primary sm">+ Log a fill-up</summary>${fillForm()}</details>`}
     ${rows.length ? `<div class="tbl-wrap"><table class="stable fu-table"><thead><tr><th>Date</th><th>Odometer</th><th>Miles</th><th>Gallons</th><th>$/gal</th><th>Cost</th><th>MPG</th><th>Notes</th>${shared ? '<th>By</th>' : ''}<th></th></tr></thead><tbody>
       ${[...rows].reverse().map(r => `<tr data-id="${esc(r.x.id)}">
-        <td>${esc(fmtDate(r.x.date))}</td><td>${r.mi != null ? esc(r.mi.toLocaleString()) : ''}</td><td class="faint">${r.miles != null ? esc(r.miles.toLocaleString()) : ''}</td>
-        <td>${r.gal != null ? esc(String(r.gal)) : ''}${r.x.full ? '' : ' <span class="badge" title="Not filled to the top: counted in the next full tank’s MPG">partial</span>'}</td>
-        <td>${r.ppg != null && r.cost ? '$' + r.ppg.toFixed(3) : ''}</td><td>${esc(r.x.cost || '')}</td>
-        <td><b>${r.mpg != null ? f1(r.mpg) : ''}</b></td>
-        <td class="small">${esc([r.x.station, r.x.notes].filter(Boolean).join(' · '))}</td>${shared ? `<td class="small">${esc(r.x.by ? youOr(r.x.by) : '')}</td>` : ''}
+        <td class="name">${esc(fmtDate(r.x.date))}</td><td data-l="Odometer">${r.mi != null ? esc(r.mi.toLocaleString()) : ''}</td><td class="faint" data-l="Miles">${r.miles != null ? esc(r.miles.toLocaleString()) : ''}</td>
+        <td data-l="Gallons">${r.gal != null ? esc(String(r.gal)) : ''}${r.x.full ? '' : ' <span class="badge" title="Not filled to the top: counted in the next full tank’s MPG">partial</span>'}</td>
+        <td data-l="$/gal">${r.ppg != null && r.cost ? '$' + r.ppg.toFixed(3) : ''}</td><td data-l="Cost">${esc(r.x.cost || '')}</td>
+        <td data-l="MPG"><b>${r.mpg != null ? f1(r.mpg) : ''}</b></td>
+        <td class="small wide">${esc([r.x.station, r.x.notes].filter(Boolean).join(' · '))}</td>${shared ? `<td class="small">${esc(r.x.by ? youOr(r.x.by) : '')}</td>` : ''}
         <td style="text-align:right;white-space:nowrap">${ro ? '' : '<button class="btn sm" data-a="edit">Edit</button> <button class="btn sm" data-a="del" title="Delete (it goes to the trash)">✕</button>'}</td></tr>`).join('')}
     </tbody></table></div>
     <p class="small faint">MPG shows on full tanks after the first one. A partial fill counts toward the next full tank. Fuel cost per mile = what you paid after the first fill-up / miles since it.</p>`

@@ -61,7 +61,7 @@ export function renderCkBoard(el, t) {
   const inCol = (k) => order(shown.filter(c => keyOf(c) === k));
   const count = (st) => all.filter(c => ckStatus(c) === st).length;
   el.innerHTML = `<div class="hist pj-wrap">
-    <h1>Checklists · ${esc(car.name)}</h1>
+    <h1>Checklists<span class="h-car"> · ${esc(car.name)}</span></h1>
     <div class="shop-summary">
       <div class="stat"><b>${all.length}</b><span>checklists &amp; charts</span></div>
       <div class="stat"><b>${count('todo')}</b><span>to do</span></div>
@@ -129,15 +129,15 @@ export function renderChecklist(el, t) {
   const done = c.items.filter(i => i.done).length;
   el.innerHTML = `<div class="ck">
     <div class="row" style="flex-wrap:wrap;row-gap:6px"><input class="title" value="${esc(c.title)}"><button class="btn primary" id="cgm" title="Full screen, one step at a time, big buttons; keeps the screen on">${I.full} Garage mode</button><button class="btn" id="clog" title="Add this job to the car's service history">Log in history</button><button class="btn" id="cprint" title="A printable sheet with the steps, parts and notes">Print</button><button class="btn danger" id="cdel">Delete</button></div>
-    <div class="row small" style="margin-top:6px">
+    <div class="row small ck-meta">
       <span>Part</span><span id="cpart" class="ck-part"></span>
-      <span>Project</span><select id="cproj" class="field" style="width:auto;max-width:200px"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
+      <span>Project</span><select id="cproj" class="field"><option value="">— none —</option>${ws.projects.map(pj => `<option value="${esc(pj.id)}" ${c.project === pj.id ? 'selected' : ''}>${esc(pj.title)}</option>`).join('')}</select>
       ${c.src ? `<a href="#" id="csrc">source procedure</a>` : ''}
       <span class="spacer"></span><span>${done}/${c.items.length} done</span><button class="hbtn" id="cclear">Uncheck all</button>
     </div>
     <div class="progress"><div style="width:${c.items.length ? done / c.items.length * 100 : 0}%"></div></div>
     <div id="citems"></div>
-    <div class="ck-add"><input class="field" id="cnew" placeholder="Add a step and press Enter…" style="height:24px"><button class="btn primary" id="cadd" style="height:24px">Add</button></div>
+    <div class="ck-add"><input class="field" id="cnew" placeholder="Add a step and press Enter…"><button class="btn primary" id="cadd">Add</button></div>
     <div class="small" style="margin-top:12px">Click a step to edit it. Paste several lines to add several steps.</div></div>`;
   $('.title', el).oninput = debounce(e => ws.updateChecklist(c.id, { title: e.target.value }), 300);
   $('#cpart', el).replaceWith(partPicker({ value: c.part || '', placeholder: '— none — type to search', onChange: (id) => ws.updateChecklist(c.id, { part: id || null }) }));

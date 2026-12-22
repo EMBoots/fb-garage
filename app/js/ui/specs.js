@@ -99,7 +99,7 @@ export function renderSpecs(el, t) {
   const rows = specRows(), ro = !canEdit(), noMan = !manual.keys.length;
   const filled = rows.filter(r => r.v).length;
   el.innerHTML = `<div class="hist specs">
-    <h1>Quick specs · ${esc(car.name)}</h1>
+    <h1>Quick specs<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small faint">The numbers you look up again and again. Values found in the manuals are suggestions: check them against the page (and
       the car: a previous owner may have changed tire sizes or the oil). ${filled} of ${rows.length} filled in.</p>
     <div class="row" style="margin:8px 0 12px">

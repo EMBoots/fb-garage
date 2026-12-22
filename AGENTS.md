@@ -114,4 +114,7 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   `odoWarn`'s limits in step with `notify.odo_jump`. Core charges (`shopping[].core`, `ui/cores.js`), part warranties
   (`shopping[].warranty`, `ui/warranty.js`), wear log (`ws.wear`, `ui/wear.js`), Discord mileage check-in (`notify._run_checkins`).
   Syntax-check browser files as modules (`node --input-type=module --check < file`): plain `node --check` misses a name declared twice.
+- **Request 56** (HANDOFF §6, §7): pages redraw themselves with `redrawDoc`, never `renderDoc` (keeps half-typed forms and the scroll); call
+  `fitText(el)` after putting text in a textarea. A record's new list / object field goes in `REC_LISTS` / `REC_DICTS` in store.py. New
+  fonts = `libs.FONTS` + the `<link>`s. Never click export / download / file buttons from a browser test: it opens windows on the owner's screen.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

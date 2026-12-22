@@ -32,14 +32,16 @@ MAX = 40 << 20
 # Google picks the font format by browser: ask as a current Chrome so it answers with woff2
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 PATH_RE = re.compile(r"[A-Za-z0-9._@+/-]{1,300}")
-FAMILY_RE = re.compile(r"family=[A-Za-z+]{1,40}(?::wght@[0-9;]{1,30})?(?:&family=[A-Za-z+]{1,40}(?::wght@[0-9;]{1,30})?){0,3}&display=swap")
+# the one stylesheet the pages ask for: /lib/ is open to everybody (the sign-in page needs it), so it mustn't fetch and keep
+# whatever a stranger asks for (pen test, request 56). Changing the fonts = this line and the <link> in app/*.html.
+FONTS = "family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
 TYPES = {".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
          ".json": "application/json", ".css": "text/css; charset=utf-8", ".map": "application/json", ".woff2": "font/woff2",
          ".woff": "font/woff", ".ttf": "font/ttf", ".pfb": "application/octet-stream", ".bcmap": "application/octet-stream",
          ".gz": "application/octet-stream", ".traineddata": "application/octet-stream"}
 WARM = ["/lib/npm/three@0.160.0/build/three.module.js", "/lib/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js",
         "/lib/npm/marked@12.0.2/marked.min.js", "/lib/npm/dompurify@3.1.6/dist/purify.min.js",
-        "/lib/fonts.css?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"]
+        "/lib/fonts.css?" + FONTS]
 _locks = {}
 _locks_lock = threading.Lock()
 
@@ -82,7 +84,7 @@ def _fetch(url):
 def resolve(path, query=""):
     """/lib/… → (local file, source URL, rewrite fonts?) or raise NotFound"""
     if path == "/lib/fonts.css":
-        if not FAMILY_RE.fullmatch(query or ""):
+        if query != FONTS:
             raise NotFound("unknown fonts")
         name = "fonts-" + hashlib.sha256(query.encode()).hexdigest()[:16] + ".css"
         return os.path.join(folder(), "fonts", name), FONTS_CSS + query, True
@@ -97,14 +99,29 @@ def resolve(path, query=""):
     raise NotFound("unknown library")
 
 
-def get(path, query=""):
-    """→ (bytes, content type) of a library file, fetched once and kept"""
+def _our_font(path):
+    """a font file the kept stylesheet mentions"""
+    try:
+        with open(resolve("/lib/fonts.css", FONTS)[0], "rb") as f:
+            return path.encode() in re.findall(rb"/lib/gstatic/[A-Za-z0-9._/-]+", f.read())
+    except OSError:
+        return False
+
+
+def get(path, query="", signed_in=True):
+    """→ (bytes, content type) of a library file, fetched once and kept. Someone who isn't signed in gets what's already here,
+    the fonts and the WARM files; only a signed-in browser makes the server fetch another file of the packages."""
     local, url, fonts = resolve(path, query)
     ext = os.path.splitext(local)[1].lower()
     ctype = TYPES.get(ext, "application/octet-stream")
     if os.path.isfile(local):
         with open(local, "rb") as f:
             return f.read(), ctype
+    if path.startswith("/lib/gstatic/"):
+        if not _our_font(path):
+            raise NotFound("not one of Peeg's fonts")
+    elif not signed_in and path + (f"?{query}" if fonts else "") not in WARM:
+        raise NotFound("that file isn't here yet")
     with _locks_lock:
         lock = _locks.setdefault(local, threading.Lock())
     with lock:

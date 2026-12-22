@@ -607,6 +607,21 @@ NO_FETCH = ("amazon.", "amzn.", "a.co", "harborfreight.com", "summitracing.com")
 LINK_MAX = 3 * 1024 * 1024
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def is_public(addr):
+    """A public internet address (not the NAS, the home network or the Docker one), also when an IPv6 one wraps an IPv4 one."""
+    ip = ipaddress.ip_address(addr.split("%")[0])
+    if ip.version == 6:
+        inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo or (None, None))[1]
+        if ip in NAT64:
+            inner = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+        if inner is not None and not inner.is_global:
+            return False
+    return ip.is_global and not ip.is_multicast
+
+
 def check_link(url):
     """Only public http(s) sites: the server must not be usable to reach the NAS or the home network."""
     u = urllib.parse.urlsplit(url)
@@ -619,7 +634,7 @@ def check_link(url):
     except socket.gaierror:
         raise ValueError("couldn't find that site")
     for info in infos:
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+        if not is_public(info[4][0]):
             raise ValueError("links to private addresses aren't read")
     return u
 
@@ -633,7 +648,7 @@ class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
 def _public_peer(conn):
     """check_link looked the name up once; the connection looks it up again, and a hostile DNS server can answer with a home
     address the second time. So check the address the socket really connected to, before any request is sent."""
-    if not ipaddress.ip_address(conn.sock.getpeername()[0].split("%")[0]).is_global:
+    if not is_public(conn.sock.getpeername()[0]):
         conn.close()
         raise urllib.error.URLError("links to private addresses aren't read")
 
@@ -1276,7 +1291,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
-        if path.startswith("/m/"):
+        if urllib.parse.unquote(path).startswith("/m/"):   # as translate_path reads it: /%6d/… is a manual file too
             self.send_header("Content-Security-Policy", MANUAL_CSP)
         elif not (path == "/lemon" or path.startswith("/lemon/") or stored):   # /lemon/ sends its own (send_bytes)
             self.send_header("Content-Security-Policy", app_csp())
@@ -1310,7 +1325,10 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("bad Content-Length")
         if n > 32 * 1024 * 1024:   # a workspace with many scanned reports (their text is kept in it) can get big
             raise ValueError("request too large")
-        return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        except RecursionError:
+            raise ValueError("that's nested too deep")
 
     def guard(self):
         """Returns the signed-in user, 'public' for public paths, or None after answering 401 / redirecting to login."""
@@ -1343,14 +1361,14 @@ class Handler(SimpleHTTPRequestHandler):
             base = manual_dirs().get(parts[2]) if len(parts) > 2 else None
             if base and len(parts) > 3:
                 full = os.path.normpath(os.path.join(base, parts[3]))
-                if full.startswith(os.path.normpath(base)):
+                if full.startswith(os.path.normpath(base) + os.sep):
                     return full
             return os.path.join(APP, "__missing__")
         if path == "/data/tree.json":
             return os.path.join(DATA, "tree.json")
         rel = path.lstrip("/") or "index.html"
         full = os.path.normpath(os.path.join(APP, rel))
-        return full if full.startswith(os.path.normpath(APP)) else os.path.join(APP, "__missing__")
+        return full if full.startswith(os.path.normpath(APP) + os.sep) else os.path.join(APP, "__missing__")
 
     def need(self, user, perm):
         if not store.has_perm(user, perm):
@@ -1449,7 +1467,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def send_lib(self, u):
         try:
-            data, ctype = libs.get(u.path, u.query)
+            data, ctype = libs.get(u.path, u.query, bool(self.user()))
         except libs.NotFound as e:
             return self.send_json({"error": str(e)}, 404)
         except Exception as e:
@@ -1581,7 +1599,10 @@ class Handler(SimpleHTTPRequestHandler):
             who = calfeed.user_of(m.group(1))
             if not who:
                 return self.send_json({"error": "this calendar link doesn't work any more"}, 404)
-            data = calfeed.ics(who, self.origin())
+            try:
+                data = calfeed.ics(who, self.origin())
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
             self.send_response(200)
             self.send_header("Content-Type", "text/calendar; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
@@ -1991,8 +2012,14 @@ class Handler(SimpleHTTPRequestHandler):
             threading.Thread(target=run_install, args=(job, key, label, short), daemon=True).start()
             return self.send_json(job_view(job))
         if u.path == "/api/auth/password":
+            key = f"password:{user}"   # a borrowed session mustn't be a way to guess the password
+            wait = store.throttle_wait(key)
+            if wait:
+                return self.send_json({"error": f"too many attempts; try again in {wait} s"}, 429)
             if not store.verify(user, body.get("old", "")):
+                store.throttle_fail(key)
                 raise store.Denied("current password is wrong")
+            store.throttle_ok(key)
             store.set_password(user, body.get("new", ""))
             self.set_cookie(store.new_session(user, self.headers.get("User-Agent", "")), store.SESSION_DAYS * 86400)
             return self.send_json({"ok": True})

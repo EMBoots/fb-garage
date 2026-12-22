@@ -4,7 +4,7 @@
 // the order number, date, lines, shipping, tax, total and tracking numbers; the person checks them in the form before saving.
 // Saved orders are ws.orders. Each line can be put on the shopping list (`shop` = the shopping item's id): the shopping items carry
 // the money for the spending report, so an order's own total is only shown here.
-import { $, $$, I, canEdit, car, carPeople, esc, fmtMoney, h, ic, me, money, toast, ws, youOr } from '../main.js';
+import { $, $$, I, canEdit, car, carPeople, esc, fitText, fmtMoney, h, ic, me, money, toast, ws, youOr } from '../main.js';
 import { findDates, readDocument } from '../scan.js';
 import { fmtDate } from './history.js';
 import { localDay, pjOrder } from './projects.js';
@@ -472,6 +472,7 @@ function htmlPaste(ta, after) {
     if (!html) { alt = []; return; }
     e.preventDefault();
     ta.value = htmlText(html);
+    fitText(ta);
     alt = [plain];
     after();
   });
@@ -625,7 +626,7 @@ function importPanel(t, redraw) {
   const alt = htmlPaste(ta, () => read());   // other readings of what's in the box (the plain text of a pasted web page)
   const read = (texts) => {
     const best = parseBest(texts || [ta.value, ...alt()]);
-    if (texts) ta.value = best.text;
+    if (texts) { ta.value = best.text; fitText(ta); }
     if (!best.text.trim()) return st('Paste the order first.');
     const o = best.o;
     const ex = o.number && ws.orders.find(x => x.number === o.number);

@@ -329,6 +329,18 @@ class Smoke(unittest.TestCase):
         self.assertEqual(st, 403)   # used up
         self.assertEqual(self.call(guest, "GET", "/api/admin/invites")[0], 403)   # not an admin
 
+    def test_guessing_the_current_password_is_slowed(self):   # request 56
+        admin = self.login()
+        self.call(admin, "POST", "/api/admin/users", {"user": "pwuser", "password": "pwuser-password"})
+        c = self.login("pwuser", "pwuser-password")
+        got = [self.call(c, "POST", "/api/auth/password", {"old": f"guess-{i}", "new": "another-password"})[0] for i in range(7)]
+        self.assertEqual((got[0], got[-1]), (403, 429))
+
+    def test_encoded_manual_address_keeps_the_sandbox(self):   # request 56
+        c = self.login()
+        for path in ("/m/none/x.html", "/%6d/none/x.html", "/m%2Fnone/x.html"):
+            self.assertIn("sandbox", self.call(c, "GET", path)[2].get("Content-Security-Policy", ""), path)
+
     def test_locations_routes(self):
         admin = self.login()
         self.call(admin, "POST", "/api/admin/users", {"user": "locuser", "password": "locuser-password"})

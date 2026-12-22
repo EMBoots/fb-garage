@@ -17,6 +17,7 @@ import os
 import re
 import tempfile
 import zipfile
+import zlib
 
 import store
 
@@ -104,7 +105,24 @@ files/          {n} photos, receipts and scanned reports
 
 
 def import_zip(user, path):
-    """a new car for `user` from a zip made by export_zip → the car (with role)"""
+    """a new car for `user` from a zip made by export_zip → the car (with role); a bad zip leaves nothing behind"""
+    made = []
+    try:
+        return _import_zip(user, path, made)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as e:   # RuntimeError: encrypted, or nested too deep
+        _undo(user, made)
+        raise ValueError("that zip is damaged") from e
+    except Exception:
+        _undo(user, made)
+        raise
+
+
+def _undo(user, made):
+    for cid in made:
+        store.forget_new_car(user, cid)
+
+
+def _import_zip(user, path, made):
     try:
         z = zipfile.ZipFile(path)
     except zipfile.BadZipFile:
@@ -121,7 +139,9 @@ def import_zip(user, path):
             raise ValueError("that zip is too big")
         try:
             info = json.loads(z.read(meta).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise ValueError("peeg-car.json in that zip can't be read")
+        if store.too_deep(info):
             raise ValueError("peeg-car.json in that zip can't be read")
         if not isinstance(info, dict) or info.get("format") != FORMAT:
             raise ValueError("that zip wasn't made by Peeg's Hand over")
@@ -133,6 +153,7 @@ def import_zip(user, path):
             fields["name"] = " ".join(str(fields.get(k) or "") for k in ("year", "make", "model")).strip() or "Imported car"
         car = store.create_car(user, fields)
         cid = car["id"]
+        made.append(cid)
         # files first, so the workspace never points at something missing
         d = store.files_dir(cid)
         os.makedirs(d, exist_ok=True)
@@ -158,7 +179,7 @@ def import_zip(user, path):
         wsin = info.get("workspace") if isinstance(info.get("workspace"), dict) else {}
         doc = {}
         for k in KINDS:
-            recs = [r for r in wsin.get(k) or [] if isinstance(r, dict) and isinstance(r.get("id"), str)]
+            recs = [r for r in (wsin[k] if isinstance(wsin.get(k), list) else []) if isinstance(r, dict) and isinstance(r.get("id"), str)]
             if k == "notes":
                 for r in recs:
                     if isinstance(r.get("body"), str):

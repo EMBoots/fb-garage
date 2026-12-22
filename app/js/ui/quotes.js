@@ -4,7 +4,7 @@
 // of services shops are known to push. Each line gets a verdict and a Do / Later / Skip pick; nothing here calls anyone.
 // ws.quotes = [{ id, title, shop, date, mileage, rate, text, lines: [{ id, text, price, hours, decision }], by, created, updated }]
 import { warrantyFor, warrantyOf } from './warranty.js';
-import { $, $$, canEdit, car, carParts, esc, fmtMoney, ic, manual, openTab, pname, toast, ws } from '../main.js';
+import { $, $$, canEdit, car, carParts, esc, fitText, fmtMoney, ic, manual, openTab, pname, toast, ws } from '../main.js';
 import { readDocument } from '../scan.js';
 import { rankParts } from '../parts.js';
 import { fmtDate, fmtMiles, openHistory } from './history.js';
@@ -197,7 +197,7 @@ export function renderQuotes(el, t) {
   if (QS.sel && !ws.quote(QS.sel)) QS.sel = null;
   const q = (QS.sel && ws.quote(QS.sel)) || list[0] || null;   // the newest one when nothing's picked
   el.innerHTML = `<div class="hist quotes">
-    <h1>Quote checker · ${esc(car.name)}</h1>
+    <h1>Quote checker<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small faint">Got an estimate from a dealer or shop? Paste it or scan it. Each line is checked against this car's service history,
       maintenance schedule, safety recalls, warranty, the manual's labor times and a list of services shops love to sell. It's a second
       opinion, not a mechanic: when something's flagged, ask them to show you.</p>
@@ -277,6 +277,7 @@ function drawQuote(box, q, ro, draw) {
       catch (e) { st(`Couldn't read ${f.name}: ${e.message || e}`); return; }
     }
     $('#qc-text', box).value = q.text = text;
+    fitText($('#qc-text', box));
     st('Read it. Fix any mistakes in the text, then Check it.');
   };
   $$('.qc-line', box).forEach(row => {

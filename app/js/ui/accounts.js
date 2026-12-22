@@ -111,9 +111,9 @@ async function drawPeople(box, t, redraw) {
     </div>
     <div class="filters row" style="gap:6px"><input class="field" id="acc-q" placeholder="Find a person…" value="${esc(t.q || '')}" style="max-width:220px"><span class="spacer"></span>
       <button class="btn sm" data-go="invites">Invite someone…</button><button class="btn sm primary" id="acc-add">${I.plus}Add person</button></div>
-    <div class="tbl-wrap"><table class="stable acc-people"><thead><tr><th>Person</th><th>Roles</th><th class="hide-phone">Groups</th><th>Last active</th><th>Last edit</th></tr></thead><tbody>${xs.map(u => `<tr data-u="${esc(u.user)}" class="${t.selUser === u.user ? 'sel' : ''}">
+    <div class="tbl-wrap"><table class="stable acc-people"><thead><tr><th>Person</th><th class="hide-phone">Roles</th><th class="hide-phone">Groups</th><th>Last active</th><th>Last edit</th></tr></thead><tbody>${xs.map(u => `<tr data-u="${esc(u.user)}" class="${t.selUser === u.user ? 'sel' : ''}">
       <td class="name"><span class="av">${initial(u.user)}</span><b style="font-weight:500">${esc(u.user)}</b>${u.user === me.user ? ' <span class="faint">(you)</span>' : ''}${u.admin ? ' <span class="badge adm">Admin</span>' : ''}</td>
-      <td>${u.admin ? '<span class="faint small">all of them</span>' : (u.roles || []).map(r => `<span class="badge">${esc(roleName(r))}</span>`).join(' ') || '<span class="faint">–</span>'}</td>
+      <td class="hide-phone">${u.admin ? '<span class="faint small">all of them</span>' : (u.roles || []).map(r => `<span class="badge">${esc(roleName(r))}</span>`).join(' ') || '<span class="faint">–</span>'}</td>
       <td class="small hide-phone">${(u.groups || []).map(g => esc(g.name)).join(', ') || '<span class="faint">–</span>'}</td>
       <td class="small">${u.online ? '<span class="acc-on"><span class="acc-dot"></span>On now</span>' : lastActive(u) ? `<span title="${esc(fmtWhen(lastActive(u)))}">${esc(timeAgo(lastActive(u)))}</span>` : '<span class="faint">never</span>'}</td>
       <td class="small">${u.lastEdit ? `<span title="${esc(fmtWhen(u.lastEdit.at))}">${esc(editText(u.lastEdit))}</span>` : '<span class="faint">–</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="faint">Nobody matches.</td></tr>'}</tbody></table></div>

@@ -44,7 +44,7 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Car**: vehicle details, which manuals it uses, RockAuto catalog, 3D model, and the garage list.
   - **Paint**: body color and finish, vinyl top, interior, and per-panel overrides (e.g. a primered fender).
   - **Details**: whatever you clicked on the Toolbox or Accounts page (a tool, a spare part, a person).
-- Drag the thin bars between panels to resize them. In a checklist, drag a step by its ⠿ grip to move it. Text boxes you drag taller (a project's goal, a job's notes) stay that size.
+- Drag the thin bars between panels to resize them. In a checklist, drag a step by its ⠿ grip to move it. Text boxes grow with what you type, and ones you drag taller stay that size. If you switch tabs halfway through a form, what you typed is still there when you come back.
 
 ## Adding a car
 In the **Garage** menu, choose **Add car…**:

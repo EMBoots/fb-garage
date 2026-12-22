@@ -327,7 +327,7 @@ export function renderHistory(el, t) {
   const mine = all.filter(e => e.by === 'me').length;
   const miles = all.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
   el.innerHTML = `<div class="hist">
-    <h1>Service history · ${esc(car.name)}</h1>
+    <h1>Service history<span class="h-car"> · ${esc(car.name)}</span></h1>
     <div class="shop-summary">
       <div class="stat"><b>${all.length}</b><span>entries</span></div>
       <div class="stat"><b>${mine}</b><span>by me</span></div>
@@ -339,7 +339,7 @@ export function renderHistory(el, t) {
     </div>
     <div id="hnew"></div>
     <div class="filters"><div class="grp" id="hview"><button data-v="timeline" class="${board ? '' : 'on'}">Timeline</button><button data-v="board" class="${board ? 'on' : ''}">Board</button></div>
-      ${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}
+      <div class="f-chips">${[['all', 'All'], ['mine', 'My work'], ['others', 'Shops & previous owners'], ...(board ? [] : [['in-progress', 'In progress'], ['planned', 'Planned']])].map(([k, v]) => `<button class="btn sm ${filter === k ? 'primary' : ''}" data-f="${k}">${v}</button>`).join('')}</div>
       <span class="spacer"></span><button class="btn sm" id="hmaint" title="What's due: oil changes, filters, fluids…">${I.maint} Maintenance${schedDue().length ? ` <span class="mt-count">${schedDue().length} due</span>` : ''}</button><button class="btn sm primary" id="hadd">+ Log a job</button><label class="btn sm" id="hscan" title="Photo or PDF of an invoice / receipt / inspection: it's read and filled into a new entry">${I.doc} Scan a report<input type="file" accept="image/*,.heic,.heif,application/pdf" multiple hidden></label><button class="btn sm" id="hrec" title="The whole history with receipts as one printable document (Save as PDF)">${I.page} Service record</button><button class="btn sm" id="hcopy" title="Copy the whole history as text (for selling the car, insurance…)">Copy as text</button></div>
     <div class="h-search"><input class="field" id="hq" placeholder="Search jobs, shops, notes and scanned reports…" value="${esc(t.q || '')}">${t.q ? `<span class="small">${items.length} match${items.length === 1 ? '' : 'es'}</span>` : ''}</div>
     ${board ? `<div class="pj-board h-board" style="--cols:3">${['planned', 'in-progress', 'done'].map(st => `<div class="pj-col" data-col="${st}"><div class="pj-col-h">${esc(STATUS[st])}<span class="faint">${items.filter(e => e.status === st).length}</span>${colSpent(((seen) => items.filter(e => e.status === st).reduce((a, e) => a + jobMoney(e, byId, seen).counted, 0))(new Set()), st === 'planned')}</div><div class="pj-cards"></div></div>`).join('')}</div>
@@ -457,7 +457,7 @@ function historyCard(e, el, t) {
       <span class="spacer"></span><span class="tl-cost">${esc(jobCostText(e))}${jobCostText(e) && e.buyer && carPeople().length ? `<small class="paid-by">paid by ${esc(youOr(e.buyer).replace(/^You$/, 'you'))}</small>` : ''}</span></div>
     <div class="tl-meta">${esc(fmtDate(e.date))}${e.time ? ' ' + esc(e.time) : ''}${e.end ? ' → ' + esc(fmtDate(e.end)) : ''}${e.mileage ? ' · ' + esc(fmtMiles(e.mileage)) : ''} · <span class="hdot ${esc(e.by)}"></span>${esc(BY[e.by] || e.by)}${e.who ? ' · ' + esc(e.who) : ''}</div>
     ${(e.sched || []).some(id => ws.schedItem(id)) ? `<div class="small" style="margin-top:3px">${I.maint} counts as ${e.sched.map(id => ws.schedItem(id)?.title).filter(Boolean).map(esc).join(', ')}</div>` : ''}
-    ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${pid}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
+    ${(e.parts || []).length ? `<div class="chips" style="margin-top:4px">${e.parts.map(pid => `<span class="chip-x part" data-p="${esc(pid)}" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}</div>` : ''}
     ${shopLine(e)}
     ${e.notes ? `<div class="tl-notes">${esc(e.notes)}</div>` : ''}
     ${(e.docs || []).length ? docLinks([...e.docs.filter(d => d.kind !== 'photo'), ...e.docs.filter(d => d.kind === 'photo')]) + e.docs.filter(d => d.text).map(d => { const hit = t.q && historyHit({ docs: [d] }, t.q); return `<details class="h-scan"${hit ? ' open' : ''}><summary>Text of ${esc(d.name)}${d.pages > 1 ? ` · ${d.pages} pages` : ''}${hit ? ' <mark>match</mark>' : ''}${d.view ? ` · <a href="${fileUrl(d.id)}" download="${esc(d.name)}">original HEIC</a>` : ''}</summary><div class="h-scan-t">${markText(d.text, hit ? t.q : '')}</div></details>`; }).join('') : ''}

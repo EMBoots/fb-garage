@@ -173,7 +173,7 @@ export function renderToolbox(el, t) {
     </div>
     ${!shown.length && here.length ? '<div class="empty">Nothing here matches.</div>' : ''}
     ${loose.length ? `<h3 class="tb-h" id="tbloose">${ic('box')}Bought, not put away yet <span class="small faint" style="font-weight:400;margin-left:6px">spare parts on your shopping lists: put them somewhere, or mark them fitted</span></h3>
-      <table class="stable sh-table"><thead><tr><th>Part</th><th class="hide-phone">Car</th><th class="hide-phone">Qty</th><th></th></tr></thead><tbody>${loose.map(p => `<tr data-lp="${esc(p.car)}:${esc(p.id)}">
+      <table class="stable sh-table tb-loose"><thead><tr><th>Part</th><th class="hide-phone">Car</th><th class="hide-phone">Qty</th><th></th></tr></thead><tbody>${loose.map(p => `<tr data-lp="${esc(p.car)}:${esc(p.id)}">
         <td class="name"><b style="font-weight:500">${esc(p.name || '(unnamed)')}</b>${p.pn ? `<div class="small mono">#${esc(p.pn)}</div>` : ''}<span class="small faint phone-only">${esc(p.carName)}</span></td><td class="small hide-phone">${esc(p.carName)}</td><td class="small hide-phone">${esc(String(p.qty || 1))}</td>
         <td class="tb-acts">${L ? `<button class="btn sm" data-a="here">Put in ${esc(L.name)}</button> ` : ''}<button class="btn sm" data-a="fit">Fitted</button></td></tr>`).join('')}</tbody></table>` : ''}
     ${fitted.length ? `<details class="sh-more"><summary class="small">Fitted lately (${fitted.length})</summary>

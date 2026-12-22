@@ -152,6 +152,7 @@ export const I = {
   inspect: '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>',
   wh: '<svg viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   repeat: '<svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12V10a4 4 0 0 1 4-4h12"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v2a4 4 0 0 1-4 4H4"/></svg>',
   snow: '<svg viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/></svg>',
@@ -235,35 +236,100 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   alert('Drag this button to your bookmarks bar, then click it on a product page.');
 });
-// Text boxes keep the height you drag them to. Pages are redrawn all the time (switching tabs, saving, someone else's change
-// syncing in), which used to put a box back to its rows="…" height. A textarea with data-size="<key>" remembers its height per
-// key (localStorage garage:taSize), so every project's Goal box opens at the size you last gave one.
+// Text boxes (request 56): each one is as tall as its text (from its rows="…" up to about half the window) and follows it while you
+// type. Drag its corner and it keeps that height instead, also after the page is redrawn or reopened. Remembered per box *of that
+// record* (localStorage garage:taH: tab + box + record), so stretching one project's Goal doesn't stretch every project's.
+/** after putting text in a box from code (typing does it by itself) */
+export let fitText = () => {};
 function bindTextSizes() {
-  const sizes = store.get('taSize', {});
-  const apply = (ta) => { const px = sizes[ta.dataset.size]; if (px) ta.style.height = px + 'px'; };
-  let drag = null;   // the box the mouse went down on: only a resize the person makes is saved, not a redraw
+  const mine = store.get('taH', {}), set = new WeakMap();   // set = the height we gave a box: any other height is one the person dragged
+  const key = (ta) => {
+    const where = ta.closest('#modal') ? 'modal:' + $('#modal-title').textContent : state.active;
+    return [where, ta.closest('[data-id]')?.dataset.id || '', ta.dataset.size || ta.id || ta.name || ta.dataset.f || ta.dataset.k || ta.dataset.i || ''].join('|');
+  };
+  const put = (ta, px) => { ta.style.height = px + 'px'; set.set(ta, Math.round(ta.getBoundingClientRect().height)); };
+  const fit = (ta) => {
+    if (!ta.isConnected || !ta.offsetWidth) return;   // in a closed section: fitted when it opens (the observer below)
+    const own = mine[key(ta)];
+    if (own) { put(ta, own); return; }
+    const sc = ta.closest('#view-doc, #modal-body, #props, #left'), top = sc?.scrollTop;
+    ta.style.height = '';                              // its rows="…" height
+    const least = ta.offsetHeight, edge = ta.offsetHeight - ta.clientHeight;
+    put(ta, Math.max(least, Math.min(ta.scrollHeight + edge, Math.max(least, Math.round(innerHeight * 0.5)))));
+    if (sc) sc.scrollTop = top;
+  };
+  const wide = new WeakMap();
   const ro = new ResizeObserver((es) => {
-    for (const e of es) {
-      const ta = e.target;
+    for (const { target: ta } of es) {
       if (!ta.isConnected) { ro.unobserve(ta); continue; }
-      if (drag !== ta) continue;
-      const px = Math.round(ta.getBoundingClientRect().height);
-      if (px > 10 && sizes[ta.dataset.size] !== px) { sizes[ta.dataset.size] = px; store.set('taSize', sizes); }
+      const r = ta.getBoundingClientRect(), px = Math.round(r.height), w = Math.round(r.width);
+      if (!w) { wide.delete(ta); continue; }
+      if (wide.get(ta) !== w) { wide.set(ta, w); fit(ta); continue; }   // shown, or the column got wider / narrower
+      if (Math.abs(px - (set.get(ta) ?? px)) < 2) continue;
+      const k = key(ta);
+      delete mine[k]; mine[k] = px;                    // newest last; keep the last 150
+      for (const old of Object.keys(mine).slice(0, -150)) delete mine[old];
+      set.set(ta, px);
+      store.set('taH', mine);
     }
   });
-  document.addEventListener('pointerdown', (e) => { drag = e.target.closest?.('textarea[data-size]') || null; }, true);
-  const seen = new WeakSet();
-  const found = (ta) => { apply(ta); if (!seen.has(ta)) { seen.add(ta); ro.observe(ta); } };
+  fitText = fit;
+  const found = (ta) => { if (!ta.matches('.nb-src')) { fit(ta); ro.observe(ta); } };   // the note's Markdown box fits itself
+  document.addEventListener('input', (e) => { if (e.target.matches?.('textarea:not(.nb-src)')) fit(e.target); }, true);
   new MutationObserver((ms) => {
-    for (const m of ms) for (const n of m.addedNodes) {
+    for (const x of ms) for (const n of x.addedNodes) {
       if (n.nodeType !== 1) continue;
-      if (n.matches('textarea[data-size]')) found(n); else n.querySelectorAll('textarea[data-size]').forEach(found);
+      if (n.matches('textarea')) found(n); else n.querySelectorAll('textarea').forEach(found);
     }
   }).observe(document.body, { childList: true, subtree: true });
-  $$('textarea[data-size]').forEach(found);
 }
+
+// Half-typed forms (request 56): pages are redrawn when you switch tabs or a change syncs in, which used to empty them. A page with
+// something typed in a form that isn't saved yet: short add rows get their text back after the redraw; a bigger form's page is set
+// aside as it is and put back when you return, and isn't redrawn under you.
+const typed = new WeakSet();
+const ADD_ROWS = '#shopadd, #pjadd, #ckadd, #pjshop, .fu-form, .ck-add';
+const OWN_FORM = 'form, #ord-txt, #qc-text';   // boxes outside a form save themselves on change
+function bindDrafts() {
+  const el = $('#view-doc');
+  el.addEventListener('input', (e) => { if (e.target.matches('input, textarea') && e.target.closest(OWN_FORM)) typed.add(e.target); }, true);
+  // being saved: its page may redraw. Refused (a question answered No)? Then it's still a draft
+  el.addEventListener('submit', (e) => {
+    const was = $$('input, textarea', e.target).filter(x => typed.has(x));
+    was.forEach(x => typed.delete(x));
+    setTimeout(() => was.forEach(x => x.isConnected && typed.add(x)));
+  }, true);
+}
+const fieldAt = (x) => { const f = x.closest(ADD_ROWS); return f && x.name ? [f.id ? '#' + f.id : '.' + f.classList[f.classList.length - 1], x.name] : null; };
+/** what's typed and not saved on the page: null, { rows: [[form, name, value]] } or { page: true } (leave it alone) */
+function draftsOn(el) {
+  const xs = $$('input, textarea', el).filter(x => typed.has(x) && !['checkbox', 'radio', 'file'].includes(x.type) && x.value.trim() && x.value !== x.defaultValue);
+  if (!xs.length) return null;
+  const at = xs.map(fieldAt);
+  return at.every(Boolean) ? { rows: xs.map((x, i) => [...at[i], x.value]) } : { page: true };
+}
+function putBack(el, rows) {
+  for (const [form, name, value] of rows || []) {
+    const f = $(form, el), x = f?.elements?.[name];
+    if (!x) continue;
+    x.value = value; typed.add(x);
+    const d = f.closest('details'); if (d) d.open = true;
+  }
+}
+const aside = new Map();   // tab id → { rows | page (a fragment), top, was }
+const tabKey = (t) => { const { node, ...x } = t; return JSON.stringify(x); };
+function setAside() {
+  const t = state.tabs.find(x => x.id === shown), el = $('#view-doc');
+  if (!t || t.type === 'garage') return;
+  const d = draftsOn(el), rec = { top: el.scrollTop, was: tabKey(t), rows: d?.rows };
+  if (d?.page) { rec.page = document.createDocumentFragment(); rec.page.append(...el.childNodes); }
+  aside.set(t.id, rec);
+}
+let shown = null;   // the tab whose page is in #view-doc
+
 async function boot() {
   bindTextSizes();
+  bindDrafts();
   $('#props').innerHTML = `<div class="insp-empty"><span class="spinner"></span> Loading manuals…</div>`;
   [me, garage] = await Promise.all([api('/api/me'), api('/api/garage'), manual.load(), toolbox.load()]);
   toolbox.addEventListener('change', () => refreshToolboxViews());
@@ -400,6 +466,7 @@ export async function switchCar(id, { initial = false } = {}) {
   setTimeout(() => viewer.view('iso'), initial ? 80 : 0);
   state.part = null;
   // tabs are remembered per car
+  aside.clear(); shown = null;
   state.tabs = [{ id: 'garage', type: 'garage', title: '3D Garage' }];
   const saved = store.get('tabs:' + car.id, null);
   state.active = 'garage';
@@ -434,7 +501,7 @@ function refreshAfterChange(remote, quiet = false) {
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox', 'glovebox', 'quotes', 'wear'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && shown === cur.id && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox', 'glovebox', 'quotes', 'wear'].includes(cur.type)) && !editing) redrawDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
@@ -461,7 +528,7 @@ function refreshToolboxViews() {
   const ae = document.activeElement;
   const editing = ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName);
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && ['toolbox', 'project', 'shopping'].includes(cur.type) && !editing) renderDoc(cur);
+  if (cur && ['toolbox', 'project', 'shopping'].includes(cur.type) && !editing) redrawDoc(cur);
   // a tool / part in the Details tab: redraw it unless you're typing in it (the Toolbox page redraws it itself)
   else if (state.prop === 'inspect' && inspector.key?.startsWith('tb:') && !document.activeElement?.closest?.('#props')) renderProps();
 }
@@ -1027,8 +1094,9 @@ function leftSearch(el, q = '') {
       <span class="small" id="scount"></span></div></div>
     <div class="lp-body" id="sres"></div>`;
   const run = debounce(async () => {
-    const v = $('.lp-q', el).value.trim();
     const out = $('#sres', el);
+    if (!out) return;   // you went to another panel meanwhile
+    const v = $('.lp-q', el).value.trim();
     if (v.length < 2) { out.innerHTML = '<div class="empty">Searches the text of every page in this car\'s manuals. Words are prefix-matched (“torq” finds torque).</div>'; return; }
     out.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
     const res = await manual.search(v, $('#sm', el).value);
@@ -1839,12 +1907,14 @@ export function openTab(t) {
     const idx = state.tabs.findIndex(x => x.id === state.active);
     state.tabs.splice(idx + 1, 0, t);
   }
-  showTab(t.id);
+  showTab(t.id, false);
 }
 export function closeTab(id) {
   const i = state.tabs.findIndex(t => t.id === id);
   if (i <= 0) return;
   state.tabs.splice(i, 1);
+  aside.delete(id);
+  if (shown === id) shown = null;
   if (state.active === id) showTab(state.tabs[Math.max(0, i - 1)].id);
   else renderTabs();
 }
@@ -1896,19 +1966,38 @@ export function renderTabs() {
   $('.tab.active', bar)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   persistTabs();
 }
-export function showTab(id) {
+/** `back` = coming back through the tab bar: the page is as you left it (scroll, half-typed forms). Opened from somewhere else, it's
+ *  put back only when nothing new was asked of it (a focus, a draft…) */
+export function showTab(id, back = true) {
   const t = state.tabs.find(x => x.id === id) || state.tabs[0];
+  if (back && shown === t.id && state.active === t.id && t.type !== 'garage' && draftsOn($('#view-doc'))) return;   // a click on the open tab: nothing to do
+  if (shown !== t.id) setAside();
   state.active = t.id;
   $('#view-garage').classList.toggle('active', t.type === 'garage');
   $('#view-doc').classList.toggle('active', t.type !== 'garage');
   if (t.type === 'garage') setTimeout(() => viewer.resize(), 0);
-  else renderDoc(t);
+  else {
+    const rec = aside.get(t.id), same = rec && rec.was === tabKey(t), el = $('#view-doc');
+    aside.delete(t.id);
+    if (rec?.page && same && (back || t.type !== 'quotes')) { el.replaceChildren(rec.page); shown = t.id; }
+    else { renderDoc(t); if (same) putBack(el, rec.rows); }
+    if (same && back) el.scrollTop = rec.top;
+  }
   if (isPhone()) setPane('center');
   renderTabs();
   if (['notes', 'checklists', 'projects'].includes(state.left)) renderLeft();
 }
+/** the open page again after a change: the scroll stays, and what's typed in a form isn't lost */
+export function redrawDoc(t) {
+  const el = $('#view-doc'), d = draftsOn(el), top = el.scrollTop;
+  if (d?.page) return;
+  renderDoc(t);
+  putBack(el, d?.rows);
+  el.scrollTop = top;
+}
 export function renderDoc(t) {
   const el = $('#view-doc');
+  shown = t.id;
   el.scrollTop = 0;
   ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, accounts: renderAccounts, maint: renderMaint, recalls: renderRecalls,
     specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes, wear: renderWear })[t.type](el, t);

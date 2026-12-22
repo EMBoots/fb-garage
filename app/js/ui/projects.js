@@ -167,7 +167,7 @@ export function renderProjects(el, t) {
   const count = (...st) => ws.projects.filter(p => st.includes(stLike(p.status))).length;
   const spentOn = (ps) => ps.reduce((a, p) => a + ws.projectStats(p.id).spent, 0);
   el.innerHTML = `<div class="hist pj-wrap">
-    <h1>Projects · ${esc(car.name)}</h1>
+    <h1>Projects<span class="h-car"> · ${esc(car.name)}</span></h1>
     <div class="shop-summary">
       <div class="stat"><b>${count('active')}</b><span>in progress</span></div>
       <div class="stat"><b>${count('planned', 'idea')}</b><span>planned & ideas</span></div>

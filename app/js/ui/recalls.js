@@ -1,6 +1,6 @@
 // recalls: split out of main.js (owner request 38); shared helpers and state come from main.js
 import { rankParts } from '../parts.js';
-import { $, $$, api, canEdit, car, carChanged, carParts, chip, esc, extLink, h, me, openTab, pname, renderDoc, selectPart, state, toast, ws } from '../main.js';
+import { $, $$, api, canEdit, car, carChanged, carParts, chip, esc, extLink, h, me, openTab, pname, redrawDoc, selectPart, state, toast, ws } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 
 // ---------------------------------------------------------------- Safety recalls (NHTSA, owner request 37)
@@ -19,7 +19,7 @@ export async function loadRecalls(force = false) {
   if (RECALLS.car !== id) return;
   RECALLS.loading = false;
   const cur = state.tabs.find(t => t.id === state.active);
-  if (cur?.type === 'recalls') renderDoc(cur);
+  if (cur?.type === 'recalls') redrawDoc(cur);
 }
 function recallState(r) { return car.recalls?.[r.id]?.st || 'open'; }
 export function openRecallCount() { return RECALLS.car === car?.id && RECALLS.data ? RECALLS.data.recalls.filter(r => recallState(r) === 'open').length : null; }
@@ -31,7 +31,7 @@ export function setRecall(r, st, extra = {}) {
   else car.recalls[r.id] = { st, at: new Date().toISOString(), by: me.user, ...extra };
   carChanged();
   const cur = state.tabs.find(t => t.id === state.active);
-  if (cur?.type === 'recalls') renderDoc(cur);
+  if (cur?.type === 'recalls') redrawDoc(cur);
 }
 const rcTitle = (c) => String(c || 'Recall').toLowerCase().replace(/\s*:\s*/g, ' › ').replace(/^./, m => m.toUpperCase());
 function recallPart(r) { return rankParts(carParts(), { type: r.component.replace(/[:,]/g, ' '), text: r.summary }, pname, 1)[0] || null; }
@@ -43,7 +43,7 @@ export function renderRecalls(el, t) {
   const n = (st) => list.filter(r => recallState(r) === st).length;
   const vin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(String(car.vin || '').trim()) ? String(car.vin).trim().toUpperCase() : '';
   el.innerHTML = `<div class="hist recalls">
-    <h1>Safety recalls · ${esc(car.name)}</h1>
+    <h1>Safety recalls<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small">Recalls NHTSA lists for every <b>${esc(q ? `${q.year} ${q.make} ${q.model}` : `${car.year ?? ''} ${car.make ?? ''} ${car.model ?? ''}`)}</b>. Not all of them may cover this exact car (engine, build plant, build dates), and some may already be done.
       ${vin ? `To see which are still open on this VIN, <a href="${extLink('https://www.nhtsa.gov/recalls?vin=' + vin)}" target="_blank" rel="noopener">check ${esc(vin)} on nhtsa.gov ↗</a> or ask a dealer. Recall repairs are free at a dealer.` : 'Add the VIN in Car settings to check which are still open on this car at nhtsa.gov. Recall repairs are free at a dealer.'}</p>
     ${RECALLS.loading ? '<p><span class="spinner"></span> Asking NHTSA…</p>' : RECALLS.err ? `<p class="small" style="color:var(--red)">${esc(RECALLS.err)}</p><button class="btn sm" id="rc-retry">Try again</button>` : `

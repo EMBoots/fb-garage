@@ -227,7 +227,8 @@ def _car_text(car, ws):
     """Part numbers seen on a car (shopping list, history, specs), for "also fits" hints."""
     bits = [x.get("pn") for x in ws.get("shopping") or [] if isinstance(x, dict)]
     bits += [f"{x.get('title', '')} {x.get('notes', '')}" for x in ws.get("history") or [] if isinstance(x, dict)]
-    bits += [v.get("v") for v in (car.get("specs") or {}).values() if isinstance(v, dict)]
+    specs = car.get("specs") if isinstance(car.get("specs"), dict) else {}
+    bits += [v.get("v") for v in specs.values() if isinstance(v, dict)]
     return " " + " ".join(re.sub(r"[^A-Z0-9 ]", "", str(b or "").upper()) for b in bits) + " "
 
 
@@ -252,6 +253,8 @@ def parts_for(user):
         for s in wss[cid].get("shopping") or []:
             if not isinstance(s, dict) or not isinstance(s.get("id"), str):
                 continue
+            if any(not isinstance(s.get(k) or [], list) for k in ("owners", "fits")) or not isinstance(s.get("place") or "", str):
+                continue   # saved before clean_workspace checked it: one odd record mustn't empty everyone's toolbox
             co = user in (s.get("owners") or [])
             spare, loose = is_spare(s), _loose(s)
             fitted = s.get("status") == "have" and s.get("kind") != "tool" and s.get("fitted") and str(s["fitted"]) >= cutoff

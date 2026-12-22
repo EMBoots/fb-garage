@@ -84,7 +84,7 @@ export function renderGlovebox(el, t) {
   const groups = GROUPS.map(([name, kinds]) => [name, ws.glovebox.filter(x => kinds.includes(x.kind in GB_KINDS ? x.kind : 'other'))])
     .filter(([, list]) => list.length);
   el.innerHTML = `<div class="hist glovebox">
-    <h1>Glovebox · ${esc(car.name)}</h1>
+    <h1>Glovebox<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small faint">The stuff that usually lives in the glovebox next to the owner's manual: codes, paperwork and the little how-tos you
       only need once a year. Fluids, tire sizes and part numbers are in <a href="#" id="gb-specs">Quick specs</a>.</p>
     ${groups.length ? groups.map(([name, list]) => `<h3 class="tb-h">${esc(name)}</h3><div class="gb-grid">${list.map(x => GB.edit === x.id && !ro ? formHtml(x) : cardHtml(x, ro)).join('')}</div>`).join('')

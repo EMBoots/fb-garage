@@ -357,7 +357,7 @@ def status(item, ws, car, now=None):
             due = _add_months(date.fromisoformat(last["date"][:10]), months)
             due_date = due.isoformat()
             left_days = math.floor((datetime(due.year, due.month, due.day, 12) - now).total_seconds() / 86400 + 0.5)
-        except ValueError:
+        except (ValueError, OverflowError):   # not a date, or 999999 months
             pass
     soon_mi = max(300, int(miles * 0.1 + 0.5)) if miles else 0
     if not last or (due_mi is None and due_date is None):

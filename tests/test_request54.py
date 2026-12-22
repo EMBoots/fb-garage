@@ -24,7 +24,7 @@ class Libs(unittest.TestCase):
         self.assertEqual(url, "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js")
         self.assertTrue(local.startswith(libs.folder()) and not fonts)
         self.assertTrue(libs.resolve("/lib/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz")[1].endswith("eng.traineddata.gz"))
-        _, url, fonts = libs.resolve("/lib/fonts.css", "family=Inter:wght@400;500;600&display=swap")
+        _, url, fonts = libs.resolve("/lib/fonts.css", libs.FONTS)
         self.assertTrue(fonts and url.startswith("https://fonts.googleapis.com/"))
         for bad in ("/lib/npm/three@0.161.0/build/three.module.js", "/lib/npm/left-pad@1.0.0/index.js", "/lib/npm/three@0.160.0/../../x.js",
                     "/lib/npm/three@0.160.0//x.js", "/lib/npm/three@0.160.0/", "/lib/other/x.js", "/lib/gstatic/..%2fx"):

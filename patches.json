@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-22-text-boxes-phone-security",
+    "date": "2026-12-22",
+    "text": "Text boxes finally behave. They grow with whatever you're typing, stay the size you drag them to, and if you flip to another tab halfway through filling something out it'll still be there when you come back. Also went back through everything on the phone so it's a lot less cramped and clunky. And I spent some time trying to break into Peeg again, found a few things and locked them down."
+  },
+  {
     "id": "2026-12-21-cores-warranty-wear",
     "date": "2026-12-21",
     "text": "Receipts and RockAuto orders now match up with what's already on your shopping list, so you won't end up with the same thing on there twice, and there's a merge button for the ones that already are. There's a Cores tab that keeps track of the deposits you still need to get back. You can put a warranty on a part and Peeg will tell you if you go to buy it again while it's still covered. New wear log for pads and tires that guesses about when they'll be done. If you fat finger the mileage it'll ask you about it first, and I'll bug you here for your odometer if it hasn't changed in a month (you can turn that off). Search finds a lot more stuff now too."

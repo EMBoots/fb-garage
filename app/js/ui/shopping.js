@@ -53,6 +53,7 @@ export function openShopping(opts = {}) {
     if (t) { t.draftPart = opts.prefill.part || ''; if (state.active === 'shopping') renderDoc(t); }
     const f = $('#shopadd');
     if (!f) return;
+    $('.shop-list')?.classList.add('show-add');
     f.name.value = opts.prefill.name || '';
     f.name.focus();
   }, 30);
@@ -236,7 +237,7 @@ const shopViews = (t) => {
 };
 export function renderShopping(el, t) {
   if (t.view === 'orders' || t.view === 'cores') {
-    (t.view === 'orders' ? renderOrders : renderCores)(el, t, `<h1>Shopping list · ${esc(car.name)}</h1>${shopViews(t)}`, () => renderShopping(el, t));
+    (t.view === 'orders' ? renderOrders : renderCores)(el, t, `<h1>Shopping list<span class="h-car"> · ${esc(car.name)}</span></h1>${shopViews(t)}`, () => renderShopping(el, t));
     $$('.shop-views [data-view]', el).forEach(b => b.onclick = () => { t.view = b.dataset.view; renderShopping(el, t); });
     return;
   }
@@ -257,8 +258,8 @@ export function renderShopping(el, t) {
   const pjChips = ws.projects.filter(p => pjCount[p.id]).sort((a, b) => a.title.localeCompare(b.title));
   const dups = canEdit() ? dupPairs().length : 0;
   const pjNames = [...pjOn].map(id => (id === 'none' ? 'not on a project' : ws.project(id)?.title || '')).filter(Boolean);
-  el.innerHTML = `<div class="shop">
-    <h1>Shopping list · ${esc(car.name)}${pjNames.length ? `<span class="shop-pjh"> · ${pjNames.map(esc).join(', ')}</span>` : ''}</h1>
+  el.innerHTML = `<div class="shop shop-list${t.show ? ' show-' + t.show : ''}">
+    <h1>Shopping list<span class="h-car"> · ${esc(car.name)}</span>${pjNames.length ? `<span class="shop-pjh"> · ${pjNames.map(esc).join(', ')}</span>` : ''}</h1>
     ${shopViews(t)}
     <div class="shop-summary">
       <div class="stat"><b>${need.length}</b><span>to buy</span></div>
@@ -266,6 +267,7 @@ export function renderShopping(el, t) {
       <div class="stat"><b>${base.filter(s => s.status === 'ordered').length}</b><span>ordered</span></div>
       <div class="stat total"><b>${fmtMoney(sum(bought))}</b><span>spent / ordered</span>${spentSplit(bought.map(s => [s.buyer, money(s.price) * (s.qty || 1)]))}</div>
     </div>
+    <div class="shop-ph"><button class="btn${t.show === 'add' ? ' primary' : ''}" data-show="add">${I.plus}Add an item</button><button class="btn${t.show === 'find' ? ' primary' : ''}" data-show="find">${I.search}Find parts</button></div>
     <div class="shop-tools">
       <div><h4>Find parts & tools</h4>
         <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench, or paste a product link" style="flex:1"></div>
@@ -284,7 +286,7 @@ export function renderShopping(el, t) {
       <button class="btn primary">Add</button>
       <div class="shop-look hidden" id="sa-look"></div>
     </form>
-    <div class="filters">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}
+    <div class="filters"><div class="f-chips">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}</div>
       <span class="spacer"></span>${canEdit() ? `<button class="btn sm" id="screceipt" title="A photo, PDF or the text of a store receipt → Have it items with prices">${I.receipt} Scan a receipt</button>` : ''}${dups ? `<button class="btn sm" id="dups" title="Things that look like they're on the list twice">${I.copy} Merge duplicates <span class="badge">${dups}</span></button>` : ''}<button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
       <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
@@ -294,6 +296,9 @@ export function renderShopping(el, t) {
     <div class="tbl-wrap"><table class="stable shop-table"><thead><tr><th>Item</th><th>Type</th><th>For</th><th>Source</th><th>Price</th><th>Qty</th><th>Status${shared ? ' / bought by' : ''}</th><th></th></tr></thead><tbody id="sbody"></tbody></table></div>
     ${items.length ? '' : '<div class="empty">Nothing here yet.</div>'}</div>`;
   $$('.shop-views [data-view]', el).forEach(b => b.onclick = () => { t.view = b.dataset.view; renderShopping(el, t); });
+  // phones: the add form and the store search open from a button, so the list itself comes first
+  const reveal = (what) => { t.show = what; const box = $('.shop-list', el); if (!box) return; box.classList.remove('show-add', 'show-find'); if (what) box.classList.add('show-' + what); $$('[data-show]', box).forEach(b => b.classList.toggle('primary', b.dataset.show === what)); };
+  $$('[data-show]', el).forEach(b => b.onclick = () => { reveal(t.show === b.dataset.show ? '' : b.dataset.show); if (t.show) $(t.show === 'add' ? '#shopadd [name=name]' : '#fq', el).focus(); });
   const fq = () => $('#fq', el).value.trim();
   const form = $('#shopadd', el), look = $('#sa-look', el);
   const picker = partPicker({ value: t.draftPart || '', onChange: (id) => { t.draftPart = id; } });
@@ -310,7 +315,7 @@ export function renderShopping(el, t) {
     if (f.parts[0] && picker.value === (auto.part || '')) { picker.value = f.parts[0]; auto.part = f.parts[0]; t.draftPart = f.parts[0]; }
     extra = { pn: f.pn, img: f.img, notes: f.notes, source: f.source, url: f.url, from: form.url.value.trim() };
     form.url.value = f.url; extra.from = f.url;
-    const chips = f.parts.map(id => `<button type="button" class="btn sm ${id === picker.value ? 'primary' : ''}" data-pp="${id}">${esc(pname(id))}</button>`).join('');
+    const chips = f.parts.map(id => `<button type="button" class="btn sm ${id === picker.value ? 'primary' : ''}" data-pp="${esc(id)}">${esc(pname(id))}</button>`).join('');
     $('#sa-parts', look) && ($('#sa-parts', look).innerHTML = chips ? `<span class="faint">For part:</span> ${chips}` : '');
     $$('[data-pp]', look).forEach(b => b.onclick = () => { picker.value = b.dataset.pp; t.draftPart = b.dataset.pp; apply(f); });
   };
@@ -344,7 +349,7 @@ export function renderShopping(el, t) {
   };
   form.url.addEventListener('paste', () => setTimeout(() => isLink(form.url.value) && lookup(form.url.value.trim())));
   form.url.addEventListener('change', () => { if (isLink(form.url.value) && form.url.value.trim() !== extra?.from) lookup(form.url.value.trim()); });
-  const linkFromFind = () => { form.url.value = fq(); $('#fq', el).value = ''; lookup(form.url.value); form.name.focus(); };
+  const linkFromFind = () => { reveal('add'); form.url.value = fq(); $('#fq', el).value = ''; lookup(form.url.value); form.name.focus(); };
   $('#fq', el).addEventListener('paste', () => setTimeout(() => isLink(fq()) && linkFromFind()));
   $('#f-ra', el).onclick = () => (isLink(fq()) ? linkFromFind() : openFinder({ q: fq() }));
   $('#f-az', el).onclick = () => window.open(amazonUrl(fq() ? carQuery(fq()) : carQuery('parts')), '_blank', 'noopener');
@@ -378,15 +383,15 @@ export function renderShopping(el, t) {
   };
   const tb = $('#sbody', el);
   for (const s of items) {
-    const tr = h(`<tr class="${esc(s.status)}" data-id="${esc(s.id)}">
-      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${jobNote(s, s.img ? 42 : 6)}${careNote(s, s.img ? 42 : 6)}${s.receipt?.id ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="${esc(fileUrl(s.receipt.view || s.receipt.id))}" target="_blank" rel="noopener">${ic('receipt')}Receipt${s.store || s.source ? ' · ' + esc(s.store || s.source) : ''}${s.bought ? ' · ' + esc(s.bought) : ''}</a></div>` : ''}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
-      <td data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-      <td class="for" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
-      <td data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
+    const tr = h(`<tr class="${esc(s.status)}${t.openRows?.includes(s.id) ? ' open' : ''}" data-id="${esc(s.id)}">
+      <td class="name"><div>${s.img ? `<img src="${esc(s.img)}" referrerpolicy="no-referrer" alt="">` : ''}<input value="${esc(s.name)}"><button type="button" class="hbtn row-more" title="More about it: type, car part, link, store search…">${I.chev}</button></div>${s.pn ? `<div class="small mono" style="padding-left:${s.img ? 42 : 6}px">#${esc(s.pn)}</div>` : ''}${s.notes ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px">${esc(s.notes)}</div>` : ''}${toolNote(s, s.img ? 42 : 6)}${shelfNote(s, s.img ? 42 : 6)}${ownNote(s, s.img ? 42 : 6)}${jobNote(s, s.img ? 42 : 6)}${careNote(s, s.img ? 42 : 6)}${s.receipt?.id ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="${esc(fileUrl(s.receipt.view || s.receipt.id))}" target="_blank" rel="noopener">${ic('receipt')}Receipt${s.store || s.source ? ' · ' + esc(s.store || s.source) : ''}${s.bought ? ' · ' + esc(s.bought) : ''}</a></div>` : ''}${s.more && s.status === 'need' ? `<div class="small faint" style="padding-left:${s.img ? 42 : 6}px">${ic('repeat')}More of one you already have</div>` : ''}${s.project && ws.project(s.project) ? `<div class="small" style="padding-left:${s.img ? 42 : 6}px"><a href="#" data-openpj="${esc(s.project)}">${ic('projects')}${esc(ws.project(s.project).title)}</a></div>` : ''}</td>
+      <td class="xt" data-l="Type"><select data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
+      <td class="for xt" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
+      <td class="xt" data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
       <td data-l="Price"><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
       <td data-l="Qty"><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
       <td data-l="Status"><select data-k="status"><option value="need">To buy</option><option value="ordered">Ordered</option><option value="have">Have it</option></select>${shared && s.status !== 'need' ? `<div class="buyer">${buyerSel(s.buyer || '', 'data-k="buyer" title="Who bought it"')}</div>` : ''}</td>
-      <td style="white-space:nowrap">
+      <td class="xt acts" style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
         <a class="btn sm" href="${amazonUrl(s.kind === 'tool' ? s.name : carQuery(s.name))}" target="_blank" rel="noopener" title="Search Amazon">AZ ↗</a>
         ${s.status !== 'need' ? `<button class="btn sm" data-a="more" title="Need more of it: adds it again as a new item to buy (its own status, qty and price)">${I.repeat}Order more</button>` : ''}
@@ -394,6 +399,7 @@ export function renderShopping(el, t) {
         <button class="hbtn${(s.owners || []).length ? ' on' : ''}" data-a="own" title="Owned together with someone / whose garage it's kept in">${I.people}</button>
         ${s.url ? `<button class="hbtn" data-a="unlink" title="Change link">${I.pencil}</button>` : ''}
         <button class="hbtn" data-a="del" title="Remove">✕</button></td></tr>`);
+    $('.row-more', tr).onclick = () => { t.openRows = tr.classList.toggle('open') ? [...(t.openRows || []), s.id] : (t.openRows || []).filter(x => x !== s.id); };
     $('[data-k=kind]', tr).value = s.kind;
     $('[data-k=status]', tr).value = s.status;
     $('td.name input', tr).onchange = (e) => ws.updateShop(s.id, { name: e.target.value });

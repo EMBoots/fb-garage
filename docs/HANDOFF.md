@@ -284,6 +284,14 @@ by Peeg, `libs.py`). No build step.
     shopping items / tools / maintenance / torque / orders, the receipt table fits the window, note history's Restore hidden on Now.
     Fixed on the way (all from request 54): receipt lines like OFF-ROAD LIGHT BAR / OIL CHANGE KIT / IGNITION POINTS / CORE RETURN misread,
     and the list not showing what a receipt added until it was opened again (§2, §5, §7).
+56. **"Get some testing going of the text boxes alongside mobile scaling … a bit buggy with going back to their original size when tabbing
+    over"**, then **"a pen test … it has been a while"** (Dec 2026). Text boxes are as tall as their text and keep a dragged height; half-typed
+    forms and the scroll position survive a tab switch; a second pass over the phone layout (§7 Text boxes, Styling). The pen test (570
+    checks on a scratch copy + every page opened on two cars full of hostile text) found and fixed, none of it usable without an account
+    except the fonts: a manual's page served without its sandbox at `/%6d/…`, files of a neighbouring manual folder, one person's odd record
+    or car name breaking other people's toolbox / car list, calendar feed lines added by a car's editor and a date that broke the feed,
+    `/lib/` keeping any Google font a stranger asked for, no limit on guessing the current password, a damaged import leaving half a car,
+    an unescaped part id on the history page, an impossible date stopping the Maintenance page (§6 Security headers and limits).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -396,7 +404,9 @@ by Peeg, `libs.py`). No build step.
 | **Wear log** (request 55; Quick items, tab `wear`): pads / tread / rotors per corner, miles left + month, own limits | done (scratch server, light theme, 375 px) |
 | **Odometer check** (request 55): asks before saving an implausible reading, puts the mileage back on delete, forward again on Undo | done (scratch server: fill-ups and jobs; unit tests for Discord's side) |
 | **Mileage check-in on Discord** (request 55): asks a car's owner for the odometer after a month without a change | done against the stand-in (unit tests; the dialog's checkbox); **not yet against the real Discord** |
-| Automated tests | `tests/` (131, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
+| **Text boxes + phone layout, second pass** (request 56): boxes fit their text, dragged heights kept, half-typed forms kept over a tab switch; phone cards, chip rows, fields | done (scratch server, 375 px, desktop with both panels). **Not yet on a real phone** |
+| **Pen test** (request 56) | done: 570 checks, 0 open; repeat after changes to auth, sharing, imports or public addresses (§13) |
+| Automated tests | `tests/` (146, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
 
@@ -1177,6 +1187,16 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
   skipped for an address the account signed in from before (`store.known_ip`, from the sign-in log), so guessing a friend's password can't
   lock them out. Connections idle for 120 s are dropped (`Handler.timeout`); a negative Content-Length is a 400.
 - `GET /api/manuals/uploads` lists your own jobs (all of them for admins).
+- **What gets saved is checked on the way in** (request 56): `store.clean_workspace` (collections must be lists, else 400; wrong kinds of
+  values in the known list / object / text fields are emptied) and `store.clean_car`; `too_deep` refuses JSON nested past 60. The server walks
+  every car for other people's spare parts, calendars and reminders, so one bad record used to be everyone's error. A new list or object
+  field in a record goes in `REC_LISTS` / `REC_DICTS` (`REC_ROWS` / `REC_NAMES` for what's in the list).
+- Calendar feed text can't end its line (`calfeed._esc`, `_uid`), dates outside 1950-2150 are skipped, a car that fails is left out.
+- `/lib/` (public): only the one stylesheet the pages use (`libs.FONTS`; change it together with the `<link>`s, a test checks) and the font
+  files in it; another package file that isn't kept yet is only fetched for a signed-in browser.
+- `is_public` also refuses IPv6 addresses that wrap a private IPv4 one (6to4, Teredo, NAT64). Changing your password is throttled per account.
+- `/m/` is recognised after decoding (`/%6d/…` too), and a manual's files must be inside its own folder.
+- A failed import takes its half-made car away again (`store.forget_new_car`).
 
 | Method | Path | Notes |
 |---|---|---|
@@ -1426,9 +1446,11 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   (slide in, staggered in the order they came off the shoe; the result fades in after them). Bet in localStorage `bjBet`; chips 5 / 25 /
   100 / 500 / ½ / All in. The claim button counts down every second (`drawFun.timer`). CSS `.bj-*` (felt, cards and paper are fixed
   colours like the post-its) and `.fun`; the Leaderboard table `.bj-board` (your row `.me`) under the controls; phone sizes in the 760 px media query; `prefers-reduced-motion` turns the animations off.
-- Text box sizes: `bindTextSizes()` (boot): a `textarea[data-size=<key>]` keeps the height you drag it to (localStorage `taSize`, per key:
-  `pj-goal`, `h-notes`, `h-scan`, `dg-notes`, `dg-sym`), re-applied by a MutationObserver whenever a page redraws. Only drags are saved
-  (the ResizeObserver only records the box the pointer went down on). Give new resizable text boxes a `data-size` too.
+- Text boxes (request 56): `bindTextSizes()` (boot) makes every textarea (not the note page's `.nb-src`, which fits itself) as tall as its
+  text, from its `rows` up to about half the window, while typing too. A height dragged by hand is kept per tab + record + box (localStorage
+  `taH`, last 150; `data-size=<key>` names a box the automatic key can't tell apart). Code that puts text in a box calls `fitText(el)` after.
+- Redrawing a page (request 56): use `redrawDoc(t)`, not `renderDoc`, when a page redraws itself: it puts back the scroll position and what
+  was typed in an add row or form that isn't saved yet (`bindDrafts`, `ADD_ROWS`; `OWN_FORM` = forms that keep their own draft).
 - Toolbox: left tab `toolbox` (`leftToolbox` → `leftToolboxTree`), doc tab type `toolbox` (`openToolbox`, `renderToolbox`; request 40
   layout above), Garage › Toolbox. `toolNote(s)` on shopping rows of kind Tool ("In your toolbox" / "you already have …", with the toolbox icon).
   Part tab tool chips show owned tools as "✓ name" (click → toolbox); "+ Add these tools to list" skips them. Project page: Tools section
@@ -1834,6 +1856,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 
 - **`node --check file.js` treats a browser module as a script** and missed a `const` declared twice (request 55: a comment had swallowed a
   closing brace), which stops the whole app from loading. Use `node --input-type=module --check < file`, then load the page.
+- **A script that clicks every button in the browser pane opens real save windows** on the owner's screen (the spending report's CSV,
+  request 56). Before such a sweep: make `HTMLAnchorElement.prototype.click` and file inputs' `click` / `showPicker` do nothing, and skip
+  buttons that export, download or pick files.
 
 ## 12. Roadmap / ideas (not started unless noted)
 0. **Hosting it as a website** – done: deployed on the owner's NAS (Portainer stack, GHCR image, Cloudflare Tunnel → garage.frankbrown.it;

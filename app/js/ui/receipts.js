@@ -2,7 +2,7 @@
 // Harbor Freight… receipt → its lines → you check them → Have it items with the price, the store and the day, or a To buy / Ordered
 // item on the list marked Have it instead. Lines are matched to what's on the list already (ui/match.js), items in hand too, so
 // nothing goes on it twice. The receipt itself is kept in the car's files (item.receipt = { id, thumb, view, name }).
-import { $, $$, canEdit, closeModal, esc, fmtMoney, money, openModal, toast, ws } from '../main.js';
+import { $, $$, canEdit, closeModal, esc, fitText, fmtMoney, money, openModal, toast, ws } from '../main.js';
 import { openShopping } from './shopping.js';
 import { readDocument } from '../scan.js';
 import { fileTexts } from './orders.js';
@@ -115,6 +115,7 @@ export function openReceipt() {
         text = R.made.pages.join('\n');
       } else text = (await fileTexts(f, st)).join('\n');
       $('#rctext').value = text;
+      fitText($('#rctext'));
       st('');
       form(parseReceipt(text));
     } catch (err) { st(`Couldn't read it: ${err.message}`); }

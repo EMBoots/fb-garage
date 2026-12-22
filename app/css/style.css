@@ -171,6 +171,8 @@ body.right-off #right, body.right-off .split[data-split=right] { display: none; 
 .field, .lp-head input, .lp-head select { width: 100%; height: 20px; border-radius: 3px; border: 1px solid var(--field-b); background: var(--field); padding: 0 6px; outline: none; font-size: 11.5px; }
 .field:focus, textarea:focus, .lp-head input:focus { border-color: var(--blue); outline: none; }
 select.field { padding: 0 3px; }
+/* text boxes: every one the same; bindTextSizes (main.js) makes them as tall as their text */
+textarea.field { height: auto; min-height: 34px; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; color: var(--text); overflow: auto; }
 .ol-row { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px 0 calc(6px + var(--d, 0) * 14px); cursor: pointer; white-space: nowrap; color: var(--text); }
 .ol-row:hover { background: var(--row-h); }
 .ol-row.sel { background: var(--sel-row); }
@@ -516,7 +518,6 @@ select.field { padding: 0 3px; }
 /* troubleshooting (renderDiag): flowchart left, selected box + suspect list right */
 .ck.dg { max-width: 1500px; }
 .dg-sym { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); margin: 10px 0 8px; }
-.dg textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; color: var(--text); }
 .dg-wrap { display: flex; gap: 14px; align-items: flex-start; margin-top: 12px; }
 .dg-flow { flex: 1; min-width: 0; overflow: auto; max-height: calc(100vh - 230px); padding: 8px 4px 16px; background: var(--sub); border: 1px solid var(--line); border-radius: 4px; }
 .dg-side { width: 330px; flex: none; display: flex; flex-direction: column; gap: 4px; }
@@ -757,7 +758,6 @@ table.cmp td { vertical-align: top; }
 /* .hlab: looks like a label but isn't one (a <label> around the parts chips "clicks" the first chip's ✕ when you click beside them) */
 .hform label, .hform .hlab { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); }
 .hform label.hfull, .hform .hlab.hfull { width: 100%; }
-.hform textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; }
 .timeline { position: relative; padding-left: 18px; }
 .timeline::before { content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--line); }
 .tl-year { position: relative; z-index: 1; display: table; font-weight: 600; color: var(--text2); margin: 12px 0 6px -18px; padding: 2px 6px 2px 0; font-size: 12px; background: var(--area); }   /* covers the timeline line where it passes the year */
@@ -906,7 +906,6 @@ table.cmp td { vertical-align: top; }
 .pj .title:hover, .pj .title:focus { border-color: var(--field-b); background: var(--field); }
 .pj-fields { display: grid; grid-template-columns: repeat(4, minmax(110px, 1fr)); gap: 6px 10px; margin: 10px 0 8px; }
 .pj-fields label, .pj-goal { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); }
-.pj textarea.field { height: auto; padding: 5px 6px; resize: vertical; font-size: 12px; line-height: 1.4; color: var(--text); }
 .pj-sec { margin-top: 16px; }
 .pj-sec-h { display: flex; align-items: center; gap: 6px; font-weight: 500; padding-bottom: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; min-height: 26px; }
 .pj-sec-h .field { width: auto; max-width: 220px; }
@@ -1117,19 +1116,25 @@ table.cmp td { vertical-align: top; }
 }
 /* touch screens: bigger targets, 16 px text in fields (stops phones zooming in on focus) */
 @media (pointer: coarse) {
-  .btn { min-height: 30px; }
-  .btn.sm { min-height: 26px; }
-  .grp button { min-height: 28px; }
-  .field, .lp-head input, .lp-head select, .shop-add input, .shop-add select, .tb-add input, .stable input, .stable select, .ppick-in, .chip-input, .tb-search input { height: 34px; font-size: 16px; }
-  textarea, .ck-item .txt { font-size: 16px; }
-  .ol-row { height: 34px; }
+  .btn { min-height: 38px; padding: 0 12px; }
+  .btn.sm { min-height: 34px; padding: 0 10px; font-size: 12px; }
+  .grp button { min-height: 36px; }
+  .hbtn { min-height: 34px; min-width: 34px; padding: 5px 9px; }
+  /* every field the same height, whatever its page sets (:where keeps this easy to override) */
+  :where(input:not([type=checkbox], [type=radio], [type=range], [type=file], .title, .nb-title, .sp-lab, .gb-title), select) { min-height: 36px; }
+  input:not([type=checkbox], [type=radio]), select, textarea, textarea.field { font-size: 16px; }
+  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; flex: none; }
+  .ck-item .txt { font-size: 16px; }
+  .ol-row { height: 36px; }
   .li { padding: 8px 10px; }
   .tree .tn { padding: 6px; }
   .mp-item { padding: 10px 12px; }
   .ppick-it, .dd-item { padding: 9px 8px; }
-  .hbtn { padding: 5px 9px; }
+  .ppick.adder { width: 170px; }
   .ck-item .tools { opacity: 1; }
   .doc-crumbs a { display: inline-block; padding: 3px 0; }
+  .chip-x button, .chip-x .x { min-width: 24px; min-height: 24px; }
+  .pj-exp { width: 34px; }
 }
 
 /* shared cars: who spent what (under a "total spent"), who bought an item; shared tools */
@@ -1394,8 +1399,8 @@ table.sp-mini td:last-child { text-align: right; }
 .qi-b { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 4px; }
 .qi-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; cursor: pointer; padding: 1px 0; }
 .qi-row:hover > span:first-child { text-decoration: underline; }
-.qi-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qi-v { color: var(--text2); white-space: nowrap; flex: none; }
+.qi-row > span:first-child { min-width: 72px; flex: 1 1 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-v { color: var(--text2); text-align: right; flex: 0 1 auto; }
 .qi-v.bad { color: var(--red); font-weight: 600; }
 .qi-v.warn { color: var(--orange-t); font-weight: 600; }
 .qi-sub { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
@@ -1840,7 +1845,6 @@ input.qc-t { font-weight: 600; }
 .ord-fields.two { grid-template-columns: 1fr 1fr; }
 .ord-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: var(--text3); min-width: 0; }
 .ord-fields .field { width: 100%; }
-.ord-fields textarea { resize: vertical; }
 .ord-edit td.name input { font-weight: 400; border-color: var(--field-b); background: var(--field); }
 .ord-unread { margin: 0 0 8px; color: var(--text2); }
 .ord-unread .mono { font-size: 10.5px; color: var(--text3); white-space: pre-wrap; }
@@ -1950,3 +1954,101 @@ input.qc-t { font-weight: 600; }
 .sl.phone .sl-row { min-height: 42px; }
 .sl.phone .sl-in input { height: 36px; font-size: 16px; }
 .sl.phone .sl-x { display: inline-flex; height: 32px; }
+
+/* ---------- phone layout, second pass (request 56) */
+.f-chips { display: contents; }
+.shop-ph, .row-more { display: none; }
+.ck-meta { margin-top: 6px; }
+.ck-meta .field { width: auto; max-width: 200px; }
+.ck-add .field, .ck-add .btn { height: 24px; }
+@container doc (max-width: 760px) {
+  /* a shopping row: name, then price / qty / status; the arrow opens the rest */
+  .shop-table tr { grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1.2fr); }
+  .shop-table td.name > div:first-child { display: flex; align-items: center; gap: 4px; }
+  .shop-table td.name input { flex: 1; min-width: 0; }
+  .shop-table .row-more { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 30px; }
+  .shop-table .row-more svg { transition: transform .12s; }
+  .shop-table tr.open .row-more svg { transform: rotate(180deg); }
+  .shop-table tr:not(.open) > td.xt { display: none; }
+  .shop-table td[data-l]:not(.xt) { order: 1; }
+  .shop-table td.xt { order: 2; }
+  .shop-table td.xt.acts { order: 3; display: flex; flex-wrap: wrap; gap: 4px; }
+  .shop-table tr:not(.open) > td.xt.acts { display: none; }
+  .shop-table td.for .ppick { flex: 1 1 0; width: auto; }
+  .shop-table td select, .shop-table td input[data-k] { width: 100% !important; }
+  .shop-table td[data-l="Type"] { grid-column: 1 / span 1; }
+  .shop-table td[data-l="Link"] { grid-column: 2 / -1; }
+}
+@container doc (max-width: 620px) {
+  /* a project page between two open side panels, or on a phone */
+  .pj-fields { grid-template-columns: 1fr 1fr; }
+  .pj-sec-h { flex-wrap: wrap; }
+  .mt-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mt-table td.name { grid-column: 1 / span 2; }
+  .mt-table td:nth-child(5) { grid-column: 3; grid-row: 1; text-align: right; }
+  .mt-table td:last-child { padding-top: 4px; }
+  /* fill-ups: the date and buttons on top, the numbers three across */
+  .fu-table thead { display: none; }
+  .fu-table, .fu-table tbody, .fu-table td { display: block; }
+  .fu-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  .fu-table td { border: 0; padding: 0; white-space: normal; }
+  .fu-table td.name { grid-column: 1 / span 2; font-weight: 500; align-self: center; }
+  .fu-table td:last-child { grid-column: 3; grid-row: 1; }
+  .fu-table td.wide { grid-column: 1 / -1; }
+  .fu-table td.wide:empty { display: none; }
+  .fu-table td[data-l]::before { content: attr(data-l); display: block; font-size: 10px; color: var(--text3); font-weight: 400; }
+  .fu-table tr:hover td { background: none; }
+}
+@media (max-width: 760px) {
+  .h-car { display: none; }
+  .shop h1, .hist h1 { font-size: 18px; margin-bottom: 0; }
+  .tab { flex: none; min-width: 0; max-width: 170px; padding: 0 4px 0 10px; }
+  .tab .x { min-width: 30px; min-height: 34px; }
+  /* totals: even, compact rows instead of a ragged pile */
+  .shop-summary { gap: 5px; margin: 8px 0 10px; }
+  .shop-summary > .stat { flex: 1 1 calc(33.3% - 5px); min-width: 0; padding: 5px 8px; }
+  .shop-summary:has(> .stat:nth-child(4):last-child) > .stat { flex-basis: calc(50% - 5px); }
+  .shop-summary:has(> .stat:nth-child(7):last-child) > .stat { flex-basis: calc(25% - 5px); }
+  .stat b { font-size: 15px; }
+  .stat span { line-height: 1.25; }
+  .mt-odo .field { width: 100%; height: 30px; }
+  /* choices in one row you can swipe, not three rows of buttons */
+  .f-chips { display: flex; flex: 1 1 100%; min-width: 0; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .f-chips::-webkit-scrollbar, .acc-secs::-webkit-scrollbar { display: none; }
+  .f-chips .btn { flex: none; }
+  .acc-secs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .acc-secs button { flex: none; }
+  .filters .spacer { display: none; }
+  .shop-views { display: flex; flex-wrap: nowrap; }
+  .shop-views button { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; justify-content: center; padding: 4px 6px; height: auto; }
+  .shop-views .sv-n { flex-basis: 100%; margin: 0; text-align: center; }
+  .shop-ph { display: flex; gap: 6px; margin-bottom: 10px; }
+  .mt-top h1 { flex: 1 1 100%; }
+  .mt-top .spacer { display: none; }
+  .mt-top .btn { flex: 1 1 110px; min-width: 0; overflow: hidden; justify-content: flex-start; }
+  .mt-top .btn + .btn { flex-basis: 150px; flex-grow: 2; }
+  .acc-people td { white-space: normal; }
+  .ck-meta .hbtn { justify-self: end; }
+  .srctabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .srctabs button { flex: none; }
+  #mn-table td { white-space: normal; }
+  #mn-table td:last-child .btn { margin: 2px 0; }
+  .hgrid > *, .hform .field { min-width: 0; max-width: 100%; }
+  .hform label.mt-chip { height: auto; min-height: 32px; padding: 4px 10px 4px 7px; }
+  .shop-ph .btn { flex: 1; justify-content: center; }
+  .shop-list:not(.show-add) .shop-add, .shop-list:not(.show-find) .shop-tools { display: none; }
+  /* boards: the columns under each other, an empty one is just its heading */
+  .pj-board { grid-template-columns: minmax(0, 1fr); overflow-x: visible; }
+  .pj-col { min-height: 0; padding-bottom: 2px; }
+  .ck-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+  .ck-meta .field, .ck .ck-meta .ppick { width: 100%; max-width: none; }
+  .ck-meta .spacer { display: none; }
+  .ck-add .field, .ck-add .btn { height: 38px; }
+  /* bought, not put away yet: the part, then its buttons under it */
+  .tb-loose, .tb-loose tbody, .tb-loose tr, .tb-loose td { display: block; }
+  .tb-loose thead { display: none; }
+  .tb-loose td.hide-phone { display: none; }
+  .tb-loose tr { padding: 6px 2px 8px; border-bottom: 1px solid var(--line); }
+  .tb-loose td { border: 0; padding: 0; white-space: normal; }
+  .tb-loose .tb-acts { text-align: left; }
+}

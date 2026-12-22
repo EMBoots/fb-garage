@@ -36,7 +36,7 @@ export function renderCodes(el, t) {
   const codes = parseCodes(t.q || '');
   const infos = codes.map(lookupCode).filter(Boolean);
   el.innerHTML = `<div class="hist codes">
-    <h1>Trouble codes · ${esc(car.name)}</h1>
+    <h1>Trouble codes<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small faint" style="max-width:820px">${old
       ? `A ${esc(car.year)} ${esc(car.make)} has <b>OBD-I</b>: two-digit codes (12-99). They're usually read by bridging terminals A and B of the
         ALDL connector under the dash with the key on and counting the Check Engine light's flashes (code 12 first means the readout started).

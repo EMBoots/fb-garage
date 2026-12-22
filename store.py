@@ -710,7 +710,7 @@ def cars_for(user):
         if role:
             mine.append(dict(car, role=role))
     order = {cid: i for i, cid in enumerate(g["order"])}
-    mine.sort(key=lambda c: (order.get(c["id"], 10_000), c["role"] != "owner", c.get("name", "")))
+    mine.sort(key=lambda c: (order.get(c["id"], 10_000), c["role"] != "owner", str(c.get("name") or "")))
     active = g.get("active") if any(c["id"] == g.get("active") for c in mine) else (mine[0]["id"] if mine else None)
     return {"active": active, "cars": mine}
 
@@ -726,7 +726,7 @@ def new_car_id(car):
 
 
 def create_car(user, fields):
-    user = norm_user(user)
+    user, fields = norm_user(user), clean_car(fields)
     with _lock:
         car = json.loads(json.dumps(DEFAULT_CAR))
         car.update({"manuals": [], "rockauto": "", "vin": "", "mileage": "", "nickname": ""})
@@ -743,7 +743,58 @@ def create_car(user, fields):
     return dict(car, role="owner")
 
 
+CAR_TEXT = ("name", "nickname", "year", "make", "model", "trim", "engine", "trans", "vin", "mileage", "rockauto", "partsgeek", "template", "body")
+CAR_DICTS = ("paint", "specs", "torque", "recalls", "shape", "wearLimits")
+
+
+def clean_car(fields):
+    """Car fields from the browser or an imported zip with the kinds of values the app writes; others are left out. One odd
+    value (a list as the name) used to break the car list of everyone the car is shared with (pen test, request 56)."""
+    if not isinstance(fields, dict):
+        raise ValueError("bad car")
+    if too_deep(fields):
+        raise ValueError("that car's data is nested too deep")
+    out = {}
+    for k, v in fields.items():
+        if v is not None:
+            if k in CAR_TEXT and (isinstance(v, bool) or not isinstance(v, (str, int, float))):
+                continue
+            if k in ("name", "nickname"):
+                v = str(v)
+            if k in CAR_DICTS and not isinstance(v, dict):
+                continue
+            if k in ("manuals", "pjCols"):
+                if not isinstance(v, list):
+                    continue
+                v = [x for x in v if isinstance(x, str if k == "manuals" else dict)]
+        out[k] = v
+    return out
+
+
+def too_deep(x, limit=60):
+    """Is this JSON nested deeper than `limit`? (the app never goes past 10; reading a very deep file back fails)"""
+    level = [x]
+    for _ in range(limit):
+        level = [y for v in level if isinstance(v, (dict, list)) for y in (v.values() if isinstance(v, dict) else v)]
+        if not level:
+            return False
+    return True
+
+
+def forget_new_car(user, car_id):
+    """Take away a car an import made a moment ago and couldn't finish (nobody has seen it, so it isn't kept in removed-cars)."""
+    with _lock:
+        require(user, car_id, "owner")
+        shutil.rmtree(car_dir(car_id), ignore_errors=True)
+        g = garage(user)
+        g["order"] = [x for x in g["order"] if x != car_id]
+        if g.get("active") == car_id:
+            g["active"] = g["order"][0] if g["order"] else None
+        save_garage(user, g)
+
+
 def update_car(user, car_id, fields):
+    fields = clean_car(fields)
     with _lock:
         car, role = require(user, car_id, "edit")
         for k, v in fields.items():
@@ -840,6 +891,57 @@ def merge(server_doc, incoming, collections=COLLECTIONS):
     return out
 
 
+# fields that are lists / objects, per collection (everything else in a record is text, a number or yes / no to the server)
+REC_LISTS = {"notes": ("tags", "parts"), "checklists": ("items", "nodes", "codes"), "shopping": ("owners", "fits"),
+             "history": ("parts", "log", "docs", "sched", "shop"), "projects": ("parts", "log", "manuals", "tools"),
+             "orders": ("items", "tracking"), "quotes": ("lines",)}
+REC_DICTS = {"shopping": ("core", "warranty", "receipt"), "history": ("refs",), "schedule": ("start", "season"), "wear": ("v",), "trash": ("rec",)}
+REC_NAMES = {"shopping": ("owners", "fits"), "history": ("sched", "shop"), "notes": ("tags", "parts"), "projects": ("parts",)}   # lists of plain text
+REC_ROWS = {"orders": ("items", "tracking"), "quotes": ("lines",), "checklists": ("items", "nodes"), "projects": ("log", "manuals", "tools"), "history": ("log", "docs")}
+REC_TEXT = ("status", "kind", "buyer", "by", "place", "bin", "loc", "fitted", "bought", "date", "updated", "created")
+
+
+def clean_workspace(doc):
+    """A workspace as the app writes it. Anyone who can edit a car can send anything here, and the server walks every car for
+    the spare parts, calendars and reminders of other people: a wrong kind of value must not get in (pen test, request 56).
+    Something that isn't a list of records is refused rather than saved as empty."""
+    if not isinstance(doc, dict):
+        raise ValueError("bad workspace")
+    if too_deep(doc):
+        raise ValueError("that workspace is nested too deep")
+    out = dict(doc)
+    for c in COLLECTIONS:
+        if c not in doc:
+            continue
+        if not isinstance(doc[c], list):
+            raise ValueError(f"bad workspace: {c} isn't a list")
+        recs = []
+        for r in doc[c]:
+            if not isinstance(r, dict) or not isinstance(r.get("id"), (str, int)):
+                continue
+            r = dict(r)
+            for k in REC_LISTS.get(c, ()):
+                if r.get(k) is not None and not isinstance(r[k], list):
+                    r[k] = []
+            for k in REC_NAMES.get(c, ()):
+                if r.get(k):
+                    r[k] = [x for x in r[k] if isinstance(x, str)]
+            for k in REC_ROWS.get(c, ()):
+                if r.get(k):
+                    r[k] = [x for x in r[k] if isinstance(x, dict)]
+            for k in REC_DICTS.get(c, ()):
+                if r.get(k) is not None and not isinstance(r[k], dict):
+                    r[k] = None
+            for k in REC_TEXT:
+                if r.get(k) is not None and not isinstance(r[k], str):
+                    r[k] = "" if isinstance(r[k], (dict, list, bool)) else str(r[k])
+            recs.append(r)
+        out[c] = recs
+    d = doc.get("deleted")
+    out["deleted"] = {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
+    return out
+
+
 def _undelete(deleted, docs, collections=COLLECTIONS):
     """A record saved after its tombstone (restored from the trash) is back: its tombstone goes."""
     for d in docs:
@@ -852,6 +954,7 @@ def _undelete(deleted, docs, collections=COLLECTIONS):
 
 def put_workspace(user, car_id, doc, base_rev):
     """Save a workspace. Returns (rev, merged_doc_or_None). merged_doc is set when others changed it meanwhile."""
+    doc = clean_workspace(doc)
     with _lock:
         require(user, car_id, "edit")
         cur = get_workspace(car_id)

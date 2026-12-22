@@ -154,7 +154,7 @@ export function renderWear(el, t) {
   const ro = !canEdit(), list = wearList(), redraw = () => renderWear(el, t);
   const rows = [...ws.wear].filter(x => KIND[x.kind]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
   el.innerHTML = `<div class="hist wear">
-    <h1>Wear log · ${esc(car.name)}</h1>
+    <h1>Wear log<span class="h-car"> · ${esc(car.name)}</span></h1>
     <p class="small">Measure the pads, tread or rotors now and then. From the second measurement on, Peeg works out how fast they wear and about when they'll be done.</p>
     ${ro ? '' : `<details class="fu-add wear-add" ${rows.length ? '' : 'open'}><summary class="btn primary sm">+ Log a measurement</summary></details>`}
     ${list.map(w => { const kind = w.key.split(':')[0];

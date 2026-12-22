@@ -89,7 +89,7 @@ export function renderDiag(el, t, c) {
       ${par?.type === 'group' ? `<label>Comes from (in “${esc(par.text || '?')}”)<select class="field" data-i="via"><option value="">All OK: the way on</option>${(par.checks || []).map(g => `<option value="${esc(g.id)}" ${sel.via === g.id ? 'selected' : ''}>“${esc(g.text || '?')}” is bad</option>`).join('')}</select></label>` : ''}
       ${par && !(par.type === 'group' && sel.via) ? `<label>${par.type === 'test' ? 'Answer that leads here' : 'Label on the line'} (from “${esc(par.text || '?')}”)<input class="field" data-i="label" value="${esc(sel.label)}" placeholder="${par.type === 'test' ? 'Yes, No, 0 V, Blown…' : par.type === 'action' ? 'Then' : 'All OK'}"></label>` : ''}
       <label>${DG_TEXT[ty]}<input class="field" data-i="text" value="${esc(sel.text)}" placeholder="${DG_HOLD[ty]}"></label>
-      <label>Notes<textarea class="field" data-i="notes" data-size="dg-notes" rows="3" placeholder="${ty === 'cause' ? 'Why, part number, how it was fixed…' : 'How to do it, what you measured, the manual page…'}">${esc(sel.notes)}</textarea></label>
+      <label>Notes<textarea class="field" data-i="notes" data-size="dg-notes:${esc(sel.id)}" rows="3" placeholder="${ty === 'cause' ? 'Why, part number, how it was fixed…' : 'How to do it, what you measured, the manual page…'}">${esc(sel.notes)}</textarea></label>
       ${ty === 'test' ? `<div class="dg-sub">Answers ${ks.length ? '<span class="faint">click the one you got</span>' : ''}</div>
         ${ks.map(k => kidRow(sel, k)).join('')}${addForm(sel)}${ks.length ? '' : '<button class="btn sm" data-a="yn">+ Yes / No</button>'}` : ''}
       ${ty === 'action' ? `<label class="dg-chk"><input type="checkbox" data-a="adone" ${sel.done ? 'checked' : ''}> Done</label>

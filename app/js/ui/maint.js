@@ -1,5 +1,5 @@
 // maint: split out of main.js (owner request 38); shared helpers and state come from main.js
-import { $, $$, I, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, renderDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { $, $$, I, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, redrawDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 import { partPicker } from './shopping.js';
 import { overdue } from './projects.js';
@@ -69,8 +69,10 @@ function schedStatus(x) {
   if (last && months && last.date) {
     const d = new Date(last.date + 'T12:00:00');
     d.setMonth(d.getMonth() + months);
-    dueDate = d.toISOString().slice(0, 10);
-    leftDays = Math.round((d - new Date()) / 864e5);
+    if (d.getFullYear() <= 9999) {   // not for a date that isn't one, or 999999 months: toISOString would stop the whole page
+      dueDate = d.toISOString().slice(0, 10);
+      leftDays = Math.round((d - new Date()) / 864e5);
+    }
   }
   const soonMi = miles ? Math.max(300, Math.round(miles * 0.1)) : 0;
   const st = !last || (dueMiles == null && dueDate == null) ? 'unknown'
@@ -215,7 +217,7 @@ function editSched(x) {
 }
 function refreshMaint() {
   const cur = state.tabs.find(t => t.id === state.active);
-  if (cur && ['maint', 'history'].includes(cur.type)) renderDoc(cur);
+  if (cur && ['maint', 'history'].includes(cur.type)) redrawDoc(cur);
   if (state.left === 'history') renderLeft();
 }
 export function renderMaint(el, t) {
@@ -229,7 +231,7 @@ export function renderMaint(el, t) {
     .filter(([title], i, a) => a.findIndex(y => y[0] === title) === i);
   const tirePre = !ws.schedule.some(x => x.season);
   el.innerHTML = `<div class="hist maint">
-    <div class="row mt-top"><h1>Maintenance schedule · ${esc(car.name)}</h1><span class="spacer"></span>
+    <div class="row mt-top"><h1>Maintenance schedule<span class="h-car"> · ${esc(car.name)}</span></h1><span class="spacer"></span>
       <button class="btn sm" id="mt-spend">${ic('coin')}Spending report</button>
       <button class="btn sm" id="mt-rec" title="The whole service history as one document to print or save as PDF">${ic('page')}Service record (print / PDF)…</button></div>
     <div class="shop-summary">

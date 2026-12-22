@@ -94,9 +94,63 @@ def user_of(token):
 
 def _day(s):
     try:
-        return date.fromisoformat(str(s or "")[:10])
+        d = date.fromisoformat(str(s or "")[:10])
     except ValueError:
         return None
+    return d if 1950 <= d.year <= 2150 else None   # year 9999 has no next day, which broke the whole feed
+
+
+def _car_events(c, kinds, today, trk):
+    out = []
+    car = store.load_car(c["id"])
+    if not car:
+        return out
+    ws = store.get_workspace(c["id"])
+    name = car.get("nickname") or car.get("name") or c["id"]
+    add = lambda uid, day, title, text="", open_="", late=False: out.append({"uid": f"{c['id']}-{uid}", "day": day, "title": f"{title} · {name}",
+                                                                              "text": text, "car": c["id"], "open": open_, "late": late})
+    if "maint" in kinds:
+        for x in ws.get("schedule") or []:
+            if not isinstance(x, dict) or not x.get("id"):
+                continue
+            try:
+                s = notify.status(x, ws, car)
+            except Exception:
+                continue
+            d = _day(s.get("dueDate"))
+            if not d:
+                continue
+            what = f"{'Winter' if s.get('put') == 'winter' else 'Summer'} tires on" if s.get("tires") else x.get("title") or "Maintenance"
+            text = notify.due_text(s) + (f". {x.get('notes')}" if x.get("notes") else "")
+            if s.get("st") == "overdue" and d < today:   # late: on today, so it shows where people look (moves with each refresh)
+                add(f"m-{x['id']}", today, f"Overdue: {what}", f"Was due {d:%b} {d.day}. {text}", "maint", late=True)
+            else:
+                add(f"m-{x['id']}", d, what if s.get("tires") else f"{what} due", text, "maint")
+    if "projects" in kinds:
+        for pj in ws.get("projects") or []:
+            d = isinstance(pj, dict) and pj.get("status") != "done" and _day(pj.get("target"))
+            if d:
+                add(f"p-{pj.get('id')}", d, f"Target: {pj.get('title') or 'Project'}", str(pj.get("goal") or "")[:300])
+    if "jobs" in kinds:
+        for e in ws.get("history") or []:
+            d = isinstance(e, dict) and e.get("status") == "planned" and _day(e.get("date"))
+            if d:
+                bits = [f"at {e.get('time')}" if e.get("time") else "", f"by {e.get('who')}" if e.get("who") else "", str(e.get("notes") or "")[:300]]
+                add(f"j-{e.get('id')}", d, f"Planned: {e.get('title') or 'Job'}", " · ".join(b for b in bits if b))
+    if "deliveries" in kinds:
+        seen = set()
+        for o in ws.get("orders") or []:
+            if not isinstance(o, dict) or o.get("status") not in ("ordered", "shipped"):
+                continue
+            for t in o.get("tracking") or []:
+                num = str((t or {}).get("number") or "").upper()
+                r = trk.get(num) or {}
+                d = _day(r.get("eta"))
+                if not d or num in seen or t.get("st") == "delivered" or r.get("done"):
+                    continue
+                seen.add(num)
+                add(f"d-{num}", d, f"Delivery: {o.get('title') or 'Order'}", f"{t.get('carrier') or ''} {num}".strip() + (f" · {r.get('text')}" if r.get("text") else ""), "shopping")
+    return out
 
 
 def events(user, today=None):
@@ -110,54 +164,10 @@ def events(user, today=None):
     except Exception:
         trk = {}
     for c in _cars(user, rec):
-        car = store.load_car(c["id"])
-        if not car:
-            continue
-        ws = store.get_workspace(c["id"])
-        name = car.get("nickname") or car.get("name") or c["id"]
-        add = lambda uid, day, title, text="", open_="", late=False: out.append({"uid": f"{c['id']}-{uid}", "day": day, "title": f"{title} · {name}",
-                                                                                  "text": text, "car": c["id"], "open": open_, "late": late})
-        if "maint" in kinds:
-            for x in ws.get("schedule") or []:
-                if not isinstance(x, dict) or not x.get("id"):
-                    continue
-                try:
-                    s = notify.status(x, ws, car)
-                except Exception:
-                    continue
-                d = _day(s.get("dueDate"))
-                if not d:
-                    continue
-                what = f"{'Winter' if s.get('put') == 'winter' else 'Summer'} tires on" if s.get("tires") else x.get("title") or "Maintenance"
-                text = notify.due_text(s) + (f". {x.get('notes')}" if x.get("notes") else "")
-                if s.get("st") == "overdue" and d < today:   # late: on today, so it shows where people look (moves with each refresh)
-                    add(f"m-{x['id']}", today, f"Overdue: {what}", f"Was due {d:%b} {d.day}. {text}", "maint", late=True)
-                else:
-                    add(f"m-{x['id']}", d, what if s.get("tires") else f"{what} due", text, "maint")
-        if "projects" in kinds:
-            for pj in ws.get("projects") or []:
-                d = isinstance(pj, dict) and pj.get("status") != "done" and _day(pj.get("target"))
-                if d:
-                    add(f"p-{pj.get('id')}", d, f"Target: {pj.get('title') or 'Project'}", str(pj.get("goal") or "")[:300])
-        if "jobs" in kinds:
-            for e in ws.get("history") or []:
-                d = isinstance(e, dict) and e.get("status") == "planned" and _day(e.get("date"))
-                if d:
-                    bits = [f"at {e.get('time')}" if e.get("time") else "", f"by {e.get('who')}" if e.get("who") else "", str(e.get("notes") or "")[:300]]
-                    add(f"j-{e.get('id')}", d, f"Planned: {e.get('title') or 'Job'}", " · ".join(b for b in bits if b))
-        if "deliveries" in kinds:
-            seen = set()
-            for o in ws.get("orders") or []:
-                if not isinstance(o, dict) or o.get("status") not in ("ordered", "shipped"):
-                    continue
-                for t in o.get("tracking") or []:
-                    num = str((t or {}).get("number") or "").upper()
-                    r = trk.get(num) or {}
-                    d = _day(r.get("eta"))
-                    if not d or num in seen or t.get("st") == "delivered" or r.get("done"):
-                        continue
-                    seen.add(num)
-                    add(f"d-{num}", d, f"Delivery: {o.get('title') or 'Order'}", f"{t.get('carrier') or ''} {num}".strip() + (f" · {r.get('text')}" if r.get("text") else ""), "shopping")
+        try:
+            out += _car_events(c, kinds, today, trk)
+        except Exception as e:   # one car's odd data mustn't take the others off the calendar
+            print(f"[calendar] {c['id']}: {e!r}", flush=True)
     out.sort(key=lambda e: (e["day"], e["title"]))
     return out
 
@@ -168,7 +178,13 @@ def upcoming(user, today=None):
 
 
 def _esc(s):
-    return str(s).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
+    s = re.sub(r"\r\n?", "\n", str(s)).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", s)
+
+
+def _uid(s):
+    """record ids come from anyone who can edit the car: keep them from ending the line and adding their own to the feed"""
+    return re.sub(r"[^A-Za-z0-9_.-]", "", str(s))[:120]
 
 
 def _fold(line):
@@ -194,7 +210,7 @@ def ics(user, base=""):
              "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"]
     for e in events(user):
         url = f"{base}/?car={e['car']}" + (f"&open={e['open']}" if e["open"] else "") if base else ""
-        lines += ["BEGIN:VEVENT", f"UID:{e['uid']}@peeg", f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{e['day']:%Y%m%d}",
+        lines += ["BEGIN:VEVENT", f"UID:{_uid(e['uid'])}@peeg", f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{e['day']:%Y%m%d}",
                   f"DTEND;VALUE=DATE:{e['day'] + timedelta(days=1):%Y%m%d}", f"SUMMARY:{_esc(e['title'])}", "TRANSP:TRANSPARENT"]
         if e["text"]:
             lines.append(f"DESCRIPTION:{_esc(e['text'])}")
