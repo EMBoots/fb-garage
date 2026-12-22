@@ -11,12 +11,13 @@ import { photoViewer } from './photos.js';
 import { openProject } from './projects.js';
 import { openShopping } from './shopping.js';
 import { openTrash } from './trash.js';
+import { openWear } from './wear.js';
 
 // ---------------------------------------------------------------- Activity on a car (owner request 37)
 // The server works out who added / changed / deleted what from each save (GET /api/cars/<id>/activity, newest first).
 const ACT_KIND = { notes: ['notes', 'note'], checklists: ['checklists', 'checklist'], shopping: ['shopping', 'shopping item'], history: ['history', 'history entry'],
   projects: ['projects', 'project'], schedule: ['maint', 'maintenance item'], photos: ['camera', 'photo'], fuel: ['fuel', 'fill-up'],
-  glovebox: ['glovebox', 'glovebox entry'], quotes: ['bs', 'quote check'], orders: ['box', 'RockAuto order'] };
+  glovebox: ['glovebox', 'glovebox entry'], quotes: ['bs', 'quote check'], orders: ['box', 'RockAuto order'], wear: ['ruler', 'wear measurement'] };
 const ACT_VERB = { added: 'added', changed: 'changed', deleted: 'deleted', restored: 'put back' };
 export function actOpen(e) {
   if (e.action === 'deleted') return openTrash();
@@ -28,6 +29,7 @@ export function actOpen(e) {
   if (e.kind === 'orders') return openShopping({ view: 'orders' });
   if (e.kind === 'schedule') return openMaint();
   if (e.kind === 'fuel') return openFuel();
+  if (e.kind === 'wear') return openWear();
   if (e.kind === 'glovebox') return openGlovebox();
   if (e.kind === 'quotes') return openQuotes(ws.quote(e.id) ? e.id : null);
   if (e.kind === 'photos') { const x = ws.photos.find(y => y.id === e.id); if (x) photoViewer([x], 0); }

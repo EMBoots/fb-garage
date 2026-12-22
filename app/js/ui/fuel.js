@@ -2,7 +2,8 @@
 // MPG is worked out between full tanks: miles since the previous full fill-up / gallons put in since then (partial fills included).
 // Every fill-up raises the car's odometer (car.mileage) when it's higher.
 import { $, $$, canEdit, car, carPeople, closeModal, esc, fmtMoney, money, openModal, openTab, toast, ws, youOr } from '../main.js';
-import { bumpMileage, fmtDate } from './history.js';
+import { fmtDate } from './history.js';
+import { bumpMileage, odoBack, odoEdit, odoFields, odoWarn } from './odo.js';
 import { trashed } from './trash.js';
 
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')); return isNaN(n) ? null : n; };
@@ -75,12 +76,6 @@ function readForm(f) {
   return { date: f.date.value, mileage: String(num(f.mileage.value) ?? ''), gallons: String(num(f.gallons.value) ?? ''), cost: c != null ? fmtMoney(c) : '',
     full: f.full.checked, station: f.station.value.trim(), notes: f.notes.value.trim() };
 }
-function checkOdo(v, id) {
-  const rows = fuelRows().filter(r => r.x.id !== id && r.mi != null);
-  const mi = num(v.mileage);
-  const later = rows.filter(r => (r.x.date || '') < v.date && r.mi > mi);
-  return later.length ? `Odometer ${mi.toLocaleString()} is lower than the fill-up on ${fmtDate(later[later.length - 1].x.date)} (${later[later.length - 1].mi.toLocaleString()} mi). Save anyway?` : '';
-}
 function editFill(x, after) {
   openModal('Edit fill-up', fillForm(x), true);
   const f = $('#modal-body form');
@@ -88,10 +83,9 @@ function editFill(x, after) {
   $('[data-a=cancel]', f).onclick = closeModal;
   f.onsubmit = (e) => {
     e.preventDefault();
-    const v = readForm(f), warn = checkOdo(v, x.id);
+    const v = readForm(f), was = { ...x }, warn = odoWarn(v.mileage, v.date, x.id);
     if (warn && !confirm(warn)) return;
-    ws.updateFill(x.id, v);
-    bumpMileage(v.mileage);
+    odoEdit(was, v, (fields) => ws.updateFill(x.id, fields));
     closeModal();
     after();
   };
@@ -131,9 +125,9 @@ export function renderFuel(el, t) {
     $('[data-a=cancel]', f).onclick = () => { f.reset(); $('.fu-add', el).open = false; };
     f.onsubmit = (e) => {
       e.preventDefault();
-      const v = readForm(f), warn = checkOdo(v);
+      const v = readForm(f), warn = odoWarn(v.mileage, v.date);
       if (warn && !confirm(warn)) return;
-      ws.addFill(v);
+      ws.addFill({ ...v, ...odoFields(v.mileage) });
       bumpMileage(v.mileage);
       const r = fuelRows().find(x => x.x.mileage === v.mileage && x.x.date === v.date);
       toast(r?.mpg != null ? `Fill-up logged: ${f1(r.mpg)} MPG` : 'Fill-up logged');
@@ -144,6 +138,6 @@ export function renderFuel(el, t) {
     const x = ws.fill(tr.dataset.id);
     const b = (a) => $(`[data-a=${a}]`, tr);
     if (b('edit')) b('edit').onclick = () => editFill(x, redraw);
-    if (b('del')) b('del').onclick = () => { ws.deleteFill(x.id); trashed(x.id, `Fill-up on ${fmtDate(x.date)}`); redraw(); };
+    if (b('del')) b('del').onclick = () => { ws.deleteFill(x.id); trashed(x.id, `Fill-up on ${fmtDate(x.date)}`, odoBack(x)); redraw(); };
   });
 }

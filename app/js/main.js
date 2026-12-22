@@ -33,6 +33,8 @@ import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRe
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
 import { dropTrashFiles, openTrash } from './ui/trash.js';
 import { openGlovebox, renderGlovebox } from './ui/glovebox.js';
+import { partCovers, warrantyPanel } from './ui/warranty.js';
+import { openWear, renderWear, wearForPart, wearPanel } from './ui/wear.js';
 import { openQuotes, renderQuotes } from './ui/quotes.js';
 import { openWrapped, wrappedNudge, wrappedYear } from './ui/wrapped.js';
 import { openSpotlight, toggleSpotlight } from './ui/spotlight.js';
@@ -139,6 +141,7 @@ export const I = {
   recall: '<svg viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.01"/></svg>',
   maint: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>',
   cards: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="11" height="16" rx="1.5"/><path d="M9 6.6 4.7 7.7a1.5 1.5 0 0 0-1.1 1.8l2.8 10.9a1.5 1.5 0 0 0 1.8 1.1L14.5 20"/><path d="m14.5 8 2 3-2 3-2-3z"/></svg>',
+  ruler: '<svg viewBox="0 0 24 24"><path d="m3 16.5 13.5-13.5 4.5 4.5L7.5 21z"/><path d="m6.5 13 2 2M9.5 10l3 3M12.5 7l2 2"/></svg>',
   gauge: '<svg viewBox="0 0 24 24"><path d="M3.5 17a8.5 8.5 0 1 1 17 0"/><path d="m12 17 4.5-5.5"/><circle cx="12" cy="17" r="1.3"/><path d="M6.5 12.5l1.2.8M12 8.5v1.4M17.5 12.5l-1.2.8"/></svg>',
   fuel: '<svg viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3.5 21h13M7.5 7h5v4h-5z"/><path d="M15 10h1.5a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 0 3 0V8.5L18 6"/></svg>',
   coin: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M14.8 9.2c-.5-.9-1.6-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2.1 0 2.9 5.8 1.5 5.8 4.3 0 1.3-1.3 2.1-3 2.1-1.3 0-2.5-.6-3-1.6M12 6.3v1.5M12 16.3v1.5"/></svg>',
@@ -431,11 +434,13 @@ function refreshAfterChange(remote, quiet = false) {
   const ae = document.activeElement;
   const editing = (ae?.closest?.('#view-doc') && ['INPUT', 'TEXTAREA', 'SELECT'].includes(ae.tagName)) || ae?.isContentEditable;
   const cur = state.tabs.find(x => x.id === state.active);
-  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox', 'glovebox', 'quotes'].includes(cur.type)) && !editing) renderDoc(cur);
+  if (cur && !['garage', 'page', 'section'].includes(cur.type) && (remote || ['history', 'projects', 'ckboard', 'maint', 'recalls', 'fuel', 'toolbox', 'glovebox', 'quotes', 'wear'].includes(cur.type)) && !editing) renderDoc(cur);
   if (state.part && state.prop === 'part') {
     renderLinks();
     const hb = $('#i-hist');
     if (hb) { partHistory(hb, state.part); const bd = hb.closest('details')?.querySelector('[data-badge]'); if (bd) bd.textContent = ws.historyForPart(state.part).length; }
+    if ($('#i-wear')) wearPanel($('#i-wear'), state.part);
+    if ($('#i-warranty')) warrantyPanel($('#i-warranty'), state.part);
   }
   renderStickies();
   renderPins();
@@ -465,7 +470,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'glovebox', 'quotes'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'glovebox', 'quotes', 'wear'].includes(t.type);
 }
 export function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -1443,6 +1448,9 @@ function propsPart(sc) {
   phBox.append(photoStrip({ part: id }, { onChange: () => { phBox.closest('details').querySelector('[data-badge]').textContent = ws.photosFor({ part: id }).length; } }));
   const tqBox = panel(sc, 'torque', 'Torque specs', torqueOf(id).length);
   torquePanel(tqBox, id, tqBox.closest('details').querySelector('[data-badge]'));
+  if (wearForPart(id).length) { const b = panel(sc, 'wear', 'Wear', ''); b.id = 'i-wear'; wearPanel(b, id); }
+  const wty = partCovers(id).length;
+  if (wty) { const b = panel(sc, 'warranty', 'Warranty', wty); b.id = 'i-warranty'; warrantyPanel(b, id); }
   const linksBox = panel(sc, 'links', 'Notes & lists', '');
   linksBox.id = 'i-links';
   const laborBox = panel(sc, 'labor', 'Labor times & OEM parts', '…');
@@ -1729,9 +1737,10 @@ function propsCar(sc) {
   if (RECALLS.car !== car.id || RECALLS.key !== recallKey()) loadRecalls().then(() => rc.isConnected && drawRc());
 
   const spc = panel(sc, 'specs', 'Quick specs');
-  spc.innerHTML = `${specsCard(8)}<div class="row" style="margin-top:6px"><button class="btn sm" id="sp-open">${ic('gauge')}All specs</button><button class="btn sm" id="fu-open">${ic('fuel')}Fuel log</button></div>`;
+  spc.innerHTML = `${specsCard(8)}<div class="row" style="margin-top:6px"><button class="btn sm" id="sp-open">${ic('gauge')}All specs</button><button class="btn sm" id="fu-open">${ic('fuel')}Fuel log</button><button class="btn sm" id="we-open">${ic('ruler')}Wear log</button></div>`;
   $('#sp-open', spc).onclick = openSpecs;
   $('#fu-open', spc).onclick = openFuel;
+  $('#we-open', spc).onclick = () => openWear();
 
   const g = panel(sc, 'garage', 'Garage', garage.cars.length);
   g.innerHTML = `<div class="mlist">${garage.cars.map(c => `<div class="mi" data-c="${c.id}"><span class="swatch" style="background:${esc(c.paint?.body || '#888')};margin-right:6px;vertical-align:-2px"></span>${esc(c.name)}${c.id === car.id ? ' <span class="faint">(open)</span>' : ''}<small>${c.role === 'owner' ? (c.shares?.length ? 'shared with ' + esc(c.shares.map(s => s.user).join(', ')) : 'yours') : esc(ownerLabel(c).slice(3))}</small></div>`).join('')}</div>
@@ -1857,6 +1866,7 @@ function tabInfo(t) {
   if (t.type === 'spend') return [I.coin, 'Spending'];
   if (t.type === 'codes') return [I.code, 'Trouble codes'];
   if (t.type === 'glovebox') return [I.glovebox, 'Glovebox'];
+  if (t.type === 'wear') return [I.ruler, 'Wear log'];
   if (t.type === 'quotes') return [I.bs, 'Quote checker'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
@@ -1901,7 +1911,7 @@ export function renderDoc(t) {
   const el = $('#view-doc');
   el.scrollTop = 0;
   ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, accounts: renderAccounts, maint: renderMaint, recalls: renderRecalls,
-    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes })[t.type](el, t);
+    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes, wear: renderWear })[t.type](el, t);
 }
 
 // ================================================================ modal

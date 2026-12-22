@@ -1,7 +1,8 @@
 """Discord reminders (owner request 41, notify.py): the Ed25519 check, when maintenance counts as due, who gets what through a
 stand-in Discord (DM, a thread per person, no repeats, weekly repeat, snooze), the buttons (signature, Snooze, Mark done → history)
 and Link Discord. Fuel threads (request 42): the car buttons, the fill-up form, MPG, Undo. Request 43: reminders per item (the
-confirmation, Example) and patch notes in #peeg_patches. Request 44: a shared thread per car."""
+confirmation, Example) and patch notes in #peeg_patches. Request 44: a shared thread per car. Request 55: the mileage check-in
+and refusing readings that can't be right."""
 import json
 import os
 import tempfile
@@ -536,6 +537,104 @@ class Reminders(unittest.TestCase):
 
 
 
+class CheckIn(unittest.TestCase):
+    """request 55: the bot asks for the odometer when it hasn't changed for a month"""
+    setUp, link = Reminders.setUp, Reminders.link
+
+    def asked(self):
+        return [c for c in FakeDiscord.calls if c[0] == "POST" and c[1].endswith("/messages") and "pg:o:" in json.dumps(c[3])]
+
+    def press(self, cid, vals=None, did=FRANK):
+        data = {"custom_id": cid}
+        if vals is not None:
+            data["components"] = [{"type": 1, "components": [{"type": 4, "custom_id": k, "value": v}]} for k, v in vals.items()]
+        raw = json.dumps({"type": 3 if vals is None else 5, "data": data, "member": {"user": {"id": did}},
+                          "message": {"content": "What's it at?", "components": []}}).encode()
+        code, ans = notify.interaction(raw, ed25519.sign(SECRET, b"1" + raw).hex(), "1")
+        self.assertEqual(code, 200)
+        return ans
+
+    def log(self, days, mi, **more):
+        ws = store.get_workspace(self.car)
+        ws.setdefault("fuel", []).append(dict({"id": f"f{mi}", "date": day(days), "mileage": str(mi), "gallons": "10", "full": True, "updated": store.now()}, **more))
+        store.put_workspace("frank", self.car, ws, ws["rev"])
+
+    def test_asks_once_a_month(self):
+        now = datetime.now()
+        notify.run(now)                                   # first time it sees the car: the month starts now
+        self.assertEqual(len(self.asked()), 0)
+        notify.run(now + timedelta(days=29))
+        self.assertEqual(len(self.asked()), 0)
+        notify.run(now + timedelta(days=31))
+        self.assertEqual(len(self.asked()), 1)
+        self.assertIn("103,412 mi", self.asked()[0][3]["content"])
+        notify.run(now + timedelta(days=40))
+        self.assertEqual(len(self.asked()), 1)
+        notify.run(now + timedelta(days=62))
+        self.assertEqual(len(self.asked()), 2)
+
+    def test_goes_by_the_last_logged_reading(self):
+        self.log(-45, 103412)
+        notify.run()
+        self.assertEqual(len(self.asked()), 1)
+
+    def test_not_when_logged_off_or_no_mileage_item(self):
+        self.log(-10, 103412)
+        notify.run()
+        self.assertEqual(len(self.asked()), 0)
+        self.log(-45, 103000)
+        far = datetime.now() + timedelta(days=60)
+        self.assertTrue(notify.me("frank")["checkin"])
+        self.assertFalse(notify.save_me("frank", {"checkin": False})["checkin"])
+        notify.run(far)
+        self.assertEqual(len(self.asked()), 0)
+        notify.save_me("frank", {"checkin": True})
+        ws = store.get_workspace(self.car)
+        for x in ws["schedule"]:
+            x.update(miles="", months=6, updated=store._iso_ms())
+        store.put_workspace("frank", self.car, ws, ws["rev"])
+        notify.run(far)
+        self.assertEqual(len(self.asked()), 0)
+
+    def test_form_updates_the_odometer(self):
+        rev = store.get_workspace(self.car)["rev"]
+        self.assertEqual(self.press(f"pg:o:{self.car}")["type"], 9)
+        for bad in ("lots", "103000", "1034120"):          # not a number, lower, an extra digit
+            a = self.press(f"pg:om:{self.car}", {"odo": bad})
+            self.assertEqual((a["type"], a["data"]["flags"]), (4, 64), bad)
+        self.assertEqual(store.load_car(self.car)["mileage"], "103412")
+        a = self.press(f"pg:om:{self.car}", {"odo": "104,100 mi"})
+        self.assertEqual(a["type"], 7)
+        self.assertIn("104,100 mi", a["data"]["content"])
+        self.assertIn("Oil change", a["data"]["content"])
+        self.assertEqual(store.load_car(self.car)["mileage"], "104100")
+        self.assertGreater(store.get_workspace(self.car)["rev"], rev)
+        notify.run(datetime.now() + timedelta(days=20))
+        self.assertEqual(len(self.asked()), 0)
+
+    def test_hasnt_moved_and_view_only(self):
+        self.log(-45, 103412)
+        self.assertEqual(self.press(f"pg:on:{self.car}")["type"], 7)
+        notify.run()
+        self.assertEqual(len(self.asked()), 0)
+        self.link("bob", "dm", BOB)
+        self.assertIn("can't open", self.press(f"pg:o:{self.car}", did=BOB)["data"]["content"])
+        store.set_shares("frank", self.car, [{"user": "bob", "role": "view"}])
+        self.assertIn("only view", self.press(f"pg:om:{self.car}", {"odo": "104000"}, BOB)["data"]["content"])
+        self.assertEqual(store.load_car(self.car)["mileage"], "103412")
+
+    def test_jump_refused_everywhere(self):
+        self.log(-10, 103000)
+        a = self.press(f"pg:dm:{self.car}:oil", {"odo": "1034120"})
+        self.assertIn("extra or swapped digit", a["data"]["content"])
+        a = self.press(f"pg:fm:{self.car}", {"odo": "1034120", "gal": "10"})
+        self.assertIn("extra or swapped digit", a["data"]["content"])
+        self.assertEqual(store.load_car(self.car)["mileage"], "103412")
+        self.press(f"pg:fm:{self.car}", {"odo": "103700", "gal": "10"})
+        x = next(f for f in store.get_workspace(self.car)["fuel"] if f["mileage"] == "103700")
+        self.assertEqual(x["odoWas"], "103412")
+
+
 class Fuel(unittest.TestCase):
     """The fuel thread: a button per car → a form → a fill-up in the car's fuel log."""
     link, sends, click = Reminders.link, Reminders.sends, Reminders.click
@@ -621,8 +720,9 @@ class Fuel(unittest.TestCase):
         self.assertEqual(len(store.get_workspace(self.car)["fuel"]), 3)
 
     def test_undo_and_view_only(self):
-        a = self.form("130600", "14.2")   # a typo for 103600
-        self.assertEqual(store.load_car(self.car)["mileage"], "130600")
+        self.assertIn("extra or swapped digit", self.form("130600", "14.2")["data"]["content"])   # too far off (request 55): refused
+        a = self.form("106300", "14.2")   # a typo for 103600 that could be right
+        self.assertEqual(store.load_car(self.car)["mileage"], "106300")
         undo = a["data"]["components"][0]["components"][0]["custom_id"]
         self.assertEqual(undo.split(":")[4], "103412")   # the odometer before it
         fid = undo.split(":")[3]

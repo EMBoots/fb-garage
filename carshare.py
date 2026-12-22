@@ -22,10 +22,10 @@ import store
 
 FORMAT = "peeg-car"
 VERSION = 1
-KINDS = ("history", "schedule", "notes", "checklists", "projects", "shopping", "fuel", "photos", "glovebox", "quotes", "orders")
-DEFAULT_KINDS = ("history", "schedule", "notes", "checklists", "projects", "shopping", "fuel", "photos")
+KINDS = ("history", "schedule", "notes", "checklists", "projects", "shopping", "fuel", "photos", "glovebox", "quotes", "orders", "wear")
+DEFAULT_KINDS = ("history", "schedule", "notes", "checklists", "projects", "shopping", "fuel", "photos", "wear")
 CAR_KEEP = ("name", "nickname", "year", "make", "model", "trim", "engine", "trans", "vin", "mileage", "template", "body", "shape",
-            "paint", "specs", "torque", "recalls", "pjCols", "rockauto", "partsgeek")
+            "paint", "specs", "torque", "wearLimits", "recalls", "pjCols", "rockauto", "partsgeek")
 PEOPLE = ("buyer", "by", "owners", "updatedBy", "user", "usedBy")
 PLACES = ("place", "bin", "loc", "shelf")
 JSON_MAX = 60 * 1024 * 1024

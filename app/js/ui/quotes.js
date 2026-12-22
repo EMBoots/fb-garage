@@ -3,6 +3,7 @@
 // (should be free), the warranty in the glovebox, the manual's labor book (hours quoted vs the book), the spare parts shelf and a list
 // of services shops are known to push. Each line gets a verdict and a Do / Later / Skip pick; nothing here calls anyone.
 // ws.quotes = [{ id, title, shop, date, mileage, rate, text, lines: [{ id, text, price, hours, decision }], by, created, updated }]
+import { warrantyFor, warrantyOf } from './warranty.js';
 import { $, $$, canEdit, car, carParts, esc, fmtMoney, ic, manual, openTab, pname, toast, ws } from '../main.js';
 import { readDocument } from '../scan.js';
 import { rankParts } from '../parts.js';
@@ -125,6 +126,10 @@ export function checkLine(ln, q) {
       break;
     }
   }
+
+  // the part from last time is still covered (request 55)
+  const cov = up ? null : warrantyFor({ name: ln.text, part: pid })[0];
+  if (cov) out.push({ lv: 'bad', tag: 'Under warranty', act: 'shop:' + cov.id, text: `Your “${cov.name}”${cov.store || cov.source ? ` from ${cov.store || cov.source}` : ''} is still covered (${warrantyOf(cov).text.replace(/^Under warranty /, '')}): the part should be free where you bought it.` });
 
   // warranty in the glovebox
   const war = ws.glovebox.filter(x => x.kind === 'warranty' && (x.value || x.notes));
@@ -350,6 +355,7 @@ async function go(act) {
   if (act === 'maint') return (await import('./maint.js')).openMaint();
   if (act === 'recalls') return openRecalls();
   if (act === 'glovebox') return openGlovebox();
+  if (act.startsWith('shop:')) return (await import('./shopping.js')).openShopping({ view: 'list', flash: act.slice(5) });
   if (act.startsWith('hist:')) return openHistory({ focus: act.slice(5) });
   if (act.startsWith('page:')) { const [, m, p] = act.split(':'); return openPage(m, +p, 'Labor times'); }
 }

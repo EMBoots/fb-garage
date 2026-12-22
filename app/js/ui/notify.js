@@ -51,7 +51,10 @@ function drawNotify(d) {
           <button class="btn sm" data-wall="${esc(c.id)}" ${on && c.items.length < c.total ? '' : 'disabled'}>All</button><button class="btn sm" data-wnone="${esc(c.id)}" ${on && c.items.length ? '' : 'disabled'}>None</button></div>
           ${c.items.length ? `<div class="small faint">${c.items.map(esc).join(', ')}</div>` : ''}${sharedLine(c)}</div>`).join('')
         : '<span class="small faint">None of your cars has a maintenance schedule yet.</span>'}
-        <div class="small faint" style="margin-top:4px">Pick single items with the bell on a car's Maintenance page (or <b>Remind me on Discord</b> when you add one).</div></div>` : ''}
+        <div class="small faint" style="margin-top:4px">Pick single items with the bell on a car's Maintenance page (or <b>Remind me on Discord</b> when you add one).</div></div>
+      <label>Mileage</label>
+      <div><label class="rl"><input type="checkbox" id="nt-odo" ${d.checkin ? 'checked' : ''} ${on ? '' : 'disabled'}><span>Ask me for the odometer now and then<span class="small">Only for your
+        own cars with something due by miles, when the reading hasn't changed for a month. Tap the button and type it in.</span></span></label></div>` : ''}
     </div>
     ${d.error ? `<p class="err small" style="margin:10px 0 0">The last try didn't go through${d.errorAt ? ` (${esc(fmtWhen(d.errorAt))})` : ''}: ${esc(d.error)}</p>` : ''}
     ${on ? `<div class="row" style="margin-top:12px;gap:8px"><button class="btn" id="nt-test">Send a test</button>
@@ -65,6 +68,8 @@ function drawNotify(d) {
     try { await api('/api/notify/link', { method: 'DELETE' }); drawNotify(await api('/api/notify')); } catch (e) { toast(e.message); }
   };
   $$('input[name=nt-mode]', box).forEach(i => i.onchange = () => save({ mode: i.value }));
+  const odo = $('#nt-odo', box);
+  if (odo) odo.onchange = () => save({ checkin: odo.checked });
   const all = async (id, v) => {
     try { const r = await api('/api/notify/watch', { method: 'PUT', body: { car: id, all: v } }); if (r.error) toast(r.error); else if (r.sent) toast('Confirmation sent'); }
     catch (e) { toast(e.message); }

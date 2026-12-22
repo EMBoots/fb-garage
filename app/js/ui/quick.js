@@ -11,6 +11,7 @@ import { serviceRecordDialog } from './records.js';
 import { fmtDate } from './history.js';
 import { gloveCard, openGlovebox } from './glovebox.js';
 import { openQuotes } from './quotes.js';
+import { openWear, wearList } from './wear.js';
 
 const head = (key, icon, title, extra = '') => `<button class="qi-h" data-open="${key}">${I[icon]}<span>${title}</span>${extra}<span class="qi-go">›</span></button>`;
 
@@ -24,6 +25,7 @@ export function leftQuick(el) {
   const open = openRecallCount();
   const fr = fuelRows(), fs = fuelStats(fr), lastFill = fr[fr.length - 1];
   const recent = store.get('tcRecent:' + car.id, []);
+  const wl = wearList();
   const mpg = (v) => (v != null ? v.toFixed(1) : '–');
 
   el.innerHTML = `<div class="lp-body qi">
@@ -58,6 +60,11 @@ export function leftQuick(el) {
         : '<div class="small faint">No fill-ups logged yet.</div>'}</div>
     </div>
     <div class="qi-card">
+      ${head('wear', 'ruler', 'Wear log')}
+      <div class="qi-b">${wl.length ? wl.slice(0, 4).map(w => `<div class="qi-row" data-open="wear"><span>${esc(w.name)}</span><span class="qi-v ${w.c.st === 'bad' ? 'bad' : w.c.st === 'soon' ? 'warn' : ''}">${esc(w.text)}</span></div>`).join('')
+        : '<div class="small faint">Pad thickness and tire tread over time. Nothing measured yet.</div>'}</div>
+    </div>
+    <div class="qi-card">
       ${head('glovebox', 'glovebox', 'Glovebox')}
       <div class="qi-b">${gloveCard(5)}</div>
     </div>
@@ -71,7 +78,7 @@ export function leftQuick(el) {
         ${recent.length ? `<div class="qi-chips">${recent.slice(0, 6).map(c => `<button class="btn sm" data-code="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}</div>
     </div>
   </div>`;
-  const go = { maint: openMaint, spend: openSpending, record: serviceRecordDialog, recalls: openRecalls, specs: openSpecs, fuel: openFuel, codes: () => openCodes(), glovebox: () => openGlovebox(), quotes: () => openQuotes() };
+  const go = { maint: openMaint, spend: openSpending, record: serviceRecordDialog, recalls: openRecalls, specs: openSpecs, fuel: openFuel, codes: () => openCodes(), glovebox: () => openGlovebox(), quotes: () => openQuotes(), wear: () => openWear() };
   $$('[data-open]', el).forEach(b => (b.onclick = (e) => { e.stopPropagation(); go[b.dataset.open](); }));
   $$('[data-code]', el).forEach(b => (b.onclick = () => openCodes(b.dataset.code)));
   const f = $('.qi-tc', el);

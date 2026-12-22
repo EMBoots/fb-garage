@@ -5,10 +5,10 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const now = () => new Date().toISOString();
 /** local date YYYY-MM-DD */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel', 'glovebox', 'quotes', 'orders'];
+const COLLECTIONS = ['notes', 'checklists', 'shopping', 'history', 'projects', 'schedule', 'photos', 'trash', 'fuel', 'glovebox', 'quotes', 'orders', 'wear'];
 // what can go to the trash (and come back): collection → what to call it
 export const TRASHABLE = { notes: 'Note', checklists: 'Checklist', shopping: 'Shopping item', history: 'History entry', projects: 'Project', schedule: 'Maintenance item', photos: 'Photo', fuel: 'Fill-up',
-  glovebox: 'Glovebox entry', quotes: 'Quote check', orders: 'RockAuto order' };
+  glovebox: 'Glovebox entry', quotes: 'Quote check', orders: 'RockAuto order', wear: 'Wear measurement' };
 export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
@@ -42,7 +42,7 @@ export class Workspace extends EventTarget {
     this.car = car;
     this.me = me;   // signed-in account: the default buyer of things marked bought / paid
     this.base = `/api/cars/${car.id}`;
-    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], glovebox: [], quotes: [], orders: [], deleted: {}, version: 1 };
+    this.data = { notes: [], checklists: [], shopping: [], history: [], projects: [], schedule: [], photos: [], trash: [], fuel: [], glovebox: [], quotes: [], orders: [], wear: [], deleted: {}, version: 1 };
     this.rev = 0;
     this.readOnly = car.role === 'view';
     this.saveTimer = null;
@@ -483,6 +483,27 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this._tomb(id);
     this.data.fuel = this.fuel.filter(x => x.id !== id);
     this.changed('fuel');
+  }
+
+  // ---- wear log (owner request 55): brake pads, tire tread and rotors measured over time (ui/wear.js)
+  get wear() { return (this.data.wear ||= []); }
+  addWear(fields = {}) {
+    const x = { id: uid(), kind: 'pads', date: today(), mileage: '', v: {}, notes: '', by: this.me, created: now(), updated: now(), ...fields };
+    this.wear.push(x);
+    this.changed('wear');
+    return x;
+  }
+  updateWear(id, fields) {
+    const x = this.wear.find(y => y.id === id);
+    if (!x) return;
+    Object.assign(x, fields, { updated: now() });
+    this.changed('wear');
+  }
+  deleteWear(id) {
+    this._trash('wear', this.wear.find(x => x.id === id));
+    this._tomb(id);
+    this.data.wear = this.wear.filter(x => x.id !== id);
+    this.changed('wear');
   }
 
   // ---- glovebox (owner request 45): radio code, key code, paint code, warranty, how-tos… (ui/glovebox.js)

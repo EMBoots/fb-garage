@@ -6,9 +6,9 @@ import { specRows } from './specs.js';
 
 const KINDS = [['history', 'Service history', 'jobs, with their receipts and scanned reports'], ['schedule', 'Maintenance schedule', 'when things are due'],
   ['notes', 'Notes', 'with pictures pasted in them'], ['checklists', 'Checklists and troubleshooting'], ['projects', 'Projects'],
-  ['shopping', 'Shopping list and spare parts', 'what was bought, with prices and receipts'], ['fuel', 'Fuel log'], ['photos', 'Photos'],
+  ['shopping', 'Shopping list and spare parts', 'what was bought, with prices and receipts'], ['fuel', 'Fuel log'], ['wear', 'Wear log', 'pad, tread and rotor measurements'], ['photos', 'Photos'],
   ['glovebox', 'Glovebox', 'radio / key / alarm codes: only if they go with the car'], ['quotes', 'Shop quotes'], ['orders', 'RockAuto orders']];
-const DEFAULT = new Set(['history', 'schedule', 'notes', 'checklists', 'projects', 'shopping', 'fuel', 'photos']);
+const DEFAULT = new Set(['history', 'schedule', 'notes', 'checklists', 'projects', 'shopping', 'fuel', 'photos', 'wear']);
 
 export function openHandover() {
   if (!canEdit()) { toast('View only: ask the owner to hand it over'); return; }

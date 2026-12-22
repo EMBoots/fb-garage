@@ -2,12 +2,17 @@
 // a floating panel in the middle of the screen: a big search field, a Top hit, results grouped by kind and, when there's room, a preview of
 // the highlighted one. With nothing typed it shows what you opened from here lately (Recent) and every page (Go to).
 // ↑ ↓ move, ↵ opens, Esc (or a click outside) closes. Rows are { icon, title, sub, subHtml?, badge?, kind, prev() → HTML, go(), rk? }.
-import { I, car, carParts, esc, garage, h, isPhone, linkedSummary, mBadge, manual, openNode, pname, selectPart, store, stripMd, ws } from '../main.js';
+import { I, car, carParts, esc, garage, h, isPhone, linkedSummary, mBadge, manual, openNode, pname, selectPart, store, stripMd, toolbox, ws } from '../main.js';
 import { LAYER_BY_ID, PART_BY_ID } from '../parts.js';
 import { BY, costText, docSnippet, fmtDate, fmtMiles, historyHit, openHistory } from './history.js';
 import { openNote } from './notes.js';
 import { gloveHits, openGlovebox } from './glovebox.js';
 import { openPage } from './pages.js';
+import { openShopping } from './shopping.js';
+import { SHOP_NAME, pnKey } from './match.js';
+import { openToolbox } from './toolbox.js';
+import { dueText, openMaint, schedList } from './maint.js';
+import { warrantyOf } from './warranty.js';
 import { carItem, checklistItem, gotoGroups, pageByLabel, projectItem } from './goto.js';
 
 const SL = { el: null, rows: [], sel: 0, seq: 0, back: null, timer: 0 };
@@ -36,6 +41,46 @@ function gloveItem(x) {
   return { icon: 'glovebox', title: x.title, sub: `Glovebox${x.secret || !x.value ? '' : ' · ' + String(x.value).slice(0, 40)}`, kind: 'Glovebox', go: () => openGlovebox(),
     prev: () => (x.value ? `<p class="sl-code">${x.secret ? 'Hidden: open the Glovebox to show it' : esc(x.value)}</p>` : '') + (x.notes ? `<div class="sl-text">${esc(x.notes.slice(0, 500))}</div>` : '') };
 }
+function shopItem(s) {
+  const st = SHOP_NAME[s.status] || s.status, w = warrantyOf(s);
+  return { icon: 'shopping', title: s.name || '(unnamed)', sub: `Shopping list · ${st}${s.pn ? ' · #' + s.pn : ''}${s.price ? ' · ' + s.price : ''}`, kind: 'Shopping list',
+    go: () => openShopping({ view: 'list', flash: s.id }), rk: { k: 'shop', id: s.id, car: car.id },
+    prev: () => dl([['Status', st], ['Part #', s.pn], ['Price', s.price ? `${s.price}${s.qty > 1 ? ' × ' + s.qty : ''}` : ''], ['From', s.store || s.source], ['Bought', s.status !== 'need' && s.bought ? fmtDate(s.bought) : ''],
+      ['Car part', s.part ? pname(s.part) : ''], ['Warranty', w ? w.text : '']]) + (s.notes ? `<div class="sl-text">${esc(String(s.notes).slice(0, 400))}</div>` : '') };
+}
+function toolItem(t) {
+  return { icon: 'toolbox', title: t.name || '(unnamed tool)', sub: `Toolbox${t.brand ? ' · ' + t.brand : ''}${t.pn ? ' · #' + t.pn : ''}${t.owner ? ' · ' + t.owner : ''}`, kind: 'Tool', go: () => openToolbox({ focus: t.id }), rk: { k: 'tool', id: t.id },
+    prev: () => dl([['Brand', t.brand], ['Part #', t.pn], ['Paid', t.price], ['Whose', t.owner || 'Yours']]) + (t.notes ? `<div class="sl-text">${esc(String(t.notes).slice(0, 400))}</div>` : '') };
+}
+function maintItem({ x, s }) {
+  return { icon: 'maint', title: x.title || '(untitled)', sub: `Maintenance · ${dueText(s)}`, kind: 'Maintenance', go: () => openMaint(x.id), rk: { k: 'maint', id: x.id, car: car.id },
+    prev: () => dl([['Next', dueText(s)], ['Last done', s.last ? [s.last.date ? fmtDate(s.last.date) : '', s.last.mileage != null ? fmtMiles(s.last.mileage) : ''].filter(Boolean).join(' · ') : 'Not logged yet'], ['Car part', x.part ? pname(x.part) : '']]) + para(x.notes) };
+}
+function torqueItem(part, r) {
+  return { icon: 'target', title: `${r.what || 'Torque'}: ${r.v || '?'}`, sub: `Torque · ${pname(part)}`, kind: 'Torque spec', go: () => selectPart(part, { focus: true }),
+    prev: () => dl([['Torque', r.v], ['For', r.what], ['Car part', pname(part)], ['From', r.src?.title]]) };
+}
+function orderItem(o) {
+  const items = o.items || [];
+  return { icon: 'box', title: o.title || 'RockAuto order', sub: `Order · ${o.status}${o.date ? ' · ' + fmtDate(o.date) : ''} · ${items.length} part${items.length === 1 ? '' : 's'}`, kind: 'RockAuto order',
+    go: () => openShopping({ view: 'orders', order: o.id }), rk: { k: 'order', id: o.id, car: car.id },
+    prev: () => dl([['Status', o.status], ['Ordered', o.date ? fmtDate(o.date) : ''], ['Total', o.total]]) + `<ul class="sl-steps">${items.slice(0, 12).map(l => `<li>${esc([l.brand, l.name, l.pn ? '#' + l.pn : ''].filter(Boolean).join(' '))}</li>`).join('')}</ul>` };
+}
+/** every word typed is in the text (part numbers also without their dashes) */
+const has = (q, ...texts) => {
+  const hay = texts.filter(Boolean).join(' ').toLowerCase(), pn = pnKey(q);
+  return q.split(/\s+/).every(w => hay.includes(w)) || (pn.length >= 4 && /\d/.test(pn) && texts.some(t => pnKey(t).includes(pn)));
+};
+const RANK_ST = { need: 0, ordered: 1, have: 2 };
+/** [group, rows] for the lists on the car and the toolbox (request 55) */
+function listGroups(ql) {
+  const shop = ws.shopping.filter(s => has(ql, s.name, s.pn, s.store, s.source, s.brand)).sort((a, b) => (RANK_ST[a.status] ?? 3) - (RANK_ST[b.status] ?? 3));
+  const tools = toolbox?.loaded ? toolbox.all.filter(t => has(ql, t.name, t.brand, t.pn)) : [];
+  const mt = schedList().filter(({ x }) => has(ql, x.title, x.notes));
+  const tq = Object.entries(car.torque || {}).flatMap(([p, rows]) => !PART_BY_ID[p] || !Array.isArray(rows) ? [] : rows.filter(r => r && (r.what || r.v) && has(ql, r.what, r.v, pname(p), 'torque')).map(r => torqueItem(p, r)));
+  const ord = ws.orders.filter(o => has(ql, o.title, o.number, ...(o.tracking || []).map(t => t.number), ...(o.items || []).map(l => [l.brand, l.name, l.pn].join(' '))));
+  return [['Maintenance', mt.slice(0, 4).map(maintItem)], ['Shopping list', shop.slice(0, 5).map(shopItem)], ['Toolbox', tools.slice(0, 5).map(toolItem)], ['Torque specs', tq.slice(0, 5)], ['RockAuto orders', ord.slice(0, 3).map(orderItem)]];
+}
 function sectionItem(e) {
   const path = e.path.slice(0, -1).join(' › ');
   return { icon: 'manual', title: e.t, badge: mBadge(e.m), sub: path, kind: 'Manual section', go: () => openNode(e.m, e.node, e.path), prev: () => para(path) + '<p class="faint">A section of the service manual.</p>' };
@@ -60,6 +105,10 @@ function recentItems() {
       : r.k === 'checklist' ? (ws.checklist(r.id) && checklistItem(ws.checklist(r.id)))
       : r.k === 'note' ? (ws.note(r.id) && noteItem(ws.note(r.id)))
       : r.k === 'part' ? (PART_BY_ID[r.id] && partItem(PART_BY_ID[r.id]))
+      : r.k === 'shop' ? (ws.shopping.find(s => s.id === r.id) && shopItem(ws.shopping.find(s => s.id === r.id)))
+      : r.k === 'tool' ? (toolbox?.loaded && toolbox.all.find(t => t.id === r.id) && toolItem(toolbox.all.find(t => t.id === r.id)))
+      : r.k === 'maint' ? (ws.schedItem(r.id) && maintItem(schedList().find(({ x }) => x.id === r.id)))
+      : r.k === 'order' ? (ws.order(r.id) && orderItem(ws.order(r.id)))
       : r.k === 'hist' ? (ws.history.find(e => e.id === r.id) && histItem(ws.history.find(e => e.id === r.id)))
       : r.k === 'car' ? ((garage?.cars || []).find(c => c.id === r.id && c.id !== car?.id) && carItem(garage.cars.find(c => c.id === r.id))) : null;
     if (it) out.push(it);
@@ -82,7 +131,7 @@ async function search(raw) {
   const secs = manual.findNodes(q, 6).map(sectionItem);
   const glove = gloveHits(ql).slice(0, 4).map(gloveItem);
   const [goPages, ...goMore] = go;
-  const groups = [goPages, ['Parts', parts], ...goMore, ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist]];
+  const groups = [goPages, ['Parts', parts], ...goMore, ...listGroups(ql), ['Manual sections', secs], ['Notes', notes], ['Glovebox', glove], ['Service history', hist]];
   draw(groups, true);
   const fts = await manual.search(q).catch(() => []);
   if (my !== SL.seq || !open()) return;
@@ -147,7 +196,7 @@ function pick(i) {
 function build() {
   if (SL.el) return;
   SL.el = h(`<div class="sl hidden"><div class="sl-box" role="dialog" aria-label="Search Peeg">
-    <div class="sl-in"><label class="sl-field">${I.search}<input type="search" placeholder="Search pages, parts, projects, notes, the manual…" autocomplete="off" spellcheck="false" aria-label="Search"></label><kbd title="Close">esc</kbd><button class="btn sl-x" type="button">Cancel</button></div>
+    <div class="sl-in"><label class="sl-field">${I.search}<input type="search" placeholder="Search pages, parts, lists, tools, notes, the manual…" autocomplete="off" spellcheck="false" aria-label="Search"></label><kbd title="Close">esc</kbd><button class="btn sl-x" type="button">Cancel</button></div>
     <div class="sl-body"><div class="sl-list" role="listbox"></div><div class="sl-prev"></div></div>
     <div class="sl-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div></div></div>`);
   document.body.append(SL.el);
@@ -173,7 +222,7 @@ export function openSpotlight(q = '') {
   SL.el.classList.remove('hidden');
   SL.el.classList.toggle('phone', isPhone());
   const inp = SL.el.querySelector('input');
-  inp.placeholder = isPhone() ? 'Search Peeg' : 'Search pages, parts, projects, notes, the manual…';
+  inp.placeholder = isPhone() ? 'Search Peeg' : 'Search pages, parts, lists, tools, notes, the manual…';
   inp.value = q;
   SL.q = q.toLowerCase();
   search(q);

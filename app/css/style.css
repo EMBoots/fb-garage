@@ -314,6 +314,9 @@ select.field { padding: 0 3px; }
 .btn.primary { background: var(--blue); border-color: #36588c; color: #fff; }
 .btn.primary:hover { background: var(--blue-h); }
 .btn.danger:hover { background: #8c2f2a; color: #fff; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled:hover { background: var(--widget); }
+.btn.primary:disabled:hover { background: var(--blue); }
 .btn.sm { height: 18px; padding: 0 6px; font-size: 11px; }
 .btn svg { width: 12px; height: 12px; }
 .btnrow { display: flex; }
@@ -1481,6 +1484,56 @@ a.stat:hover { background: var(--hover); }
   .rc-table td .field[style] { width: 100% !important; }
 }
 .rc-sum .warn { color: var(--orange-t); }
+/* matching, duplicates, warranties, cores (request 55) */
+.rc { container: rc / inline-size; }
+.rc-table { width: 100%; }
+.rc-what { margin-top: 3px; line-height: 1.3; }
+.rc-what.warn { color: var(--orange-t); }
+@container rc (max-width: 820px) {
+  .rc-table td[data-l="Item"] { min-width: 120px; }
+  .rc-table td[data-l="On your list"] select { max-width: 160px; }
+}
+.dup-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); margin-bottom: 8px; }
+.dup-pair > div { min-width: 0; overflow-wrap: anywhere; }
+.dup-pair > .row { grid-column: 1 / -1; }
+.cover a, .tb-note a { margin: 0 2px; }
+.care-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; }
+.care-g label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--text2); min-width: 0; }
+.care .tb-h:first-child { margin-top: 0; }
+.wty small { display: block; color: var(--text3); }
+.core-st { margin-top: 12px; }
+.core-row { display: flex; align-items: center; gap: 8px 12px; padding: 7px 2px; border-bottom: 1px solid var(--line-d); flex-wrap: wrap; }
+.core-n { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.core-row > b { font-variant-numeric: tabular-nums; }
+.core-act { display: inline-flex; gap: 6px; align-items: center; }
+.core-add { margin-top: 12px; }
+.core-add select { max-width: 100%; }
+.core-done { margin-top: 14px; }
+.core-done summary { cursor: pointer; color: var(--text2); }
+/* wear log (request 55): the four corners as seen from above */
+.wear-k { margin: 14px 0; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); padding: 8px 10px 10px; }
+.wear-h { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.wear-h h3 { margin: 0; font-size: 13px; }
+.wear-car { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wear-c { border: 1px solid var(--line-d); border-left: 3px solid var(--green); border-radius: 4px; background: var(--area); padding: 6px 9px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.wear-c.none { border-left-color: var(--line); }
+.wear-c.st-soon { border-left-color: var(--orange); }
+.wear-c.st-bad { border-left-color: var(--red); }
+.wear-n { font-size: 11px; color: var(--text3); }
+.wear-c b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.wear-bar { position: relative; display: block; height: 7px; border-radius: 3px; background: var(--field); border: 1px solid var(--line-d); overflow: hidden; }
+.wear-bar i { position: absolute; inset: 0 auto 0 0; background: var(--green); }
+.st-soon .wear-bar i { background: var(--orange); }
+.st-bad .wear-bar i { background: var(--red); }
+.wear-bar u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
+.wear-form { display: flex; flex-direction: column; gap: 8px; }
+.wear-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.wear-in { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wear-top label, .wear-in label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--text2); min-width: 0; }
+.wear-form .rl { flex-direction: row; align-items: flex-start; gap: 7px; font-size: 12px; color: var(--text); }
+.wear-form .rl input { margin-top: 2px; }
+.wear-u { display: flex; align-items: center; gap: 5px; }
+.wear-u .field { flex: 1; min-width: 0; }
 /* Calendar feed (request 54) */
 .cal-link { gap: 6px; margin: 4px 0 6px; }
 .cal-link input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }

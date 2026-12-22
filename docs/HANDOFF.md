@@ -277,6 +277,13 @@ by Peeg, `libs.py`). No build step.
     and the pages no longer need any CDN). Features: **note history** with Restore, **note templates**, a **calendar feed** (a private
     .ics link), **torque specs per part**, **scan a store receipt** into the shopping list, and **hand a car over** (a zip with the
     printable record, the data and the files; import it as a new car on any Peeg) (§2, §5, §6, §7).
+55. **"Go ahead and do all of that"** (Claude's list of small improvements + features, Dec 2026), plus **"when importing receipts and what
+    not, can we have a way to match them to items that were on the shopping list so there aren't duplicates"** → one matcher for receipts
+    and RockAuto orders (`ui/match.js`), **Merge duplicates**, a **core charge** tracker, **part warranties**, a **wear log**, the
+    **mileage check-in** on Discord, **odometer typos** caught everywhere (and the mileage put back when the entry goes), Spotlight finds
+    shopping items / tools / maintenance / torque / orders, the receipt table fits the window, note history's Restore hidden on Now.
+    Fixed on the way (all from request 54): receipt lines like OFF-ROAD LIGHT BAR / OIL CHANGE KIT / IGNITION POINTS / CORE RETURN misread,
+    and the list not showing what a receipt added until it was opened again (§2, §5, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -383,7 +390,13 @@ by Peeg, `libs.py`). No build step.
 | **Hand over a car** (request 54): Garage › Hand over this car… (zip: record.html, peeg-car.json, files/), Garage › Import a car from a Peeg zip… | done (unit tests; export → import round trip on the scratch server) |
 | **Libraries served by Peeg** (request 54, `libs.py`): three, marked, DOMPurify, pdf.js, Tesseract (+ its English data), heic-to and the fonts under `/lib/`, fetched once and kept; the CSP allows no outside scripts / styles / fonts | done (scratch server: 3D, fonts, Markdown, OCR and a PDF with zero outside requests) |
 | **Clean stop** (request 54): SIGTERM finishes the request in flight, waits for a save, writes presence, prints "Peeg stopped." | done (unit test, skipped on Windows; tried in-process) |
-| Automated tests | `tests/` (123, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
+| **Matching to the list** (request 55): receipt and RockAuto lines find the item they belong to (part number, else name with receipt shorthand), have-it items included; what saving does is said under each; Merge duplicates | done (scratch server: a receipt read twice adds nothing, an order, a merge; 375 px). **Not yet a real receipt photo / RockAuto email** |
+| **Core charges** (request 55): Cores tab of the shopping list, filled in by receipts and orders, Got it back / Keeping it | done (scratch server, light theme, 375 px) |
+| **Part warranties** (request 55): shield button on an item; warnings on the list, Part tab, quote checker | done (scratch server) |
+| **Wear log** (request 55; Quick items, tab `wear`): pads / tread / rotors per corner, miles left + month, own limits | done (scratch server, light theme, 375 px) |
+| **Odometer check** (request 55): asks before saving an implausible reading, puts the mileage back on delete, forward again on Undo | done (scratch server: fill-ups and jobs; unit tests for Discord's side) |
+| **Mileage check-in on Discord** (request 55): asks a car's owner for the odometer after a month without a change | done against the stand-in (unit tests; the dialog's checkbox); **not yet against the real Discord** |
+| Automated tests | `tests/` (131, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
 
@@ -848,6 +861,19 @@ kinds, workspace, files: { id: { name, type, size } } }`), `record.html` (`servi
 `PLACES` (place, bin, loc, shelf) and project `tools` always go; the glovebox, quotes and orders only when ticked, photos only of what
 goes along. Import: a new car for the importer (never the old owner / shares), files only with good ids that sniff as photos / PDFs (≤ 40
 MB), note pictures pointed at the new car id, then `put_workspace` (so history / activity / imports run as usual).
+**Request 55 additions** (`wear` is in `COLLECTIONS`, `TRASHABLE`, `ACTIVITY_KINDS` and carshare's `KINDS`):
+```json
+  "wear": [{ "id", "kind": "pads|tires|rotors", "set"?: "winter|summer", "date", "mileage", "v": { "fl", "fr", "rl", "rr" } (mm; tread in 32nds),
+             "fresh"?: true (new ones just went on: resets the axles measured in that entry), "notes", "title", "by", "created", "updated" }]
+  car.wearLimits: { "<kind>": { "f", "r" } }   (defaults in ui/wear.js: pads 3 mm, rear drum shoes 1.6, tread 4/32, rotors none)
+  shopping items: + "core": { "amt": "$22.00", "st": "owed|back|kept|none", "at" }, "store": where it was bought,
+                  "warranty": { "life": true | "months": n | "days": n | "until": "YYYY-MM-DD", "miles"?, "odo"? (odometer when bought) }
+  fuel / history / wear: + "odoWas": the car's mileage before this entry raised it (deleting it puts that back)
+```
+`matchLines(lines, { date, skip })` (ui/match.js) pairs lines and list items best score first, one item per line at most: same part number,
+else shared words after `lineWords` spells receipt shorthand out. Things already in hand only match by name when bought close to the date.
+`coreOf(s)` still reads the older `+ $40.00 core charge` note. **Odometer rule** (`odoWarn`, `notify.odo_jump`): more than 3,000 mi + 150 a
+day since the last dated reading (100 days when there's none) above it, or below an earlier one.
 The quote checks themselves aren't stored: `checkLine(line, quote)` works them out on every draw (§7).
 **Peeg Wrapped** (`wrapped.py`) stores nothing: `compute(user, year, tz)` reads the workspaces of `store.cars_for(user)` and their
 `activity.json`. Jobs (`history` done, dated in the year), projects (`finished`), notes / checklists (`created`), troubleshooting causes
@@ -966,6 +992,12 @@ Secrets are **only** environment variables (`env()`): `GARAGE_DISCORD_TOKEN`, `_
   person's mode is dm / thread (off: the tick is kept, nothing sent). `draft` = the form's values for an item the app hasn't saved yet
   (`_draft`); ids not in the schedule are dropped on the next change. `example(user, car, {item, draft?})` sends `message(…, example=True)`:
   "Example reminder", shown as due soon when nothing is due, Mark done / Snooze with `disabled` and `pg:x:<n>` ids, nothing recorded.
+- **Mileage check-in** (request 55): `odo: { carId: { mi, since, asked } }` = the odometer last seen, since when, and when it was last asked
+  for; `users[].checkin` false = off (missing = on). `_run_checkins` (end of `run()`): for each person with a mode, on cars they **own** with
+  a mileage-based item in their `watch`: `since` moves when `car.mileage` changes or a newer reading was logged (`_readings`: fill-ups,
+  jobs, wear); after `CHECKIN` (30 days) → `checkin_message` with `pg:o:<car>` (opens the form `pg:om:<car>`), `pg:on:<car>` (Hasn't
+  moved). `set_odo` writes `car.mileage` and bumps the workspace rev so open tabs run `syncMileage`. `odo_jump` also guards fill-ups and
+  Mark done.
 - **Shared threads** (request 44): `cars: { carId: { on, by, at, thread, members: [Discord id], error, errorAt, pauseUntil } }`.
   `set_shared(user, car, on)` (`PUT /api/notify/shared`; owner / edit, linked, an alerts channel): on → a hello in the thread tagging
   everyone in it; off → a note and `PATCH archived: true` (the thread id is kept, so on again reuses it). Turning it on drops the people's
@@ -1225,7 +1257,8 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 `main.js` was ~5,500 lines; it's now the core (~1,900) and every page lives in `app/js/ui/<name>.js`: accounts, activity, checklists,
 codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, noteeditor (the note page's editor, request 53), pages (manual reader), photos, projects, recalls, records,
 shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot;
-request 54: calendar, handover, notehistory, receipts, templates, torque. The function names
+request 54: calendar, handover, notehistory, receipts, templates, torque;
+request 55: match, cores, warranty, odo, wear. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
   *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
@@ -1363,6 +1396,11 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   (values in N·m / lb ft / lb in, the words before the first value, or the line above), `suggest` (manual search "<term> torque" + Fastener
   Tightening Specifications, ≤ 8 pages, lines naming the part or on a page about it), `torqueTable` (garage mode, job sheet).
   `ui/receipts.js` `openReceipt` (shopping list button, Go to). `ui/handover.js` `openHandover` / `importCar` (Garage menu, Go to).
+- **Request 55 UI:** `ui/match.js` `matchLines` / `pickOpts` (receipts + orders), `openDups` / `mergeShop` (Merge duplicates; order lines and jobs
+  that used the dropped item point at the kept one). `ui/cores.js` `renderCores` (`openShopping({ view: 'cores' })`). `ui/warranty.js`
+  `openCare(id)` (the shield dialog), `careNote` / `warrantyWarn` (list), `warrantyPanel` (Part tab), `warrantyFor(text)` (quote checker).
+  `ui/odo.js`: `odoWarn`, `odoFields`, `bumpMileage`, `odoBack`, `odoRestored`, `milesPerDay`. `ui/wear.js`: `openWear`, `cornerOf` (straight line
+  from the first to the last measurement of a set), `wearList`, `wearPanel`. `refreshAfterChange` redraws `#i-wear` / `#i-warranty`.
 - Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
 - Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` from `edge()`; `.dg-a`
   line labels carry `data-line="parent:child"` and pick (test) / tick (action); group rows `[data-sub="group:check"]` with OK / Bad), side
@@ -1793,6 +1831,9 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
   `locations.migrate()` so a conversion problem can't keep the site down (it retries on the next start).
 - Patch scripts that convert `\n` to the file's CRLF must do it once: converting a block that already has CRLF gives `\r\r\n` (git then
   shows the whole file changed). Check with a `\r\r` count of 0.
+
+- **`node --check file.js` treats a browser module as a script** and missed a `const` declared twice (request 55: a comment had swallowed a
+  closing brace), which stops the whole app from loading. Use `node --input-type=module --check < file`, then load the page.
 
 ## 12. Roadmap / ideas (not started unless noted)
 0. **Hosting it as a website** – done: deployed on the owner's NAS (Portainer stack, GHCR image, Cloudflare Tunnel → garage.frankbrown.it;

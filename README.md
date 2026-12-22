@@ -19,7 +19,8 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - Your name (top right): change password, **Notifications…** (Discord reminders), **Accounts** (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
   - **Search, Spotlight style** (`/`, `Ctrl+K`, or click the search box): a panel in the middle of the screen with a Top hit, results
-    grouped by kind (pages and boards, parts, projects, checklists, cars, manual, notes, glovebox, history) and a preview of the
+    grouped by kind (pages and boards, parts, projects, checklists, cars, the shopping list, tools, maintenance, torque specs, RockAuto
+    orders, manual, notes, glovebox, history; part numbers and order numbers work too) and a preview of the
     highlighted one. With nothing typed it shows what you opened from it lately and every page; words like "mpg", "radio" or "dealer"
     find the page they belong to. Arrow keys, Enter, Esc (clears, then closes).
 - **Left panel** (hide with `T`), with tabs for:
@@ -199,8 +200,17 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   quantity and project), with its own status, so the one you have stays as it is.
 - **Scan a receipt** (next to Copy "to buy" list): a photo or PDF of a store receipt (AutoZone, O'Reilly, NAPA, Advance, Harbor
   Freight…), or its text pasted in. Peeg reads the store, the date and each line (name, part number / SKU, quantity, price, discounts
-  and core charges), you check them, and they go on the list as **Have it** with the price and the day bought, or tick off the item that
-  was already on the list to buy. The receipt is kept with the items (a **Receipt** link on each).
+  and core charges), you check them, and they go on the list as **Have it** with the price and the day bought. The receipt is kept with the items (a **Receipt** link on each).
+- **No duplicates:** each line of a receipt or a RockAuto order is matched to what's already on the list, by part number or by name (it knows
+  receipt shorthand like FRT BRK PAD), things you already have included. The **On your list** column says which item it found and what
+  saving does; pick another one or **Add as new** when it's wrong. Reading the same receipt twice adds nothing. For ones that are on the
+  list twice already, **Merge duplicates** (it shows when Peeg finds some) puts a pair together: the price, store and receipt of the one
+  you bought, the project, car part and notes of both.
+- **Core charges** (the **Cores** tab at the top of the list): the deposits you still have to get back, by store, with how long ago you bought
+  the part. **Got it back** or **Keeping it** when it's settled. Receipts and RockAuto orders fill them in; add one by hand at the bottom.
+- **Warranty** (the shield button on an item): how long the part is covered (days, months, lifetime, until a date, and / or miles). Receipts
+  that say so fill it in. When you go to buy the same thing again while the old one is covered, Peeg says so, with the receipt; it's on the
+  car's Part tab too, and the quote checker flags a shop charging you for it.
 - The left **Shopping list** panel is grouped by project (then **No project**); click a project to fold it. Each shows what's left to buy.
 - **RockAuto orders** (the second tab at the top of the shopping list, or the row on top of the left panel): your RockAuto orders for this car.
   RockAuto has no export, so **Add an order** reads it from text: open the order confirmation email (or the order on rockauto.com ›
@@ -324,6 +334,10 @@ alerts channel (for example #maintenance-alerts; the bot makes one thread per pe
   thread snoozes it for everybody. Anyone who can edit the car can turn it on or off; people taken off the car leave the thread.
 - A reminder comes when an item of the Maintenance schedule becomes **due soon**, again when it's **overdue**, then once a week while it
   stays overdue. They go out every 15 minutes between 9:00 and 21:00 (server time; `GARAGE_REMINDER_HOURS`).
+- **Mileage check-in:** things due by miles only come up when Peeg knows the odometer, so when a car of yours hasn't had a new reading for
+  about a month the bot asks for it, once a month at most. Tap **Update the odometer** and type it in, or **Hasn't moved**. Turn it off with
+  **Ask me for the odometer now and then** in Notifications….
+- A reading that can't be right (lower than the last one, or thousands of miles more than you could have driven) is refused on Discord.
 - **Mark done** on the message asks for the odometer (and notes) and logs the job in the service history, like Log done in Peeg (it
   raises the car's mileage too). **Snooze a week** waits a week. **Open in Peeg** opens the car's Maintenance page.
 - Only people who can edit the car can mark work done from Discord.
@@ -389,7 +403,14 @@ garage mode and on the service record.
 ## Fuel & mileage
 **Quick items › Fuel & mileage** is a log of fill-ups: date, odometer, gallons, price per gallon or total (either one fills in the other),
 station, full tank or not. MPG is worked out between full tanks (partial fills in between are counted in), with the overall MPG, the last
-tank, cost per mile and miles logged at the top. A fill-up with a higher odometer raises the car's mileage; a lower one asks first.
+tank, cost per mile and miles logged at the top. A fill-up with a higher odometer raises the car's mileage; a lower one, or one that's far too
+high (an extra or swapped digit), asks first, here and everywhere else you log a mileage. Deleting the entry that raised the mileage puts it back.
+
+## Wear log
+**Quick items › Wear log**: measure the brake pads (mm), tire tread (32nds) or rotors (mm) at each corner now and then. From the second
+measurement on, Peeg works out how fast each corner wears and about how many miles and which month it has left. **Replace at…** sets your own
+limits (3 mm pads and 4/32 tread to start with), tick **New ones just went on** after replacing them, and **Add to the list** puts new ones on the
+shopping list. Winter and summer tires are kept apart when the car has a tire swap. The Part tab of the brakes and tires shows it too.
 
 ## Service record
 **Service record (print / PDF)…** on the Maintenance page (and under Maintenance schedule in Quick items, or **Service record** on the history page) makes the car's whole service history into one
@@ -444,6 +465,7 @@ it**. Each line (job + price, and hours if they're on it) is checked against wha
 - **Warranty** from the Glovebox, for repairs.
 - **The manual's labor book**: hours quoted (or the price ÷ their labor rate, if you fill in the rate) against the book time.
 - **Spare parts shelf**: you might already have the part.
+- **Part warranties**: a part you bought that's still covered should be free where you bought it.
 - **Services shops love to sell**: fuel injection / throttle body cleaning, engine flush, nitrogen, A/C recharge without a leak fix,
   additives, protection packages; flushes sold early (transmission, coolant, power steering, brake fluid); quick DIY jobs (air filters,
   wipers, bulbs); and fees.

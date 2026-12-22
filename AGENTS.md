@@ -108,4 +108,10 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   (`ui/receipts.js`, `shopping[].receipt` files cleaned up through the trash), hand over (`carshare.py`: export never includes the
   glovebox / people's names unless ticked, import always makes a new car of the importer's). The server stops cleanly on SIGTERM: keep
   slow work out of the main thread's shutdown path. A new server `.py` module goes on the Dockerfile's COPY line (a test checks it).
+- **Request 55** (HANDOFF §1, §5): anything that reads parts in (receipts, orders) matches them to the list through `matchLines`
+  (`ui/match.js`), never its own matching, so nothing lands on it twice. **Odometer**: every form that logs a mileage goes through
+  `ui/odo.js` (`odoWarn` before saving, `odoFields` + `bumpMileage` after, `odoBack` on delete, `odoRestored` on Undo / Restore); keep
+  `odoWarn`'s limits in step with `notify.odo_jump`. Core charges (`shopping[].core`, `ui/cores.js`), part warranties
+  (`shopping[].warranty`, `ui/warranty.js`), wear log (`ws.wear`, `ui/wear.js`), Discord mileage check-in (`notify._run_checkins`).
+  Syntax-check browser files as modules (`node --input-type=module --check < file`): plain `node --check` misses a name declared twice.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

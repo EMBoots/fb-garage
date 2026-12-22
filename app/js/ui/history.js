@@ -1,12 +1,13 @@
 // history: split out of main.js (owner request 38); shared helpers and state come from main.js
 import { parseReport, preparePhoto, readDocument } from '../scan.js';
-import { $, $$, I, api, buyerSel, canEdit, car, carChanged, carParts, carPeople, chip, debounce, esc, fmtMoney, h, ic, me, money, openTab, pname, renderDoc, selectPart, spentSplit, state, store, toast, ws, youOr } from '../main.js';
+import { $, $$, I, api, buyerSel, canEdit, car, carParts, carPeople, chip, debounce, esc, fmtMoney, h, ic, me, money, openTab, pname, renderDoc, selectPart, spentSplit, state, store, toast, ws, youOr } from '../main.js';
 import { serviceRecordDialog } from './records.js';
 import { openChecklist } from './checklists.js';
 import { SCHED_ST, dueText, openMaint, schedDue } from './maint.js';
 import { partPicker } from './shopping.js';
 import { localDay, openProject } from './projects.js';
 import { setRecall } from './recalls.js';
+import { bumpMileage, odoBack, odoEdit, odoFields, odoWarn } from './odo.js';
 import { trashed } from './trash.js';
 import { itemAmount, jobMoney } from '../workspace.js';
 
@@ -303,6 +304,8 @@ function historyForm(e, { onSave, onCancel }) {
     v.shop = [...shop];
     v.shopIn = shopIn;
     if ($('#hsched', f)) v.sched = $$('#hsched input:checked', f).map(i => i.value);
+    const warn = v.status !== 'planned' && v.mileage !== (e.mileage || '') && odoWarn(v.mileage, v.date, e.id);
+    if (warn && !confirm(warn)) { f.mileage.focus(); return; }
     dropFiles(removed);
     onSave(v);
   };
@@ -347,9 +350,9 @@ export function renderHistory(el, t) {
     newBox.innerHTML = '';
     newBox.append(historyForm(draft, {
       onSave: (v) => {
-        const e = ws.addHistory({ ...v, refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}), ...(draft.recall ? { recall: draft.recall } : {}), ...(draft.tires ? { tires: draft.tires } : {}) });
+        const e = ws.addHistory({ ...v, ...(v.status === 'planned' ? {} : odoFields(v.mileage)), refs: draft.refs || {}, ...(draft.project ? { project: draft.project } : {}), ...(draft.recall ? { recall: draft.recall } : {}), ...(draft.tires ? { tires: draft.tires } : {}) });
         if (draft.recall && v.status === 'done') setRecall({ id: draft.recall }, 'done', { entry: e.id });
-        bumpMileage(v.mileage);
+        if (v.status !== 'planned') bumpMileage(v.mileage);
         t.draft = null; t.focus = e.id;
         toast('Added to service history');
         renderHistory(el, t);
@@ -446,11 +449,6 @@ function setHistoryStatus(e, st) {
   ws.addHistoryLog(e.id, `Status: ${STATUS[from] || from} → ${STATUS[st]}`);
 }
 
-export function bumpMileage(m) {
-  const n = parseInt(String(m).replace(/\D/g, ''), 10), cur = parseInt(String(car.mileage || '').replace(/\D/g, ''), 10);
-  if (!isNaN(n) && (isNaN(cur) || n > cur)) { car.mileage = String(n); carChanged(); }
-}
-
 function historyCard(e, el, t) {
   const card = h(`<div class="tl-card ${esc(e.by)}" data-h="${esc(e.id)}">
     <div class="tl-dot"></div>
@@ -479,10 +477,10 @@ function historyCard(e, el, t) {
   if (ck) ck.onclick = () => openChecklist(e.refs.checklist);
   const pj = $('[data-a=pj]', card);
   if (pj) pj.onclick = (ev) => { ev.preventDefault(); openProject(e.project); };
-  $('[data-a=del]', card).onclick = () => { ws.deleteHistory(e.id); renderHistory(el, t); trashed(e.id, `“${e.title || 'Job'}”`); };
+  $('[data-a=del]', card).onclick = () => { ws.deleteHistory(e.id); const to = e.status === 'planned' ? null : odoBack(e); renderHistory(el, t); trashed(e.id, `“${e.title || 'Job'}”`, to); };
   $('[data-a=edit]', card).onclick = () => {
     card.replaceWith(historyForm(e, {
-      onSave: (v) => { ws.updateHistory(e.id, v); bumpMileage(v.mileage); t.focus = e.id; renderHistory(el, t); },
+      onSave: (v) => { if (v.status === 'planned') ws.updateHistory(e.id, v); else odoEdit({ ...e }, v, (x) => ws.updateHistory(e.id, x)); t.focus = e.id; renderHistory(el, t); },
       onCancel: () => renderHistory(el, t),
     }));
   };

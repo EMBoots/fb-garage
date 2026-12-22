@@ -24,6 +24,10 @@ notes) that logs the fill-up in the car's fuel log like the app does, and the an
 the newest message always has them. Undo moves the fill-up to the car's trash. Fuel threads are kept open (Discord archives a
 thread after a quiet week) by a daily check.
 
+Mileage check-in (request 55): mileage-based items only come due when someone tells Peeg the odometer. When a car's mileage hasn't
+changed for about a month, its owner gets one message with a button that opens a one-field form (and "Hasn't moved" for a parked car);
+at most one a month per car. On for everyone with reminders on and a mileage-based item ticked; `users[].checkin` = false turns it off.
+
 People connect their Discord account with "Link Discord" (OAuth2, scope `identify`: only their Discord id and name are kept).
 Everything goes through Discord's web API with urllib; the only other connection is one short gateway login per server start
 (Discord wants a bot to have connected once before it sends messages).
@@ -38,8 +42,10 @@ data/notify.json = { "config": { channel, channelName, guild, fuelChannel, fuelC
                      "users": { account: { id, name, linked, mode: off|dm|thread, cars: [carId] | null (= the cars you own),
                                            thread, error, errorAt, pauseUntil,
                                            watch: { carId: [item id] } (request 43; cars is only its seed now),
+                                           checkin: false (no mileage check-in; missing = on),
                                            fuel: bool, fuelCars: [carId] | null (= the cars you own), fuelThread, fuelMsg, fuelError } },
                      "cars": { carId: { on, by, at, thread, members: [Discord id], error, errorAt, pauseUntil } } (request 44),
+                     "odo": { carId: { mi, since (epoch: when that reading was first seen / last confirmed), asked } } (request 55),
                      "sent": { "account|car|item" or "@car|item": { st, key, at, msg, ch } },
                      "snooze": { "account|car|item" or "@car|item": "YYYY-MM-DD" } }
 """
@@ -67,6 +73,8 @@ UA = "DiscordBot (https://discord.com/developers/docs, 10) Peeg"
 AUTHORIZE = "https://discord.com/oauth2/authorize"
 MODES = ("off", "dm", "thread")
 WEEK = 7 * 86400
+CHECKIN = 30 * 86400   # ask for the odometer when it hasn't changed for this long, and not more often than this
+ODO_SPARE, ODO_PER_DAY = 3000, 150   # how far a reading may jump: same as ui/odo.js
 PER_RUN = 10   # at most this many reminders per person per check (the first check after turning it on can find a backlog)
 # bot permissions for the invite link: View Channel, Send Messages, Embed Links, Read Message History, Manage Threads,
 # Create Private Threads, Send Messages in Threads
@@ -846,7 +854,7 @@ def me(user):
             "mode": rec.get("mode", "off"), "thread": bool(rec.get("thread")), "error": rec.get("error"), "errorAt": rec.get("errorAt"),
             "channel": d["config"].get("channelName") if d["config"].get("channel") else None,
             "cars": [{"id": c["id"], "name": c.get("name") or c["id"], "role": c["role"], "on": c["id"] in chosen} for c in cars],
-            "watch": watch,
+            "watch": watch, "checkin": rec.get("checkin") is not False,
             "hours": list(_hours()),
             "fuel": {"on": bool(rec.get("fuel")), "thread": bool(rec.get("fuelThread")), "error": rec.get("fuelError"),
                      "channel": _fuel_channel_name(d["config"]),
@@ -867,6 +875,8 @@ def save_me(user, body):
             if body["mode"] == "thread" and not d["config"].get("channel"):
                 raise ValueError("an admin hasn't picked the alerts channel yet; use a direct message for now")
             rec["mode"] = body["mode"]
+        if "checkin" in body:
+            rec["checkin"] = bool(body["checkin"])
         if "cars" in body:
             ok = {c["id"] for c in store.cars_for(user)["cars"]}
             rec["cars"] = None if body["cars"] is None else [c for c in dict.fromkeys(body["cars"]) if isinstance(c, str) and c in ok]
@@ -1017,6 +1027,46 @@ def _write_ws(user, car_id, change):
     return out
 
 
+def _readings(ws):
+    """[(date, miles)] of every logged reading, oldest first (`readings` in ui/odo.js)."""
+    out = []
+    for kind in ("fuel", "history", "wear"):
+        for x in ws.get(kind) or []:
+            if isinstance(x, dict) and x.get("status") != "planned" and _num(x.get("mileage")) is not None:
+                try:
+                    out.append((date.fromisoformat(str(x.get("date"))[:10]), _num(x["mileage"])))
+                except ValueError:
+                    pass
+    return sorted(out)
+
+
+def odo_jump(ws, car, odo, today=None):
+    """Too far above the last reading to be right (an extra or swapped digit)? A sentence, or "". Same rule as odoWarn in ui/odo.js."""
+    today = today or date.today()
+    last = next((r for r in reversed(_readings(ws)) if r[0] <= today), None)
+    base = max(last[1] if last else 0, _num(car.get("mileage")) or 0)
+    if not base or odo <= base + ODO_SPARE + ODO_PER_DAY * ((today - last[0]).days if last else 100):
+        return ""
+    return (f"{odo:,} mi is {odo - base:,} more than the last reading on the {car.get('name') or car.get('id')} ({base:,} mi). An extra or swapped digit? "
+            "Tap the button again to fix it. (If it's right, put it in on the Peeg site.)")
+
+
+def set_odo(user, car_id, odo):
+    """The odometer from a check-in. Returns the reading before it."""
+    with store._lock:
+        car = store.load_car(car_id)
+        if store.access(user, car) not in ("owner", "edit"):
+            raise store.Denied("you can only view that car, so you can't change its odometer")
+        cur = _num(car.get("mileage"))
+        car["mileage"] = str(odo)
+        store.save_car(car)
+        _write_ws(user, car_id, lambda ws: None)   # a new revision, so open tabs look at the odometer again (syncMileage)
+        d = _data()
+        d.setdefault("odo", {})[car_id] = dict(d.get("odo", {}).get(car_id) or {}, mi=odo, since=time.time())
+        _save(d)
+    return cur
+
+
 def log_fill(user, car_id, odo, gallons, cost, full=True, notes=""):
     """A fill-up from Discord, like + Log a fill-up in the app (also raises the car's odometer). Returns its fuel row."""
     with store._lock:
@@ -1027,8 +1077,10 @@ def log_fill(user, car_id, odo, gallons, cost, full=True, notes=""):
         x = {"id": secrets.token_hex(6), "date": date.today().isoformat(), "mileage": str(odo), "gallons": f"{gallons:g}",
              "cost": f"${cost:.2f}" if cost else "", "full": bool(full), "station": "", "notes": str(notes or "")[:500],
              "by": user, "created": stamp, "updated": stamp}
-        _write_ws(user, car_id, lambda ws: ws.setdefault("fuel", []).append(x))
         cur = _num(car.get("mileage"))
+        if cur is not None and odo > cur:
+            x["odoWas"] = str(cur)   # what it goes back to when the fill-up is deleted in the app
+        _write_ws(user, car_id, lambda ws: ws.setdefault("fuel", []).append(x))
         if cur is None or odo > cur:
             car["mileage"] = str(odo)
             store.save_car(car)
@@ -1099,6 +1151,9 @@ def _fuel_act(it, user, act, car_id, fid, prev=None):
     if last is not None and odo < last:
         return _reply(f"{odo:,} mi is lower than the last fill-up on the {name} ({int(last):,} mi). {again} "
                       "(If it's right, log it in Peeg › Fuel & mileage.)")
+    jump = odo_jump(store.get_workspace(car_id), car, odo)
+    if jump:
+        return _reply(jump)
     gal = _float(vals.get("gal"))
     if not gal or gal > 500 or not re.fullmatch(r"[\d,. ]+(g|gal|gallons?)?", str(vals.get("gal") or "").strip().lower()):
         return _reply(f"Gallons should be a number like 14.2. {again}")
@@ -1438,6 +1493,7 @@ def run(now=None):
                 _save(dd)
             time.sleep(0.3 if os.environ.get("GARAGE_DISCORD_API") else 1.2)   # stay well under Discord's per-channel limit
     _run_shared(d, now, today, token, total, clear)
+    _run_checkins(token, total, now.timestamp())
     with store._lock:
         dd = _data()
         for k in clear:
@@ -1500,6 +1556,61 @@ def _run_shared(d, now, today, token, total, clear):
             print(f"[reminders] shared thread of {cid}: {_explain(x)}", flush=True)
 
 
+def checkin_message(car, since, base, mention=None):
+    name, cid, mi = str(car.get("name") or car["id"]), car["id"], _num(car.get("mileage"))
+    day = date.fromtimestamp(since).strftime("%b %d").replace(" 0", " ")
+    had = f"Peeg still has {mi:,} mi from {day}" if mi is not None else "Peeg doesn't have a reading for it"
+    buttons = [{"type": 2, "style": 1, "label": "Update the odometer", "custom_id": f"pg:o:{cid}"},
+               {"type": 2, "style": 2, "label": "Hasn't moved", "custom_id": f"pg:on:{cid}"}]
+    if base and base.startswith("https://"):
+        buttons.append({"type": 2, "style": 5, "label": "Open in Peeg", "url": f"{base}/?car={urllib.parse.quote(cid)}&open=maint"})
+    pre, allowed = _tags(mention)
+    return {"content": f"{pre}What's the {name} at these days? {had}, and its maintenance reminders go by the odometer."[:1900],
+            "components": [{"type": 1, "components": buttons}], "allowed_mentions": allowed}
+
+
+def _run_checkins(token, total, now):
+    """Ask a car's owner for the odometer when it hasn't changed for a month (at most once a month per car)."""
+    with store._lock:
+        d = _data()
+        seen, ask = d.setdefault("odo", {}), []
+        for user, rec in sorted(d["users"].items()):
+            if rec.get("mode") not in ("dm", "thread") or not rec.get("id") or rec.get("checkin") is False or not store.user_exists(user) \
+                    or (rec.get("pauseUntil") or 0) > time.time():
+                continue
+            for cid, ticked in (rec.get("watch") or {}).items():
+                car = store.load_car(cid) if isinstance(ticked, list) and ticked else None
+                if not car or store.access(user, car) != "owner":
+                    continue
+                ws = store.get_workspace(cid)
+                if not any(x["id"] in ticked and _num(x.get("miles")) and not isinstance(x.get("season"), dict) for x in _items(ws)):
+                    continue
+                mi, o = _num(car.get("mileage")), seen.get(cid)
+                rs = [r[0] for r in _readings(ws) if r[0] <= date.fromtimestamp(now)]
+                logged = datetime(*rs[-1].timetuple()[:3], 12).timestamp() if rs else 0
+                if not o:
+                    o = seen[cid] = {"mi": mi, "since": logged or now}
+                elif o.get("mi") != mi:
+                    o.update(mi=mi, since=now)
+                o["since"] = max(o.get("since") or 0, logged)
+                if now - o["since"] >= CHECKIN and now - (o.get("asked") or 0) >= CHECKIN:
+                    ask.append((user, copy.deepcopy(rec), car, o["since"]))
+        _save(d)
+    for user, rec, car, since in ask:
+        try:
+            _deliver(user, rec, checkin_message(car, since, d["config"].get("base"), rec["id"] if rec["mode"] == "thread" else None), token, d["config"])
+        except Exception as x:
+            total["errors"] += 1
+            _set_user(user, error=_explain(x), errorAt=store.now(), pauseUntil=time.time() + 3600)
+            print(f"[reminders] {user}: {_explain(x)}", flush=True)
+            continue
+        total["sent"] += 1
+        with store._lock:
+            dd = _data()
+            dd.setdefault("odo", {}).setdefault(car["id"], {"mi": _num(car.get("mileage")), "since": since})["asked"] = now
+            _save(dd)
+
+
 def _loop():
     time.sleep(90)
     while True:
@@ -1558,6 +1669,9 @@ def log_done(user, car_id, sid, odo=None, notes=""):
              "log": [{"at": stamp, "text": "Marked done from Discord"}], "refs": {}, "created": stamp, "updated": stamp, "buyer": user, "sched": [sid]}
         if put:
             e["tires"] = put
+        cur = _num(car.get("mileage"))
+        if odo is not None and cur is not None and odo > cur:
+            e["odoWas"] = str(cur)
         ws.setdefault("history", []).insert(0, e)
         ws["rev"] = int(old.get("rev") or 0) + 1
         store.write_json(os.path.join(store.car_dir(car_id), "workspace.json"), ws)
@@ -1565,7 +1679,6 @@ def log_done(user, car_id, sid, odo=None, notes=""):
             store.log_activity(car_id, user, store.workspace_changes(old, ws))
         except Exception as x:
             print(f"[activity] {car_id}: {x}", flush=True)
-        cur = _num(car.get("mileage"))
         if odo is not None and (cur is None or odo > cur):
             car["mileage"] = str(odo)
             store.save_car(car)
@@ -1624,12 +1737,49 @@ def interaction(raw, signature, timestamp):
         return 200, _reply("Peeg ran into a problem with that. Try it in Peeg instead.")
 
 
+def _odo_act(it, user, act, car_id):
+    """The mileage check-in's buttons and form."""
+    car = store.load_car(car_id)
+    role = store.access(user, car)
+    if not role:
+        return _reply("You can't open that car in Peeg any more.")
+    if role not in ("owner", "edit"):
+        return _reply("You can only view that car, so you can't change its odometer.")
+    name, cur = str(car.get("name") or car_id), _num(car.get("mileage"))
+    if act == "on":   # parked: the reading is still right
+        with store._lock:
+            d = _data()
+            d.setdefault("odo", {})[car_id] = dict(d.get("odo", {}).get(car_id) or {}, mi=cur, since=time.time())
+            _save(d)
+        return _update(it, "Got it, still " + (f"{cur:,} mi." if cur is not None else "parked.") + " I'll ask again in a month.")
+    if act == "o":
+        return {"type": 9, "data": {"custom_id": f"pg:om:{car_id}", "title": f"Odometer: {name}"[:45], "components": [{"type": 1, "components": [
+            {"type": 4, "custom_id": "odo", "label": "Odometer (miles)", "style": 1, "required": True, "max_length": 9,
+             "placeholder": f"was {cur:,}" if cur is not None else "e.g. 142530"}]}]}}
+    raw = str(_values((it.get("data") or {}).get("components") or []).get("odo") or "").strip()
+    odo = _num(raw)
+    if odo is None or not re.fullmatch(r"[\d,. ]+(mi|miles)?", raw.lower()):
+        return _reply("The odometer should be a number of miles, like 142530. Tap the button again to fix it.")
+    if cur is not None and odo < cur:
+        return _reply(f"{odo:,} mi is lower than what Peeg has for the {name} ({cur:,} mi). Tap the button again to fix it. "
+                      "(If Peeg is the one that's wrong, change it in Car settings on the site.)")
+    jump = odo_jump(store.get_workspace(car_id), car, odo)
+    if jump:
+        return _reply(jump)
+    set_odo(user, car_id, odo)
+    ws, car = store.get_workspace(car_id), store.load_car(car_id)
+    due = [str(x.get("title") or "Maintenance") for x in _items(ws) if status(x, ws, car)["st"] in ("soon", "overdue")]
+    note = f"Odometer updated to {odo:,} mi by {_display(user)}" + (f", {odo - cur:,} more than before" if cur is not None and odo > cur else "") + "."
+    return _update(it, note + (f" Due now or soon: {', '.join(due[:6])}." if due else " Nothing's due."))
+
+
 def _act(it):
     data = it.get("data") or {}
     cid = str(data.get("custom_id") or "")
     m = re.fullmatch(r"pg:(d|s|z|dm):([a-z0-9][a-z0-9_-]{0,40}):([A-Za-z0-9_-]{1,40})", cid)
     f = re.fullmatch(r"pg:(f|fm|fu):([a-z0-9][a-z0-9_-]{0,40})(?::([A-Za-z0-9_-]{1,40}))?(?::(\d{1,9}))?", cid)
-    if not (m or f):
+    o = re.fullmatch(r"pg:(o|on|om):([a-z0-9][a-z0-9_-]{0,40})", cid)
+    if not (m or f or o):
         return _reply("That button isn't one of Peeg's any more.")
     who = (it.get("member") or {}).get("user") or it.get("user") or {}
     user = _user_by_discord(str(who.get("id") or ""))
@@ -1637,6 +1787,8 @@ def _act(it):
         return _reply("This Discord account isn't linked to Peeg. In Peeg: your name › Notifications › Link Discord.")
     if f:
         return _fuel_act(it, user, *f.groups())
+    if o:
+        return _odo_act(it, user, *o.groups())
     act, car_id, sid = m.groups()
     car = store.load_car(car_id)
     role = store.access(user, car)
@@ -1666,6 +1818,9 @@ def _act(it):
     odo = _num(raw)
     if raw and (odo is None or not re.fullmatch(r"[\d,. ]+(mi|miles)?", raw.lower())):
         return _reply("The odometer should be a number of miles, like 142310. Click Mark done again.")
+    jump = odo_jump(ws, car, odo) if odo is not None else ""
+    if jump:
+        return _reply(jump)
     e = log_done(user, car_id, sid, odo, str(vals.get("notes") or "").strip())
     when = date.fromisoformat(e["date"]).strftime("%b %d").replace(" 0", " ")
     return _update(it, f"Done: logged in the service history by {_display(user)} on {when}" + (f" at {odo:,} mi." if odo is not None else "."))

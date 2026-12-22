@@ -156,7 +156,11 @@ function sharedHtml(dc) {
     <button class="btn sm" data-sh="1" ${why ? `disabled title="${esc(why)}"` : ''}>Make a shared thread</button></div>`;
 }
 const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
-export function openMaint() { openTab({ id: 'maint', type: 'maint', title: 'Maintenance' }); }
+/** focus = a schedule item's id: scroll to its row */
+export function openMaint(focus) {
+  openTab({ id: 'maint', type: 'maint', title: 'Maintenance' });
+  if (typeof focus === 'string') setTimeout(() => { const r = $(`#view-doc [data-id="${CSS.escape(focus)}"]`); if (r) { r.scrollIntoView({ block: 'center' }); r.classList.add('flash'); } }, 30);
+}
 function logSched(x) {
   const s = x.season ? schedStatus(x) : null;
   openHistory({ draft: { title: s ? `Switched to ${s.put} tires` : x.title, kind: 'maintenance', parts: x.part ? [x.part] : [], mileage: car.mileage || '', sched: [x.id], ...(s ? { tires: s.put } : {}) } });

@@ -54,7 +54,7 @@ export async function openNoteHistory(n, onRestore) {
     view.innerHTML = body[id].trim() ? mdHtml(body[id], false) : '<p class="small faint">(empty)</p>';
     hydrateEmbeds(view);
     const rb = $('#nhrestore');
-    if (rb) { rb.disabled = !!cur.now; rb.title = cur.now ? 'This is what the note says now' : ''; }
+    if (rb) rb.classList.toggle('hidden', !!cur.now);   // Now = what the note says already
   };
   $('.nh-list').onclick = (e) => { const b = e.target.closest('.nh-row'); if (b) show(b.dataset.v); };
   $('#nhcopy').onclick = async () => {

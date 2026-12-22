@@ -23,6 +23,8 @@ import { openSpecs } from './specs.js';
 import { openSpending } from './spending.js';
 import { openToolbox } from './toolbox.js';
 import { openTrash } from './trash.js';
+import { coresOwed, coresSum } from './cores.js';
+import { openWear, wearList } from './wear.js';
 import { openWrapped, wrappedYear } from './wrapped.js';
 import { openCalendar } from './calendar.js';
 import { importCar, openHandover } from './handover.js';
@@ -53,6 +55,8 @@ const LIVE = {
   orders: () => { const w = ws.orders.filter(o => o.status === 'ordered' || o.status === 'shipped').length; return `${n(ws.orders.length, 'order')}${w ? `, ${w} on the way` : ''}`; },
   recalls: () => { const k = openRecallCount(); return k == null ? '' : `${k} open`; },
   fuel: () => { const f = [...ws.fuel].sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]; return f ? `Last fill-up ${f.date}${f.mileage ? ` at ${Number(f.mileage).toLocaleString()} mi` : ''}` : 'No fill-ups yet'; },
+  cores: () => { const c = coresOwed(); return c.length ? `${n(c.length, 'old part')} to send back, ${fmtMoney(coresSum(c))}` : 'Nothing to send back'; },
+  wear: () => { const w = wearList(); return w.length ? `${w[0].name}: ${w[0].text}` : 'Nothing measured yet'; },
   trash: () => n(ws.trash.length, 'thing') + ' in the trash',
   car: () => [car.year, car.make, car.model, car.trim].filter(Boolean).join(' ') + (car.mileage ? ` · ${Number(car.mileage).toLocaleString()} mi` : ''),
 };
@@ -67,6 +71,7 @@ const PAGES = () => [
   ['Checklist board', 'checklists', 'checklists troubleshooting diagnose steps board', 'Every job checklist and troubleshooting chart.', openCkBoard, 'ckboard'],
   ['Shopping list', 'shopping', 'buy order parts cart', 'Parts, tools and supplies to buy, ordered and in hand.', () => openShopping(), 'shopping'],
   ['RockAuto orders', 'box', 'rockauto order orders shipped tracking delivered email confirmation invoice package packages ups fedex usps carrier', 'Your RockAuto orders: paste the email, see what\'s on the way, put the parts on the list.', () => openShopping({ view: 'orders' }), 'orders'],
+  ['Core charges', 'repeat', 'core cores deposit refund return old part money back alternator caliper battery', 'Old parts that still go back to the store, and the deposit you get for them.', () => openShopping({ view: 'cores' }), 'cores'],
   ['Find parts & compare prices', 'shopping', 'rockauto partsgeek amazon harbor freight summit price compare catalog', 'RockAuto and PartsGeek side by side, or search Amazon, Harbor Freight and Summit.', () => openFinder({})],
   ['Toolbox', 'toolbox', 'tools spare parts locations bins shelf', 'Your tools and spare parts, by where they are kept.', () => openToolbox()],
   ['Notes', 'notes', 'notes write', 'Notes for this car, with part links and tags.', () => showLeft('notes'), 'notes'],
@@ -75,6 +80,7 @@ const PAGES = () => [
   ['Safety recalls', 'recall', 'nhtsa recall campaign', 'NHTSA recalls for this year, make and model.', openRecalls, 'recalls'],
   ['Quick specs', 'gauge', 'specs oil capacity tire size pressure lug torque spark plug gap filter bulb', 'Oil, fluids, tire sizes, torque and filter numbers.', openSpecs],
   ['Fuel & mileage', 'fuel', 'gas fuel mpg fill-up fillup odometer miles', 'Fill-ups, MPG and fuel cost per mile.', openFuel, 'fuel'],
+  ['Wear log', 'ruler', 'brake pads pad thickness tire tread depth rotors rotor measure measurement wear worn tires', 'Pad, tread and rotor measurements, and about when they need replacing.', () => openWear(), 'wear'],
   ['Spending report', 'coin', 'money cost costs spent spending csv export budget', 'What the car has cost, by category, year and month.', openSpending],
   ['Service record (print / PDF)', 'doc', 'print pdf record sell selling', 'A printable history for selling the car or your files.', serviceRecordDialog],
   ['Scan a receipt', 'receipt', 'receipt autozone oreilly napa advance harbor freight store bought scan photo', 'A store receipt onto the shopping list as Have it, with prices.', () => { openShopping(); openReceipt(); }],

@@ -8,6 +8,7 @@ import { $, $$, I, canEdit, car, carPeople, esc, fmtMoney, h, ic, me, money, toa
 import { findDates, readDocument } from '../scan.js';
 import { fmtDate } from './history.js';
 import { localDay, pjOrder } from './projects.js';
+import { SHOP_NAME, matchLines, pickOpts, pnKey as norm } from './match.js';
 import { suggestParts } from './shopping.js';
 import { trashed } from './trash.js';
 import { openTrackingSetup } from './tracking.js';
@@ -15,7 +16,6 @@ import { openTrackingSetup } from './tracking.js';
 export const ORDER_ST = { ordered: 'Ordered', shipped: 'Shipped', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled' };
 // what a line's shopping item is while the order is in that state (returned / cancelled orders don't touch the list)
 const SHOP_ST = { ordered: 'ordered', shipped: 'ordered', delivered: 'have' };
-const SHOP_NAME = { need: 'To buy', ordered: 'Ordered', have: 'Have it' };
 export const raSearch = (pn) => 'https://www.rockauto.com/en/partsearch/?partnum=' + encodeURIComponent(pn);
 
 // ---------------------------------------------------------------- reading an order out of text
@@ -273,61 +273,45 @@ export function parseBest(texts) {
 }
 
 // ---------------------------------------------------------------- orders ↔ the shopping list
-const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const lineShop = (l) => (l?.shop ? ws.shopping.find(s => s.id === l.shop) || null : null);
 export const orderTotal = (o) => money(o.total) || (o.items || []).reduce((a, l) => a + money(l.price) * (+l.qty || 1), 0) + money(o.shipping) + money(o.tax);
-/** a shopping item with the line's part number that no order line claims yet */
-function matchShop(l) {
-  const pn = norm(l.pn);
-  if (pn.length < 3) return null;
-  const taken = new Set(ws.orders.flatMap(o => (o.items || []).map(x => x.shop)).filter(Boolean));
-  return ws.shopping.find(s => norm(s.pn) === pn && !taken.has(s.id)) || null;
+/**
+ * what each line that isn't linked yet is on the list: Map line → { s, how: 'pn' | 'name' } (ui/match.js). The same part number, or clearly
+ * the same thing by name (not one bought well before the order). Items another order line claims, or picked by hand here, are out.
+ */
+function autoMatch(lines, date = '') {
+  const own = new Set(lines.map(l => l.id).filter(Boolean));
+  const skip = new Set([...ws.orders.flatMap(o => (o.items || []).filter(x => !own.has(x.id)).map(x => x.shop)), ...lines.map(l => l.shop), ...lines.map(l => l.pick)].filter(Boolean));
+  const open = lines.filter(l => !lineShop(l) && !l.pick);
+  const found = matchLines(open, { date, skip });
+  return new Map(open.map((l, k) => [l, found[k]]).filter(([, m]) => m));
 }
 /** the shopping items a line can be linked to by hand: not claimed by another order line (the line's own one stays) */
 function pickable(l) {
   const taken = new Set(ws.orders.flatMap(o => (o.items || []).filter(x => x !== l && x.id !== l.id).map(x => x.shop)).filter(Boolean));
   return ws.shopping.filter(s => !taken.has(s.id) || s.id === l.shop);
 }
-const STOP = new Set(['the', 'and', 'for', 'with', 'set', 'kit', 'assembly', 'part', 'parts', 'new']);
-const words = (x) => new Set(String(x || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w)).map(w => (w.length > 3 ? w.replace(/s$/, '') : w)));   // pads = pad
-/** how much a shopping item looks like the line: same part # wins, else shared words of the name / brand / part # */
-function likeness(l, s) {
-  if (norm(l.pn).length >= 3 && norm(s.pn) === norm(l.pn)) return 100;
-  const a = words([l.brand, l.name, l.pn].join(' ')), b = words([s.name, s.pn, s.notes].join(' '));
-  let n = 0;
-  for (const w of a) if (b.has(w)) n++;
-  return n;
-}
-/** <option>s of the items a line can be linked to: best guesses first, then the list by status */
-function pickOpts(l, sel = '') {
-  const xs = pickable(l);
-  const guess = xs.map(s => [likeness(l, s), s]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => x[1]);
-  const opt = (s) => `<option value="${esc(s.id)}" ${sel === s.id ? 'selected' : ''}>${esc((s.name || '(unnamed)').slice(0, 50))}${s.pn && !norm(s.name).includes(norm(s.pn)) ? ' #' + esc(s.pn) : ''} (${esc(SHOP_NAME[s.status] || s.status)})</option>`;
-  const grp = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${list.map(opt).join('')}</optgroup>` : '');
-  const rest = xs.filter(s => !guess.includes(s));
-  return grp('Best guesses', guess) + ['need', 'ordered', 'have'].map(st => grp(SHOP_NAME[st], rest.filter(s => s.status === st))).join('');
-}
 /** link a line to a shopping item: that item becomes ordered / in hand like the order (never back to "to buy"); returns its id */
 function linkItem(o, l, m) {
   const want = SHOP_ST[o.status || 'ordered'];
   if (want) ws.updateShop(m.id, { status: m.status === 'have' ? 'have' : want, ...(m.price ? {} : { price: l.price || '' }), ...(m.status === 'need' ? { bought: o.date || localDay() } : {}),
-    ...(m.source ? {} : { source: 'RockAuto' }), ...(m.pn || !l.pn ? {} : { pn: l.pn }) });
+    store: 'RockAuto', ...(m.source ? {} : { source: 'RockAuto' }), ...(m.pn || !l.pn ? {} : { pn: l.pn }), ...(l.core && !m.core ? { core: { amt: l.core, st: 'owed' } } : {}) });
   return m.id;
 }
 /** put a line on the shopping list (or mark the matching item there ordered / in hand); returns the item's id.
- *  pick: '' = match by part number, else add a new item; 'new' = always a new item; a shopping item id = that one */
+ *  pick: '' = the item it matches (autoMatch), else a new one; 'new' = always a new item; a shopping item id = that one */
 function putOnList(o, l, project, pick = '') {
   const want = SHOP_ST[o.status || 'ordered'];
   const chosen = pick && pick !== 'new' ? ws.shopping.find(s => s.id === pick) : null;
   if (chosen) return linkItem(o, l, chosen);
   if (!want) return null;
   const bought = o.date || localDay();
-  const m = pick === 'new' ? null : matchShop(l);
+  const m = pick === 'new' ? null : autoMatch((o.items || []).includes(l) ? o.items : [l], o.date).get(l)?.s;
   if (m) return linkItem(o, l, m);
   const name = [l.brand, l.name].filter(Boolean).join(' ') || l.pn || 'RockAuto part';
   const part = l.name ? suggestParts({ type: l.name, text: [l.cat, l.name].join(' ') }, 1)[0] || null : null;
   const s = ws.addShop({ name, kind: /tool/i.test(l.cat || '') ? 'tool' : 'part', pn: l.pn || '', price: l.price || '', qty: +l.qty || 1, status: want, bought,
-    url: l.pn ? raSearch(l.pn) : '', source: 'RockAuto', notes: `RockAuto order #${o.number || '?'}`, part, ...(project ? { project } : {}) });
+    url: l.pn ? raSearch(l.pn) : '', source: 'RockAuto', store: 'RockAuto', notes: `RockAuto order #${o.number || '?'}`, part, ...(l.core ? { core: { amt: l.core, st: 'owed' } } : {}), ...(project ? { project } : {}) });
   return s.id;
 }
 /** the order's state changed: its items on the list follow (ordered → in hand when delivered; never back to "to buy") */
@@ -497,7 +481,7 @@ function htmlPaste(ta, after) {
 
 // ---------------------------------------------------------------- the page (the shopping list's RockAuto orders view)
 const openSet = () => new Set(JSON.parse(localStorage.getItem('garage:ordOpen') || '[]'));
-const setOpen = (id, on) => { const s = openSet(); if (on) s.add(id); else s.delete(id); localStorage.setItem('garage:ordOpen', JSON.stringify([...s].slice(-50))); };
+export const setOpen = (id, on) => { const s = openSet(); if (on) s.add(id); else s.delete(id); localStorage.setItem('garage:ordOpen', JSON.stringify([...s].slice(-50))); };
 const hay = (o) => [o.number, o.notes, ...(o.items || []).flatMap(l => [l.brand, l.pn, l.name, l.alt])].join(' ').toLowerCase();
 const sortedOrders = () => [...ws.orders].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || '').localeCompare(a.created || ''));
 export const onTheWay = (o) => o.status === 'ordered' || o.status === 'shipped';
@@ -702,13 +686,12 @@ function importPanel(t, redraw) {
 }
 const shipToast = (m) => `${m.newT ? `Added ${m.newT} package${m.newT === 1 ? '' : 's'}` : 'No new tracking numbers'}${m.placed ? `; ${m.placed} part${m.placed === 1 ? '' : 's'} put in ${m.newT === 1 ? 'it' : 'their package'}` : ''}`;
 
-/** what "automatic" will do with a line in the form: keep its link, mark the item with the same part #, or add a new one */
-function autoLabel(l, on = true) {
+/** what "automatic" will do with a line in the form: keep its link, mark the item it matches (m, from autoMatch), or add a new one */
+function autoLabel(l, on, m) {
   const s = lineShop(l);
   if (s) return `On the list: ${(s.name || '(unnamed)').slice(0, 40)}`;
   if (!on) return 'Not on the list';
-  const m = matchShop(l);
-  return m ? `Same part #: ${(m.name || '(unnamed)').slice(0, 40)}` : 'Add it as a new item';
+  return m ? `${m.how === 'pn' ? 'Same part #' : 'On the list'}: ${(m.s.name || '(unnamed)').slice(0, 40)}` : 'Add it as a new item';
 }
 /** the form for a new / read / edited order. opt: { isNew, read (it came from pasted text / a file), note, unread, done(saved | null), cancel() } */
 function orderForm(o, opt) {
@@ -739,7 +722,7 @@ function orderForm(o, opt) {
     <div class="row ord-tolist" style="gap:8px;flex-wrap:wrap;margin-top:6px">
       <label class="row small" style="gap:5px"><input type="checkbox" name="tolist" ${opt.isNew || opt.read ? 'checked' : ''}> Put the parts on the shopping list</label>
       <select class="field" name="project" style="width:auto"><option value="">No project</option>${pjs.map(p => `<option value="${esc(p.id)}">${esc(p.title || '(untitled)')}</option>`).join('')}</select>
-      <span class="small faint">Parts already on the list (same part #) are marked ordered instead of added again; pick another one under On your list when it matches wrong.</span></div>
+      <span class="small faint">Parts already on the list (same part #, or clearly the same name) are marked ordered instead of added again; pick another one under On your list when it matches wrong.</span></div>
     <div class="row" style="gap:6px;margin-top:10px"><button class="btn primary sm">Save order</button><button type="button" class="btn sm" data-a="cancel">Cancel</button></div>
   </form>`);
   const tb = $('tbody', f);
@@ -752,6 +735,7 @@ function orderForm(o, opt) {
     tb.innerHTML = '';
     const trk = trkOf(f.tracking.value), many = trk.length > 1;
     $('.of-pkgh', f).classList.toggle('hidden', !many);
+    const auto = autoMatch(lines, f.date.value);
     lines.forEach((l, i) => {
       const tr = h(`<tr>
         <td data-l="Brand"><input data-k="brand" value="${esc(l.brand || '')}" style="width:100px"></td>
@@ -761,21 +745,24 @@ function orderForm(o, opt) {
         <td data-l="Price each"><input data-k="price" value="${esc(l.price || '')}" style="width:76px"></td>
         ${many ? `<td data-l="Package"><select class="field ord-pkgsel" data-k="pkg" title="Which package it ships in"><option value="">–</option>${trk.map(x => `<option value="${esc(x.number)}" ${l.pkg === x.number ? 'selected' : ''}>${esc(pkgName(x))}</option>`).join('')}</select></td>` : ''}
         <td data-l="On your list" class="ord-on"><select class="field ord-pick" data-fpick title="Which item on the shopping list this is">
-          <option value="">${esc(autoLabel(l, f.tolist.checked))}</option><option value="new" ${l.pick === 'new' ? 'selected' : ''}>Add it as a new item</option><option value="none" ${l.pick === 'none' ? 'selected' : ''}>Leave it off the list</option>
-          ${pickOpts(l, l.pick && !['new', 'none'].includes(l.pick) ? l.pick : l.pick ? '' : l.shop || '')}</select></td>
+          <option value="">${esc(autoLabel(l, f.tolist.checked, auto.get(l)))}</option><option value="new" ${l.pick === 'new' ? 'selected' : ''}>Add it as a new item</option><option value="none" ${l.pick === 'none' ? 'selected' : ''}>Leave it off the list</option>
+          ${pickOpts(l, l.pick && !['new', 'none'].includes(l.pick) ? l.pick : l.pick ? '' : l.shop || '', pickable(l))}</select></td>
         <td><button type="button" class="hbtn" data-x title="Take this line out">✕</button></td></tr>`);
       $$('[data-k]', tr).forEach(inp => inp.oninput = () => {
         l[inp.dataset.k] = inp.dataset.k === 'qty' ? +inp.value || 1 : inp.value;
         sum();
-        if (inp.dataset.k === 'pn' || inp.dataset.k === 'name') $('[data-fpick] option[value=""]', tr).textContent = autoLabel(l, f.tolist.checked);
+        if (['pn', 'name', 'brand'].includes(inp.dataset.k)) relabel();
       });
       const pk = $('[data-fpick]', tr);
-      pk.onchange = () => { l.pick = pk.value === (l.shop || '') ? undefined : pk.value; };
+      pk.onchange = () => { l.pick = pk.value === (l.shop || '') ? undefined : pk.value; relabel(); };
       $('[data-x]', tr).onclick = () => { lines.splice(i, 1); draw(); };
       tb.append(tr);
     });
     sum();
   };
+  // a line changed: what "automatic" does with every line can change with it (one item is only ever one line)
+  const relabel = () => { const auto = autoMatch(lines, f.date.value); $$('[data-fpick] option[value=""]', tb).forEach((x, i) => { x.textContent = autoLabel(lines[i], f.tolist.checked, auto.get(lines[i])); }); };
+  f.date.addEventListener('change', relabel);
   $('[data-a=line]', f).onclick = () => { lines.push({ brand: '', pn: '', name: '', qty: 1, price: '' }); draw(); $$('[data-k=brand]', tb).at(-1)?.focus(); };
   $('[data-a=cancel]', f).onclick = () => (opt.cancel ? opt.cancel() : opt.done(null));
   ['shipping', 'tax', 'total'].forEach(k => f[k].oninput = sum);
@@ -812,7 +799,8 @@ function orderForm(o, opt) {
       if (m && m.id !== l.shop) { l.shop = linkItem(saved, l, m); added++; }
     }
     if (f.tolist.checked && SHOP_ST[saved.status]) {
-      for (const l of saved.items) if (!lineShop(l) && !l.done) { l.shop = putOnList(saved, l, project); added += !!l.shop; }
+      const auto = autoMatch(saved.items.filter(l => !l.done), saved.date);   // all lines at once: the surest match gets the item
+      for (const l of saved.items) if (!lineShop(l) && !l.done) { l.shop = putOnList(saved, l, project, auto.get(l)?.s.id || 'new'); added += !!l.shop; }
     }
     saved.items.forEach(l => { delete l.done; });
     ws.updateOrder(saved.id, { items: saved.items });
@@ -846,7 +834,7 @@ function orderCard(o, t, redraw, q) {
   else {
     const shared = carPeople().length > 0, many = pk.length > 1;
     const nameOf = (l) => esc((l.name || l.pn || 'part').slice(0, 30));
-    const loosePk = many ? items.filter(l => !pkgOfLine(o, l)) : [];
+    const loosePk = many ? items.filter(l => !pkgOfLine(o, l)) : [], auto = SHOP_ST[o.status] ? autoMatch(items, o.date) : new Map();
     body.innerHTML = `${pk.length || pasting || !ro ? `<div class="ord-pkgs">
       ${pk.map(p => `<div class="ord-pkg${p.done ? ' done' : ''}">
         <div class="ord-pkg-t">${I.truck}<b>${esc(p.t.carrier || 'Package')}</b>${trackUrl(p.t) ? `<a class="mono" href="${esc(trackUrl(p.t))}" target="_blank" rel="noopener" title="Track it on the carrier's site">${esc(p.t.number)} ↗</a>` : `<span class="mono">${esc(p.t.number)}</span>`}
@@ -860,16 +848,16 @@ function orderCard(o, t, redraw, q) {
           <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-a="pread">Read it</button><button class="btn sm" data-a="pcancel">Cancel</button><span class="small" data-a="pst"></span></div></div>`
         : ro ? '' : `<div class="row small" style="gap:6px">${pk.length ? '' : '<span class="faint">No tracking number yet.</span>'}<button class="btn sm" data-a="paste" title="Paste the shipping email or the order page to add tracking numbers">${I.clip}${pk.length ? 'Paste more shipping info' : 'Paste shipping info'}</button></div>`}
     </div>` : ''}<div class="tbl-wrap"><table class="stable ord-table"><thead><tr><th>Part #</th><th>Brand</th><th>Description</th><th>Qty</th><th>Price</th><th>On your list</th></tr></thead><tbody>
-      ${items.map((l, i) => { const s = lineShop(l), m = !s && SHOP_ST[o.status] && matchShop(l);
+      ${items.map((l, i) => { const s = lineShop(l), a = !s && auto.get(l), m = a?.s;
         return `<tr class="${s ? esc(s.status) : ''}"><td data-l="Part #" class="mono">${l.pn ? `<a href="${esc(raSearch(l.pn))}" target="_blank" rel="noopener" title="Find it on RockAuto">${esc(l.pn)}</a>` : '<span class="faint">–</span>'}</td>
           <td data-l="Brand">${esc(l.brand || '')}</td>
           <td class="name" data-l="Description"><div>${esc(l.name || '')}</div>${l.car || l.cat ? `<div class="small faint">${esc([l.car, l.cat].filter(Boolean).join(' · '))}</div>` : ''}${l.core ? `<div class="small faint">core ${esc(l.core)}</div>` : ''}${many && pkgOfLine(o, l) ? `<div class="small faint">${ic('truck')}${esc(pkgName(o.tracking.find(x => x.number === pkgOfLine(o, l))))}</div>` : ''}</td>
           <td data-l="Qty">${esc(l.qty || 1)}</td><td data-l="Price">${esc(l.price || '')}</td>
           <td data-l="On your list" class="ord-on">${s ? `<a href="#" data-go="${esc(s.id)}" title="Show it on the list"><span class="shp-dot status-${esc(s.status)}"></span>${esc(SHOP_NAME[s.status] || s.status)} · ${esc((s.name || '(unnamed)').slice(0, 40))}</a>${s.project && ws.project(s.project) ? ` <span class="small faint">· ${esc(ws.project(s.project).title)}</span>` : ''}${ro ? '' : ` <button class="hbtn" data-un="${i}" title="Wrong one? Unlink it (the item stays on the list), then pick the right one">✕</button>`}`
             : ro ? '<span class="faint">–</span>'
-            : `${!SHOP_ST[o.status] ? '' : m ? `<button class="btn sm" data-link="${i}" title="Same part number: mark that one “${esc(SHOP_NAME[SHOP_ST[o.status]])}”">Link “${esc((m.name || '').slice(0, 28))}”</button>`
+            : `${!SHOP_ST[o.status] ? '' : m ? `<button class="btn sm" data-link="${i}" title="${a.how === 'pn' ? 'Same part number' : 'Looks like the same thing'}: mark that one “${esc(SHOP_NAME[SHOP_ST[o.status]])}”">Link “${esc((m.name || '').slice(0, 28))}”</button>`
               : `<button class="btn sm" data-put="${i}" title="Add it to the shopping list as a new item">${I.plus}Put on the list</button>`}
-              ${pickable(l).length ? `<select class="field ord-pick" data-pick="${i}" title="Link it to an item that's already on the shopping list"><option value="">${SHOP_ST[o.status] ? 'or pick one on the list…' : 'Link one on the list…'}</option>${pickOpts(l)}</select>` : ''}`}</td></tr>`; }).join('')}
+              ${pickable(l).length ? `<select class="field ord-pick" data-pick="${i}" title="Link it to an item that's already on the shopping list"><option value="">${SHOP_ST[o.status] ? 'or pick one on the list…' : 'Link one on the list…'}</option>${pickOpts(l, '', pickable(l))}</select>` : ''}`}</td></tr>`; }).join('')}
       </tbody></table></div>
       <div class="small ord-foot">${[['Subtotal', o.subtotal], ['Shipping', o.shipping], ['Tax', o.tax], ['Total', o.total]].filter(([, v]) => v).map(([k, v]) => `${k} <b>${esc(v)}</b>`).join(' · ') || 'No totals'}${o.by && shared ? ` · added by ${esc(youOr(o.by))}` : ''}</div>
       ${o.notes ? `<div class="small ord-notes">${esc(o.notes)}</div>` : ''}`;
@@ -887,7 +875,8 @@ function orderCard(o, t, redraw, q) {
   if (all) all.onclick = () => {
     const x = ws.order(o.id);
     let k = 0;
-    for (const l of x.items || []) if (!lineShop(l)) { l.shop = putOnList(x, l, null); k += !!l.shop; }
+    const auto = autoMatch(x.items || [], x.date);
+    for (const l of x.items || []) if (!lineShop(l)) { l.shop = putOnList(x, l, null, auto.get(l)?.s.id || 'new'); k += !!l.shop; }
     ws.updateOrder(x.id, { items: x.items });
     toast(`${k} part${k === 1 ? '' : 's'} on the shopping list`);
     redraw();

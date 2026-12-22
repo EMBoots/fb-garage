@@ -2,6 +2,7 @@
 import { TRASHABLE, TRASH_DAYS } from '../workspace.js';
 import { $, $$, canEdit, car, closeModal, esc, openModal, timeAgo, toast, ws } from '../main.js';
 import { dropFiles } from './history.js';
+import { odoRestored } from './odo.js';
 import { photoWhere } from './photos.js';
 
 // ---------------------------------------------------------------- Trash (owner request 37)
@@ -38,9 +39,9 @@ function stillUsed(id, but) {
   if (ws.shopping.some(rc) || ws.trash.some(x => x.kind === 'shopping' && rc(x.rec))) return true;
   return ws.photos.some(p => [p.file, p.thumb, p.view].includes(id));
 }
-/** after a delete: "Moved to the trash" with Undo */
-export function trashed(id, label) {
-  toast(`${label} moved to the trash`, { label: 'Undo', go: () => { if (ws.restore('t-' + id)) toast('Put back'); } });
+/** after a delete: "Moved to the trash" with Undo. odo = what the odometer went back to, when the entry had raised it */
+export function trashed(id, label, odo = null) {
+  toast(`${label} moved to the trash${odo != null ? `, odometer back to ${odo.toLocaleString()} mi` : ''}`, { label: 'Undo', go: () => { const r = ws.restore('t-' + id); if (r) { odoRestored(r); toast('Put back'); } } });
 }
 export function openTrash() {
   const ro = !canEdit();
@@ -59,7 +60,7 @@ export function openTrash() {
     $$('tr[data-id]', box).forEach(tr => {
       const id = tr.dataset.id;
       const b = (a) => $(`[data-a=${a}]`, tr);
-      if (b('restore')) b('restore').onclick = () => { const r = ws.restore(id); if (r) toast(`Put back: ${r.title || r.name || r.caption || 'item'}`); draw(); };
+      if (b('restore')) b('restore').onclick = () => { const r = ws.restore(id); odoRestored(r); if (r) toast(`Put back: ${r.title || r.name || r.caption || 'item'}`); draw(); };
       if (b('forget')) b('forget').onclick = () => {
         const x = ws.trash.find(y => y.id === id);
         if (!confirm(`Delete “${trashTitle(x)}” for good? This can't be undone.`)) return;
