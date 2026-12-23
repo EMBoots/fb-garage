@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 
@@ -35,9 +36,9 @@ class Numbers(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "no Node here")
     def test_browser_agrees(self):
         js = "const m = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map(v => [m.moneyOf(v), m.milesOf(v)])))"
-        url = "file:///" + os.path.join(_env.ROOT, "app", "js", "num.js").replace("\\", "/").lstrip("/").replace(" ", "%20")
-        # Node reads a .js without a package.json as a module when it has exports
-        out = subprocess.run(["node", "--experimental-default-type=module", "--input-type=module", "-e", js, url, json.dumps(list(TYPED))], capture_output=True, text=True, timeout=30)
+        with tempfile.TemporaryDirectory() as d:   # a copy named .mjs: every Node reads that as a module, without flags that come and go (Node 24 dropped one)
+            shutil.copy(os.path.join(_env.ROOT, "app", "js", "num.js"), os.path.join(d, "num.mjs"))
+            out = subprocess.run(["node", "--input-type=module", "-e", js, "./num.mjs", json.dumps(list(TYPED))], cwd=d, capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual([tuple(x) for x in json.loads(out.stdout)], list(TYPED.values()))
 
