@@ -7,9 +7,10 @@ import { fileUrl, fmtDate } from './history.js';
 import { coreOf } from './cores.js';
 import { likeness, lineWords, pnKey } from './match.js';
 import { openShopping } from './shopping.js';
+import { milesOf } from '../num.js';
 import { localDay } from './projects.js';
 
-const num = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
+const num = milesOf;
 const TERMS = [['', 'None'], ['d90', '90 days'], ['m6', '6 months'], ['m12', '1 year'], ['m24', '2 years'], ['m36', '3 years'], ['m60', '5 years'], ['life', 'Lifetime'], ['until', 'Until a date…']];
 /** the length in words: "Lifetime", "2 year", "90 day" */
 export const warrantyText = (w) => !w ? '' : w.life ? 'Lifetime' : w.until ? `Until ${fmtDate(w.until)}` : w.days ? `${w.days} day` : w.months ? (w.months % 12 ? `${w.months} month` : `${w.months / 12} year`) : w.miles ? `${w.miles.toLocaleString()} mi` : '';

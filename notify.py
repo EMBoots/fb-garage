@@ -73,6 +73,7 @@ UA = "DiscordBot (https://discord.com/developers/docs, 10) Peeg"
 AUTHORIZE = "https://discord.com/oauth2/authorize"
 MODES = ("off", "dm", "thread")
 WEEK = 7 * 86400
+ROUGH_MAX = 1095   # no rough date for a mileage item that's further off than this (days)
 CHECKIN = 30 * 86400   # ask for the odometer when it hasn't changed for this long, and not more often than this
 ODO_SPARE, ODO_PER_DAY = 3000, 150   # how far a reading may jump: same as ui/odo.js
 PER_RUN = 10   # at most this many reminders per person per check (the first check after turning it on can find a backlog)
@@ -270,8 +271,7 @@ def _gateway_login(token, host="gateway.discord.gg"):
 
 # ---------------------------------------------------------------- when maintenance is due (a copy of schedStatus in ui/maint.js)
 def _num(v):
-    s = re.sub(r"\D", "", str(v if v is not None else ""))
-    return int(s) if s else None
+    return store.miles_of(v)
 
 
 def _add_months(d, months):
@@ -331,9 +331,48 @@ def _season_status(item, done, now):
     return {**out, "dueDate": d.isoformat(), "leftDays": left, "put": n["want"] if late else other, "st": st}
 
 
-def status(item, ws, car, now=None):
-    """{ last: {date, mileage, entry} | None, dueMiles, dueDate, leftMi, leftDays, st: ok | soon | overdue | unknown }"""
+def paper_status(item, now=None):
+    """Paperwork that runs out (request 57): a glovebox entry with `expires`. Same rule as paperStatus in ui/glovebox.js."""
     now = now or datetime.now()
+    out = {"last": None, "dueMiles": None, "leftMi": None, "paper": True}
+    try:
+        d = date.fromisoformat(str(item.get("expires") or ""))
+        left = math.floor((datetime(d.year, d.month, d.day, 12) - now).total_seconds() / 86400 + 0.5)
+    except (ValueError, OverflowError):
+        return {**out, "dueDate": None, "leftDays": None, "st": "unknown"}
+    return {**out, "dueDate": d.isoformat(), "leftDays": left, "st": "overdue" if left < 0 else "soon" if left <= 30 else "ok"}
+
+
+def pace(ws, car):
+    """(miles a day over about the last year, the day the odometer's reading is from) or None: milesPerDay / pace in ui/odo.js"""
+    rs = _readings(ws)
+    if not rs:
+        return None
+    end = rs[-1]
+    first = next(r for r in rs if (end[0] - r[0]).days <= 400)
+    days = (end[0] - first[0]).days
+    if days < 30 or end[1] <= first[1]:
+        return None
+    odo = _num(car.get("mileage"))
+    return (end[1] - first[1]) / days, next((r[0] for r in reversed(rs) if r[1] == odo), None)
+
+
+def rough_date(left_mi, ws, car, today):
+    """About when a mileage item comes up, going by how much the car is driven (request 57); None when that can't be told or is far off"""
+    p = pace(ws, car) if left_mi is not None and left_mi > 0 else None
+    if not p:
+        return None
+    days = left_mi / p[0]
+    if days > ROUGH_MAX:
+        return None
+    return max(today, (p[1] or today) + timedelta(days=int(days + 0.5))).isoformat()
+
+
+def status(item, ws, car, now=None):
+    """{ last: {date, mileage, entry} | None, dueMiles, dueDate, leftMi, leftDays, rough, st: ok | soon | overdue | unknown }"""
+    now = now or datetime.now()
+    if "expires" in item:
+        return paper_status(item, now)
     sid = item.get("id")
     done = [e for e in ws.get("history") or [] if isinstance(e, dict) and e.get("status") == "done" and sid in (e.get("sched") or [])]
     done.sort(key=lambda e: (str(e.get("date") or ""), str(e.get("time") or ""), str(e.get("created") or "")), reverse=True)
@@ -368,7 +407,19 @@ def status(item, ws, car, now=None):
         s = "soon"
     else:
         s = "ok"
-    return {"last": last, "dueMiles": due_mi, "dueDate": due_date, "leftMi": left_mi, "leftDays": left_days, "st": s}
+    return {"last": last, "dueMiles": due_mi, "dueDate": due_date, "leftMi": left_mi, "leftDays": left_days,
+            "rough": rough_date(left_mi, ws, car, now.date()), "st": s}
+
+
+def rough_text(s, today=None):
+    """" (around Mar 10)" / " (around March)" after "in 2,400 mi": roughText in ui/maint.js"""
+    if not s.get("rough"):
+        return ""
+    today = today or date.today()
+    d = date.fromisoformat(s["rough"])
+    left = (d - today).days
+    return (" (any day now)" if left < 4 else f" (around {d:%b} {d.day})" if left <= 45
+            else f" (around {d:%B})" if left < 300 else f" (around {d:%B} {d.year})")
 
 
 def due_text(s):
@@ -380,14 +431,19 @@ def due_text(s):
         when = (f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else "today" if n == 0
                 else f"in {n} day{'' if n == 1 else 's'}" if n < 60 else f"in {round(n / 30.4)} months")
         return f"{'Winter' if s['put'] == 'winter' else 'Summer'} tires {when}"
+    if s.get("paper"):
+        n = s["leftDays"]
+        return ("no date yet" if n is None else f"expired {-n} day{'' if n == -1 else 's'} ago" if n < 0 else "expires today" if n == 0
+                else f"expires in {n} day{'' if n == 1 else 's'}" if n < 60 else f"expires in {round(n / 30.4)} months")
     out, late = [], []
     if s["leftMi"] is not None:
-        (late if s["leftMi"] < 0 else out).append(f"{-s['leftMi']:,} mi over" if s["leftMi"] < 0 else f"in {s['leftMi']:,} mi")
+        (late if s["leftMi"] < 0 else out).append(f"{-s['leftMi']:,} mi over" if s["leftMi"] < 0 else "right about now" if s["leftMi"] == 0
+                                              else f"in {s['leftMi']:,} mi{rough_text(s)}")
     elif s["dueMiles"] is not None:
         out.append(f"at {s['dueMiles']:,} mi")
     if s["leftDays"] is not None:
         n = s["leftDays"]
-        (late if n < 0 else out).append(f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else f"in {n} day{'' if n == 1 else 's'}"
+        (late if n < 0 else out).append(f"{-n} day{'' if n == -1 else 's'} late" if n < 0 else "today" if n == 0 else f"in {n} day{'' if n == 1 else 's'}"
                                         if n < 60 else f"in {round(n / 30.4)} months")
     return " and ".join(late) if late else " or ".join(out)
 
@@ -400,6 +456,8 @@ def _every(item):
 
 
 def _key(s):
+    if s.get("paper"):   # a new date starts the cycle again
+        return s["dueDate"]
     last = s["last"] or {}
     return f"{last.get('entry') or ''}|{last.get('date') or ''}|{last.get('mileage') if last.get('mileage') is not None else ''}"
 
@@ -415,7 +473,9 @@ def message(car, item, s, base, mention=None, example=False, shared=False):
     """A reminder. `mention` = who to ping (a thread); `shared` = it goes in the car's shared thread (Snooze is for everybody)."""
     name = car.get("name") or car.get("id")
     over = s["st"] == "overdue"
-    lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s) or '(example)'}"]
+    paper = s.get("paper")
+    lines = [f"**{'Overdue' if over else 'Due soon'}**: {due_text(s) or '(example)'}"] if not paper else \
+        [f"**{due_text(s).capitalize()}**" + (f" ({s['dueDate']})" if s["dueDate"] else ""), "Renewed it? Tap the button and put in the new date."]
     if _every(item):
         lines.append(("" if isinstance(item.get("season"), dict) else "Every ") + _every(item))
     last = s["last"]
@@ -427,20 +487,20 @@ def message(car, item, s, base, mention=None, example=False, shared=False):
     if str(item.get("notes") or "").strip():
         lines.append(str(item["notes"]).strip()[:300])
     title = str(item.get("title") or "Maintenance")
-    buttons = [{"type": 2, "style": 3, "label": "Mark done", "custom_id": f"pg:d:{car['id']}:{item['id']}"},
+    buttons = [{"type": 2, "style": 3, "label": "Renewed" if paper else "Mark done", "custom_id": f"pg:d:{car['id']}:{item['id']}"},
                {"type": 2, "style": 2, "label": "Snooze a week", "custom_id": f"pg:{'z' if shared else 's'}:{car['id']}:{item['id']}"}]
     if example:   # what a reminder looks like: the buttons are shown greyed out, so nothing gets logged or snoozed
         buttons = [dict(b, custom_id=f"pg:x:{i}", disabled=True) for i, b in enumerate(buttons)]
     if base and base.startswith("https://"):
-        buttons.append({"type": 2, "style": 5, "label": "Open in Peeg", "url": f"{base}/?car={urllib.parse.quote(car['id'])}&open=maint"})
-    text = f"{title} is {'overdue' if over else 'due soon'} on the {name}"
+        buttons.append({"type": 2, "style": 5, "label": "Open in Peeg", "url": f"{base}/?car={urllib.parse.quote(car['id'])}&open={'glovebox' if paper else 'maint'}"})
+    text = f"{name}: {title} {due_text(s)}" if paper else f"{title} is {'overdue' if over else 'due soon'} on the {name}"
     if example:
         text = f"Example reminder (nothing is due yet): {text}" if s.get("example") else f"Example reminder: {text}"
     pre, allowed = _tags(mention)
     return {"content": (pre + text)[:1900],
             "embeds": [{"title": title[:250], "description": "\n".join(lines)[:3000], "color": COLORS[s["st"]],
                         "author": {"name": str(name)[:250]},
-                        "footer": {"text": "Peeg maintenance · example, the buttons are off" if example else "Peeg maintenance"}}],
+                        "footer": {"text": ("Peeg glovebox" if paper else "Peeg maintenance") + (" · example, the buttons are off" if example else "")}}],
             "components": [{"type": 1, "components": buttons}],
             "allowed_mentions": allowed}
 
@@ -660,8 +720,20 @@ def _cars_of(user, rec):
     return [c for c in rec["cars"] if c in ok]
 
 
-def _items(ws):
+def _sched(ws):
     return [x for x in ws.get("schedule") or [] if isinstance(x, dict) and isinstance(x.get("id"), str) and ITEM_RE.fullmatch(x["id"])]
+
+
+def papers(ws):
+    """Glovebox entries with an expiry date (request 57), as reminder items: never the entry's value or notes (a policy number, a code)."""
+    return [{"id": x["id"], "title": str(x.get("title") or "Paperwork")[:120], "expires": x["expires"]} for x in ws.get("glovebox") or []
+            if isinstance(x, dict) and isinstance(x.get("id"), str) and ITEM_RE.fullmatch(x["id"])
+            and isinstance(x.get("expires"), str) and paper_status(x)["dueDate"]]
+
+
+def _items(ws):
+    """everything of a car somebody can get reminders for: the maintenance schedule and paperwork that runs out"""
+    return _sched(ws) + papers(ws)
 
 
 def _seed_watch(user):
@@ -685,6 +757,8 @@ def _draft(body, sid):
     x = body.get("draft")
     if not isinstance(x, dict):
         return None
+    if isinstance(x.get("expires"), str):   # glovebox paperwork
+        return {"id": sid or "example", "title": str(x.get("title") or "Paperwork")[:120], "expires": x["expires"][:10]}
     st = x.get("start") if isinstance(x.get("start"), dict) else None
     return {"id": sid or "example", "title": str(x.get("title") or "Maintenance")[:120], "miles": _num(x.get("miles")) or "",
             "months": _num(x.get("months")) or "", "notes": str(x.get("notes") or "")[:300],
@@ -783,9 +857,11 @@ def _confirm(user, car, items, ws):
         every = f" ({'' if isinstance(x.get('season'), dict) else 'every '}{_every(x)})" if _every(x) else ""
         now = {"overdue": f"It's overdue right now ({due_text(s)}), so the first reminder comes with the next check.",
                "soon": f"It's due soon ({due_text(s)}), so the first reminder comes with the next check.",
-               "ok": f"Next due {due_text(s)}." if due_text(s) else "",
+               "ok": f"It {due_text(s)}." if s.get("paper") else f"Next due {due_text(s)}." if due_text(s) else "",
                "unknown": "It hasn't been logged yet: put in when it was last done (or Log done) so Peeg knows when it's due."}[s["st"]]
-        text = f"Reminders on: you'll get a ping here when **{x.get('title') or 'Maintenance'}**{every} on the {name} is due soon or overdue. {now}"
+        text = f"Reminders on: you'll get a ping here when **{x.get('title') or 'Maintenance'}**{every} on the {name} is {'about to run out' if s.get('paper') else 'due soon or overdue'}. {now}"
+        if s.get("paper") and s["st"] in ("overdue", "soon"):
+            text = f"Reminders on for **{x.get('title') or 'Paperwork'}** on the {name}. It {due_text(s)}, so the first reminder comes with the next check."
     else:
         names = ", ".join(str(x.get("title") or "Maintenance") for x in items[:12]) + (f" and {len(items) - 12} more" if len(items) > 12 else "")
         text = f"Reminders on for {len(items)} items on the {name}: {names}. You'll get a ping here when one is due soon or overdue."
@@ -985,8 +1061,7 @@ def keep_open(token=None):
 
 
 def _money(v):
-    m = re.search(r"\d+(?:\.\d+)?|\.\d+", str(v or "").replace(",", ""))
-    return float(m.group()) if m else 0.0
+    return store.money_of(v)
 
 
 def _float(v):
@@ -1768,9 +1843,49 @@ def _odo_act(it, user, act, car_id):
         return _reply(jump)
     set_odo(user, car_id, odo)
     ws, car = store.get_workspace(car_id), store.load_car(car_id)
-    due = [str(x.get("title") or "Maintenance") for x in _items(ws) if status(x, ws, car)["st"] in ("soon", "overdue")]
+    due = [str(x.get("title") or "Maintenance") for x in _sched(ws) if status(x, ws, car)["st"] in ("soon", "overdue")]
     note = f"Odometer updated to {odo:,} mi by {_display(user)}" + (f", {odo - cur:,} more than before" if cur is not None and odo > cur else "") + "."
     return _update(it, note + (f" Due now or soon: {', '.join(due[:6])}." if due else " Nothing's due."))
+
+
+def _new_date(raw):
+    """A date somebody typed: 2027-12-31 or 12/31/2027 (also with dashes, and a two-digit year)"""
+    raw = str(raw or "").strip()
+    try:
+        m = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})", raw)
+        return date(int(m[3]) + (2000 if len(m[3]) == 2 else 0), int(m[1]), int(m[2])) if m else date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def renew(user, car_id, gid, expires):
+    """Paperwork renewed from Discord: the glovebox entry gets its new date"""
+    def change(ws):
+        x = next((x for x in ws.get("glovebox") or [] if isinstance(x, dict) and x.get("id") == gid), None)
+        if not x:
+            raise ValueError("that glovebox entry was deleted in Peeg")
+        x["expires"], x["updated"] = expires, store._iso_ms()
+    with store._lock:
+        if store.access(user, store.load_car(car_id)) not in ("owner", "edit"):
+            raise store.Denied("you can only view that car, so you can't change its paperwork")
+        _write_ws(user, car_id, change)
+
+
+def _renew_act(it, user, act, car, item, title):
+    """Renewed on a paperwork reminder: a form with the new expiry date (a year on), then it's saved"""
+    if act == "d":
+        old = date.fromisoformat(item["expires"])
+        nxt = _add_months(max(old, date.today()) if (date.today() - old).days > 300 else old, 12)
+        return {"type": 9, "data": {"custom_id": f"pg:dm:{car['id']}:{item['id']}", "title": f"Renewed: {title}"[:45], "components": [
+            {"type": 1, "components": [{"type": 4, "custom_id": "exp", "label": "New expiry date (YYYY-MM-DD)", "style": 1, "required": True,
+                                        "max_length": 10, "value": nxt.isoformat()}]}]}}
+    d = _new_date(_values((it.get("data") or {}).get("components") or []).get("exp"))
+    if not d or d.year > 2150:
+        return _reply("That isn't a date I can read. Put it in like 2027-12-31. Tap Renewed again to fix it.")
+    if d <= date.today():
+        return _reply(f"{d.isoformat()} is already past. Tap Renewed again and put in when the new one runs out.")
+    renew(user, car["id"], item["id"], d.isoformat())
+    return _update(it, f"Renewed by {_display(user)}: good until {d:%b} {d.day}, {d.year}.")
 
 
 def _act(it):
@@ -1795,17 +1910,19 @@ def _act(it):
     if not role:
         return _reply("You can't open that car in Peeg any more.")
     ws = store.get_workspace(car_id)
-    item = next((x for x in ws.get("schedule") or [] if isinstance(x, dict) and x.get("id") == sid), None)
+    item = next((x for x in _items(ws) if x["id"] == sid), None)
     if not item:
-        return _update(it, "This maintenance item was deleted in Peeg.")
+        return _update(it, "This was deleted in Peeg, or its date was taken off.")
     if act == "z" and role not in ("owner", "edit"):
         return _reply("You can only view that car, so you can't snooze its reminders for everyone.")
     if act in ("s", "z"):
         until = snooze(user, car_id, sid, shared=act == "z")
         return _update(it, f"Snoozed until {date.fromisoformat(until).strftime('%a %b %d').replace(' 0', ' ')} by {_display(user)}.")
     if role not in ("owner", "edit"):
-        return _reply("You can only view that car, so you can't log work on it.")
+        return _reply("You can only view that car, so you can't " + ("change its paperwork." if "expires" in item else "log work on it."))
     title = str(item.get("title") or "Maintenance")
+    if "expires" in item:
+        return _renew_act(it, user, act, car, item, title)
     if act == "d":   # ask for the odometer
         odo = {"type": 4, "custom_id": "odo", "label": "Odometer (miles)", "style": 1, "required": False, "max_length": 9, "placeholder": "e.g. 142310"}
         if _num(car.get("mileage")) is not None:

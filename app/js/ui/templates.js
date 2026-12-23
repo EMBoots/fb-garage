@@ -1,5 +1,6 @@
 // Note templates (request 54): a few ready-made pages to start a note from, plus any note of yours tagged #template. They're
 // offered on an empty note (ui/notes.js) and in the / menu (ui/noteeditor.js). {{date}}, {{car}} and {{odometer}} are filled in.
+import { milesOf } from '../num.js';
 import { car, ws } from '../main.js';
 
 const BUILT_IN = [
@@ -53,7 +54,7 @@ What it does, and when (cold or hot, speed, weather):
 ` },
 ];
 
-const odo = () => { const n = Number(String(car?.mileage || '').replace(/\D/g, '')); return n ? `${n.toLocaleString()} mi` : ''; };
+const odo = () => { const n = milesOf(car?.mileage); return n ? `${n.toLocaleString()} mi` : ''; };
 
 /** a template's text with today's date, the car and its odometer filled in */
 export function fill(body) {

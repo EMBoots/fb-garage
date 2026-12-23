@@ -38,11 +38,7 @@ def available(year, d=None):
 
 
 def _money(v):
-    m = re.search(r"-?\d[\d,]*(?:\.\d+)?", str(v or ""))
-    try:
-        return float(m.group(0).replace(",", "")) if m else 0.0
-    except ValueError:
-        return 0.0
+    return store.money_of(v)
 
 
 def _num(v):

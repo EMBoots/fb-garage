@@ -3,14 +3,17 @@
 // the entry that raised it is deleted or corrected. Entries that raise it remember what it was (`odoWas`).
 // notify.py `odo_problem` has the same rule for readings typed in Discord: keep them in step.
 import { car, carChanged, ws } from '../main.js';
+import { milesOf } from '../num.js';
 import { fmtDate } from './history.js';
+import { localDay } from './projects.js';
 
-export const miOf = (v) => { const n = parseInt(String(v ?? '').replace(/[^\d.]/g, ''), 10); return isNaN(n) ? null : n; };
+export const miOf = milesOf;
+/** a day as a number; NaN when it isn't a date */
 const dayN = (d) => Math.floor(new Date(d + 'T12:00:00').getTime() / 864e5);
 /** every logged reading: [{ id, mi, date, what }] oldest first (planned jobs don't count) */
 export function readings(but) {
   const out = [];
-  const add = (xs, what) => { for (const x of xs) { const mi = miOf(x.mileage); if (x.id !== but && mi != null && x.date) out.push({ id: x.id, mi, date: x.date, what: what(x) }); } };
+  const add = (xs, what) => { for (const x of xs) { const mi = miOf(x.mileage); if (x.id !== but && mi != null && !isNaN(dayN(x.date))) out.push({ id: x.id, mi, date: x.date, what: what(x) }); } };
   add(ws.fuel, () => 'fill-up');
   add(ws.history.filter(e => e.status !== 'planned'), (e) => e.title || 'job');
   add(ws.wear, () => 'wear measurement');
@@ -69,6 +72,15 @@ export function odoEdit(was, v, save) {
 /** something came back from the trash: its reading counts again */
 export function odoRestored(x) {
   if (x && (ws.fuel.includes(x) || ws.wear.includes(x) || (ws.history.includes(x) && x.status !== 'planned'))) bumpMileage(x.mileage);
+}
+const isoDay = (n) => new Date(n * 864e5 + 432e5).toISOString().slice(0, 10);
+export const ROUGH_MAX = 1095;
+/** about when the car gets there: `leftMi` more miles at the pace it's driven, counted from the day the odometer was read ('YYYY-MM-DD');
+ *  null when it can't be told or is years off. notify.py rough_date does the same (request 57): keep them in step */
+export function roughDate(leftMi, perDay = milesPerDay()) {
+  if (!(leftMi > 0) || !perDay || leftMi / perDay > ROUGH_MAX) return null;
+  const odo = miOf(car.mileage), at = readings().filter(r => r.mi === odo).pop(), today = dayN(localDay());
+  return isoDay(Math.max(today, (at ? dayN(at.date) : today) + Math.round(leftMi / perDay)));
 }
 /** miles a day over the last year or so (null = can't tell yet) */
 export function milesPerDay() {

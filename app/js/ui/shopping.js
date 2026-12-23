@@ -1,4 +1,5 @@
 // shopping: the shopping list page, the part picker every part list uses, pasted links and the clipper (split out of main.js, owner request 38)
+import { openStoreRun } from './storerun.js';
 import { $, $$, api, buyerSel, canEdit, car, carParts, carPeople, carQuery, chip, esc, extLink, fmtMoney, garage, h, I, ic, me, money, openModal, openTab, pname, renderDoc, selectPart, spentSplit, state, store, toast, toolbox, ws, youOr } from '../main.js';
 import { shelfNote, shelfWarn } from './shelf.js';
 import { LAYER_BY_ID, LAYERS, rankParts } from '../parts.js';
@@ -44,7 +45,7 @@ export function openShopping(opts = {}) {
   const was = state.tabs.find(x => x.id === 'shopping');
   if (was && opts.view && (was.view || 'list') !== opts.view) was.view = opts.view;
   // flash = show that row (whatever is filtered now), order = open that order's card
-  const show = { ...(opts.flash ? { flash: opts.flash, filter: 'all', pjs: [] } : {}), ...(opts.order ? { ordFocus: opts.order, ordF: 'all', ordQ: '' } : {}) };
+  const show = { ...(opts.flash ? { flash: opts.flash, filter: 'all', pjs: [], q: '' } : {}), ...(opts.order ? { ordFocus: opts.order, ordF: 'all', ordQ: '' } : {}) };
   if (opts.order) setOpen(opts.order, true);
   if (was) Object.assign(was, show);
   openTab({ id: 'shopping', type: 'shopping', title: 'Shopping list', ...(opts.view ? { view: opts.view } : {}), ...(was ? {} : show) });
@@ -267,7 +268,7 @@ export function renderShopping(el, t) {
       <div class="stat"><b>${base.filter(s => s.status === 'ordered').length}</b><span>ordered</span></div>
       <div class="stat total"><b>${fmtMoney(sum(bought))}</b><span>spent / ordered</span>${spentSplit(bought.map(s => [s.buyer, money(s.price) * (s.qty || 1)]))}</div>
     </div>
-    <div class="shop-ph"><button class="btn${t.show === 'add' ? ' primary' : ''}" data-show="add">${I.plus}Add an item</button><button class="btn${t.show === 'find' ? ' primary' : ''}" data-show="find">${I.search}Find parts</button></div>
+    <div class="shop-ph"><button class="btn${t.show === 'add' ? ' primary' : ''}" data-show="add">${I.plus}Add an item</button><button class="btn${t.show === 'find' ? ' primary' : ''}" data-show="find">${I.search}Find parts</button><button class="btn" data-a="run">${I.shopping}Store run</button></div>
     <div class="shop-tools">
       <div><h4>Find parts & tools</h4>
         <div class="row"><input class="field" id="fq" placeholder="e.g. brake caliper, torque wrench, or paste a product link" style="flex:1"></div>
@@ -286,8 +287,8 @@ export function renderShopping(el, t) {
       <button class="btn primary">Add</button>
       <div class="shop-look hidden" id="sa-look"></div>
     </form>
-    <div class="filters"><div class="f-chips">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}</div>
-      <span class="spacer"></span>${canEdit() ? `<button class="btn sm" id="screceipt" title="A photo, PDF or the text of a store receipt → Have it items with prices">${I.receipt} Scan a receipt</button>` : ''}${dups ? `<button class="btn sm" id="dups" title="Things that look like they're on the list twice">${I.copy} Merge duplicates <span class="badge">${dups}</span></button>` : ''}<button class="btn sm" id="copylist">Copy “to buy” list</button></div>
+    <div class="filters"><input class="field shop-q" id="shopq" type="search" placeholder="Find on this list…" value="${esc(t.q || '')}"><span class="small faint" id="shopqn"></span><div class="f-chips">${['all', 'need', 'ordered', 'have', 'part', 'tool', 'supply'].map(f => `<button class="btn sm ${filter === f ? 'primary' : ''}" data-f="${f}">${{ all: 'All', need: 'To buy', ordered: 'Ordered', have: 'Have', part: 'Parts', tool: 'Tools', supply: 'Supplies' }[f]}</button>`).join('')}</div>
+      <span class="spacer"></span><button class="btn sm desk-only${t.show === 'find' ? ' primary' : ''}" data-show="find" title="Compare RockAuto and PartsGeek, search Amazon / Harbor Freight / Summit, and the clipper bookmark">${I.search} Find in stores</button><button class="btn sm desk-only" data-a="run" title="Everything to buy across your cars, by store, with big checkboxes: made for a phone">${I.shopping} Store run</button>${canEdit() ? `<button class="btn sm" id="screceipt" title="A photo, PDF or the text of a store receipt → Have it items with prices">${I.receipt} Scan a receipt</button>` : ''}${dups ? `<button class="btn sm" id="dups" title="Things that look like they're on the list twice">${I.copy} Merge duplicates <span class="badge">${dups}</span></button>` : ''}<button class="btn sm" id="copylist">Copy “to buy” list</button></div>
     ${pjChips.length ? `<div class="filters shop-pjf"><span class="small" title="Show only the items for these projects (pick one or more)">Projects:</span>
       <button class="btn sm ${pjOn.size ? '' : 'primary'}" data-pjf="">All</button>
       ${pjChips.map(p => `<button class="btn sm ${pjOn.has(p.id) ? 'primary' : ''}" data-pjf="${esc(p.id)}" title="${esc(stName(p.status))} · click to show / hide its items">${I.projects} ${esc(p.title)} <span class="faint">${pjCount[p.id]}</span></button>`).join('')}
@@ -298,6 +299,7 @@ export function renderShopping(el, t) {
   $$('.shop-views [data-view]', el).forEach(b => b.onclick = () => { t.view = b.dataset.view; renderShopping(el, t); });
   // phones: the add form and the store search open from a button, so the list itself comes first
   const reveal = (what) => { t.show = what; const box = $('.shop-list', el); if (!box) return; box.classList.remove('show-add', 'show-find'); if (what) box.classList.add('show-' + what); $$('[data-show]', box).forEach(b => b.classList.toggle('primary', b.dataset.show === what)); };
+  $$('[data-a=run]', el).forEach(b => (b.onclick = () => openStoreRun()));
   $$('[data-show]', el).forEach(b => b.onclick = () => { reveal(t.show === b.dataset.show ? '' : b.dataset.show); if (t.show) $(t.show === 'add' ? '#shopadd [name=name]' : '#fq', el).focus(); });
   const fq = () => $('#fq', el).value.trim();
   const form = $('#shopadd', el), look = $('#sa-look', el);
@@ -376,6 +378,7 @@ export function renderShopping(el, t) {
     const url = f.url.value.trim();
     const x = extra && extra.from === url ? { pn: extra.pn || '', img: extra.img || '', notes: extra.notes || '', source: extra.source || '' } : {};
     const pj = pjOn.size === 1 && !pjOn.has('none') ? [...pjOn][0] : null;
+    t.q = '';   // or a find would hide what was just added
     const added = ws.addShop({ name: f.name.value.trim(), kind: f.kind.value, url: url ? cleanUrl(url) : '', price: f.price.value.trim(), qty: +f.qty.value || 1, part: picker.value || null, ...(pj ? { project: pj } : {}), ...x });
     if (!warrantyWarn(added)) shelfWarn(added);
     t.draftPart = '';
@@ -389,7 +392,7 @@ export function renderShopping(el, t) {
       <td class="for xt" data-l="For part"><span class="pp-slot"></span>${s.part ? `<button class="hbtn" data-part="${esc(s.part)}" title="Show on the car">${I.target}</button>` : ''}</td>
       <td class="xt" data-l="Link">${s.url ? `<a href="${extLink(s.url)}" target="_blank" rel="noopener" class="src ${esc((s.source || '').split(' ')[0])}">${esc(s.source || sourceOf(s.url) || 'link')} ↗</a>` : `<input data-k="url" placeholder="paste link" style="width:120px">`}</td>
       <td data-l="Price"><input data-k="price" value="${esc(s.price)}" style="width:76px"></td>
-      <td data-l="Qty"><input data-k="qty" type="number" min="1" value="${s.qty || 1}" style="width:50px"></td>
+      <td data-l="Qty"><input data-k="qty" type="number" min="1" value="${esc(s.qty || 1)}" style="width:50px"></td>
       <td data-l="Status"><select data-k="status"><option value="need">To buy</option><option value="ordered">Ordered</option><option value="have">Have it</option></select>${shared && s.status !== 'need' ? `<div class="buyer">${buyerSel(s.buyer || '', 'data-k="buyer" title="Who bought it"')}</div>` : ''}</td>
       <td class="xt acts" style="white-space:nowrap">
         ${s.kind === 'tool' ? `<a class="btn sm" href="${harborFreightUrl(s.name)}" target="_blank" rel="noopener" title="Search Harbor Freight">HF ↗</a>` : `<button class="btn sm" data-a="ra" title="Look up on RockAuto">RA</button>`}
@@ -440,6 +443,22 @@ export function renderShopping(el, t) {
     $('[data-a=del]', tr).onclick = () => { ws.deleteShop(s.id); renderShopping(el, t); trashed(s.id, `“${s.name || 'Item'}”`); };
     tb.append(tr);
   }
+  // Find on this list: hides the rows that don't match as you type (nothing is redrawn, so the box keeps the cursor)
+  const sq = $('#shopq', el);
+  const sift = () => {
+    t.q = sq.value;
+    const words = t.q.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0;
+    $$('tr', tb).forEach((tr, i) => {
+      const s = items[i], hay = [s.name, s.pn, s.notes, s.source, s.store, s.part && pname(s.part), s.project && ws.project(s.project)?.title].filter(Boolean).join(' ').toLowerCase();
+      tr.hidden = !words.every(w => hay.includes(w));
+      if (!tr.hidden) n++;
+    });
+    $('#shopqn', el).textContent = words.length ? `${n} of ${items.length}` : '';
+  };
+  sq.oninput = sift;
+  sq.onkeydown = (e) => { if (e.key === 'Escape' && sq.value) { e.stopPropagation(); sq.value = ''; sift(); } };
+  if (t.q) sift();
   if (t.flash) {   // came from an order's "On your list" link: show that row
     const row = $(`tr[data-id="${CSS.escape(t.flash)}"]`, tb);
     t.flash = null;

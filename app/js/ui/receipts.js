@@ -137,7 +137,7 @@ export function openReceipt() {
       ${r.items.map((it, i) => `<tr data-i="${i}"><td><input type="checkbox" data-k="on" checked aria-label="Use this line"></td>
         <td data-l="Item"><input class="field" data-k="name" value="${esc(it.name)}">${it.pn ? `<div class="small mono faint">#${esc(it.pn)}</div>` : ''}${it.off ? '<div class="small faint">after a discount</div>' : ''}${it.core ? `<div class="small faint">+ ${esc(fmtMoney(it.core))} core charge</div>` : ''}${it.warranty ? `<div class="small faint">${esc(warrantyText(it.warranty))} warranty</div>` : ''}</td>
         <td data-l="Type"><select class="field" data-k="kind"><option value="part">Part</option><option value="tool">Tool</option><option value="supply">Supply</option></select></td>
-        <td data-l="Qty"><input class="field" data-k="qty" type="number" min="1" value="${it.qty}" style="width:56px"></td>
+        <td data-l="Qty"><input class="field" data-k="qty" type="number" min="1" value="${esc(it.qty)}" style="width:56px"></td>
         <td data-l="Each"><input class="field" data-k="price" value="${esc(it.price.toFixed(2))}" style="width:76px"></td>
         <td data-l="On your list"><select class="field" data-k="match">${listOpts(it)}</select><div class="small rc-what"></div></td></tr>`).join('')}
       </tbody></table></div>

@@ -46,6 +46,7 @@ import carshare
 import libs
 import locations
 import notify
+import overview
 import track
 import wrapped
 
@@ -1271,7 +1272,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/garage" or path.startswith(self.NOT_EDITS):   # /api/garage = which car is open and the order
             return
-        m = re.match(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/", path + "/") or re.match(r"/api/locations/parts/([a-z0-9][a-z0-9_-]{0,40})/", path)
+        m = re.match(r"/api/cars/([a-z0-9][a-z0-9_-]{0,40})/", path + "/") or re.match(r"/api/(?:locations/parts|storerun)/([a-z0-9][a-z0-9_-]{0,40})/", path)
         try:
             store.note_edit(user, m.group(1) if m else None)
         except OSError:
@@ -1743,6 +1744,8 @@ class Handler(SimpleHTTPRequestHandler):
                                    for k, v in registry()["reg"].items()})
         if u.path == "/api/garage":
             return self.send_json(store.cars_for(user))
+        if u.path == "/api/overview":   # every car at once: due, to buy, on the way, projects (request 57)
+            return self.send_json(overview.view(user))
         m = FILE_RE.fullmatch(u.path)
         if m and m.group(2):
             return self.send_stored_file(user, m.group(1), m.group(2))
@@ -2042,6 +2045,12 @@ class Handler(SimpleHTTPRequestHandler):
         if u.path == "/api/groups":   # { name, members } → the new group; admins only since locations (owner request 40)
             self.need_admin(user)
             return self.send_json(store.create_group(user, body.get("name"), body.get("members")))
+        m = re.fullmatch(r"/api/storerun/([a-z0-9][a-z0-9_-]{0,40})/([A-Za-z0-9_.:-]{1,80})", u.path)
+        if m:   # store run: { have, price?, date?, buyer? } on a car that isn't open in the browser (request 57)
+            try:
+                return self.send_json(overview.tick(user, m.group(1), m.group(2), body if isinstance(body, dict) else {}))
+            except KeyError:
+                return self.send_json({"error": "that item isn't on the list any more"}, 404)
         if u.path == "/api/locations":   # { name, kind, members, owned } → the new location
             return self.send_json(locations.create(user, body))
         m = CAR_RE.fullmatch(u.path)

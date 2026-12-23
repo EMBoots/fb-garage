@@ -6,6 +6,8 @@ the person asks (the old link stops working), gone when they turn it off or thei
 
 What it holds (all-day events; calendar apps check it again every few hours):
   maint       maintenance items with a due date (notify.status: the same rules as the Maintenance page), tire swaps
+              (a mileage item goes on about the day it comes up, from how much the car is driven: notify.rough_date)
+  papers      paperwork in the glovebox that runs out (registration, inspection, insurance…; only its name)
   projects    open projects with a target date
   jobs        planned service history jobs with a date
   deliveries  packages on the way with a date the carrier gave (track.py)
@@ -20,7 +22,8 @@ import notify
 import store
 import track
 
-KINDS = ("maint", "projects", "jobs", "deliveries")
+KINDS = ("maint", "papers", "projects", "jobs", "deliveries")
+FIRST_KINDS = ("maint", "projects", "jobs", "deliveries")   # what a link from before `known` could choose from
 TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{30,60}")
 
 
@@ -44,13 +47,20 @@ def _cars(user, rec):
     return [c for c in mine if want is None or c["id"] in want]
 
 
+def _kinds(rec):
+    """What this person's feed holds: what they ticked, plus kinds that didn't exist yet when they did"""
+    on = rec.get("kinds") if isinstance(rec.get("kinds"), list) else KINDS
+    known = rec.get("known") or FIRST_KINDS
+    return [k for k in KINDS if k in on or k not in known]
+
+
 def view(user, base=""):
     rec = _rec(user)
     cars = [{"id": c["id"], "name": c.get("name") or c["id"], "role": c.get("role")} for c in store.cars_for(user)["cars"]]
     if not rec:
         return {"on": False, "cars": cars, "kinds": list(KINDS)}
     return {"on": True, "link": f"{base}/cal/{rec['token']}.ics", "made": rec.get("made"), "pick": rec.get("cars"),
-            "kinds": [k for k in rec.get("kinds") or KINDS if k in KINDS], "cars": cars, "upcoming": upcoming(user)[:8]}
+            "kinds": _kinds(rec), "cars": cars, "upcoming": upcoming(user)[:8]}
 
 
 def make(user):
@@ -58,7 +68,7 @@ def make(user):
     with store._lock:
         d = _data()
         old = d.get(user) if isinstance(d.get(user), dict) else {}
-        d[user] = {"token": secrets.token_urlsafe(32), "made": store.now(), "cars": old.get("cars"), "kinds": old.get("kinds") or list(KINDS)}
+        d[user] = {"token": secrets.token_urlsafe(32), "made": store.now(), "cars": old.get("cars"), "kinds": _kinds(old) if old else list(KINDS), "known": list(KINDS)}
         store.write_json(_path(), d, backup=False)
 
 
@@ -70,6 +80,7 @@ def save(user, body):
             raise ValueError("make the link first")
         if "kinds" in body:
             rec["kinds"] = [k for k in KINDS if k in (body.get("kinds") or [])]
+            rec["known"] = list(KINDS)
         if "cars" in body:
             ok = {c["id"] for c in store.cars_for(user)["cars"]}
             rec["cars"] = None if body.get("cars") is None else [c for c in body["cars"] if c in ok]
@@ -117,15 +128,25 @@ def _car_events(c, kinds, today, trk):
                 s = notify.status(x, ws, car)
             except Exception:
                 continue
-            d = _day(s.get("dueDate"))
+            due, rough = _day(s.get("dueDate")), _day(s.get("rough"))
+            d = min(x for x in (due, rough) if x) if due or rough else today if s.get("st") == "overdue" else None
             if not d:
                 continue
             what = f"{'Winter' if s.get('put') == 'winter' else 'Summer'} tires on" if s.get("tires") else x.get("title") or "Maintenance"
             text = notify.due_text(s) + (f". {x.get('notes')}" if x.get("notes") else "")
-            if s.get("st") == "overdue" and d < today:   # late: on today, so it shows where people look (moves with each refresh)
-                add(f"m-{x['id']}", today, f"Overdue: {what}", f"Was due {d:%b} {d.day}. {text}", "maint", late=True)
+            if s.get("st") == "overdue":   # late: on today, so it shows where people look (moves with each refresh)
+                add(f"m-{x['id']}", today, f"Overdue: {what}", (f"Was due {due:%b} {due.day}. " if due and due < today else "") + text, "maint", late=True)
+            elif rough and d == rough and d != due:
+                add(f"m-{x['id']}", d, f"{what} due (about)", f"{text}. A rough date, going by how much the car is driven.", "maint")
             else:
                 add(f"m-{x['id']}", d, what if s.get("tires") else f"{what} due", text, "maint")
+    if "papers" in kinds:
+        for x in notify.papers(ws):
+            s, d = notify.paper_status(x), _day(x["expires"])
+            if d and d < today:
+                add(f"g-{x['id']}", today, f"Expired: {x['title']}", f"Ran out {d:%b} {d.day}, {d.year}.", "glovebox", late=True)
+            elif d:
+                add(f"g-{x['id']}", d, f"{x['title']} expires", notify.due_text(s).capitalize(), "glovebox")
     if "projects" in kinds:
         for pj in ws.get("projects") or []:
             d = isinstance(pj, dict) and pj.get("status") != "done" and _day(pj.get("target"))
@@ -155,8 +176,8 @@ def _car_events(c, kinds, today, trk):
 
 def events(user, today=None):
     """[{ uid, day, title, text, car, open }] for the person's cars, by date"""
-    rec = _rec(user) or {"kinds": list(KINDS), "cars": None}
-    kinds = set(rec.get("kinds") or KINDS)
+    rec = _rec(user) or {"cars": None}
+    kinds = set(_kinds(rec))
     today = today or date.today()
     out = []
     try:

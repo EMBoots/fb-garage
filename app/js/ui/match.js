@@ -108,7 +108,7 @@ export function mergeShop(keepId, dropId) {
   const RANK = { need: 0, ordered: 1, have: 2 };
   const got = RANK[d.status] > RANK[k.status] || (d.receipt && !k.receipt) ? d : k;   // the bought one knows the price, store and day
   const f = { status: got.status };
-  for (const x of ['price', 'bought', 'source', 'store', 'buyer', 'receipt', 'url', 'pn', 'img', 'part', 'project', 'core', 'warranty', 'place', 'bin', 'shelf', 'loc', 'fitted', 'fits', 'owners']) {
+  for (const x of ['price', 'bought', 'source', 'store', 'buyer', 'receipt', 'url', 'pn', 'img', 'part', 'project', 'core', 'warranty', 'place', 'bin', 'shelf', 'loc', 'fitted', 'fitJob', 'fits', 'owners']) {
     const first = ['price', 'bought', 'source', 'store', 'buyer', 'receipt'].includes(x) ? [got, got === k ? d : k] : [k, d];
     const v = first.map(s => s[x]).find(y => y != null && y !== '' && !(Array.isArray(y) && !y.length));
     if (v !== undefined) f[x] = v;

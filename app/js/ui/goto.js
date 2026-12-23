@@ -9,7 +9,7 @@ import { openCodes } from './codes.js';
 import { openFinder } from './finder.js';
 import { canBlackjack, openFun, showShortcuts } from './fun.js';
 import { openFuel } from './fuel.js';
-import { openGlovebox } from './glovebox.js';
+import { openGlovebox, papersDue, paperText } from './glovebox.js';
 import { openHistory } from './history.js';
 import { dueText, openMaint, schedDue } from './maint.js';
 import { openManuals } from './manuals.js';
@@ -21,6 +21,8 @@ import { serviceRecordDialog } from './records.js';
 import { openShopping } from './shopping.js';
 import { openSpecs } from './specs.js';
 import { openSpending } from './spending.js';
+import { openAllCars } from './allcars.js';
+import { openStoreRun } from './storerun.js';
 import { openToolbox } from './toolbox.js';
 import { openTrash } from './trash.js';
 import { coresOwed, coresSum } from './cores.js';
@@ -50,7 +52,7 @@ const LIVE = {
   ckboard: () => n(ws.checklists.length, 'checklist'),
   shopping: () => { const need = ws.shopping.filter(s => s.status === 'need'); return need.length ? `${need.length} to buy, about ${fmtMoney(need.reduce((a, s) => a + money(s.price) * (parseFloat(s.qty) || 1), 0))}` : 'Nothing to buy'; },
   notes: () => n(ws.notes.length, 'note'),
-  glovebox: () => n(ws.glovebox.length, 'entry'),
+  glovebox: () => { const d = papersDue()[0]; return d ? `${d.x.title} ${paperText(d.s)}` : n(ws.glovebox.length, 'entry'); },
   quotes: () => n(ws.quotes.length, 'quote') + ' checked',
   orders: () => { const w = ws.orders.filter(o => o.status === 'ordered' || o.status === 'shipped').length; return `${n(ws.orders.length, 'order')}${w ? `, ${w} on the way` : ''}`; },
   recalls: () => { const k = openRecallCount(); return k == null ? '' : `${k} open`; },
@@ -65,17 +67,19 @@ const LIVE = {
 const PAGES = () => [
   ['3D view', 'car', 'car model viewport garage 3d parts outliner', 'The car itself: click a part for its manual pages, labor times, parts and notes.', () => showTab('garage')],
   ['Quick items', 'quick', 'dashboard overview', 'Maintenance, recalls, specs, fuel, glovebox and trouble codes at a glance.', () => showLeft('quick')],
+  ['All cars', 'car', 'all cars overview garage everything due buy every car fleet', 'What is due, to buy, on the way and in progress on every car.', openAllCars, null, () => garage.cars.length > 1],
   ['Maintenance schedule', 'maint', 'service intervals oil change due overdue reminders', 'What needs doing and when, by miles or months.', openMaint, 'maint'],
   ['Service history', 'history', 'jobs repairs log work done receipts invoices', 'Every job done on the car: yours, shops, previous owners.', () => openHistory(), 'history'],
   ['Projects board', 'projects', 'planner plans board', 'What you are working towards, from ideas to done.', openProjects, 'projects'],
   ['Checklist board', 'checklists', 'checklists troubleshooting diagnose steps board', 'Every job checklist and troubleshooting chart.', openCkBoard, 'ckboard'],
   ['Shopping list', 'shopping', 'buy order parts cart', 'Parts, tools and supplies to buy, ordered and in hand.', () => openShopping(), 'shopping'],
+  ['Store run', 'shopping', 'store run buy checklist autozone oreilly napa harbor freight phone cart grocery', 'Everything to buy across your cars, by store, with big checkboxes for your phone.', () => openStoreRun()],
   ['RockAuto orders', 'box', 'rockauto order orders shipped tracking delivered email confirmation invoice package packages ups fedex usps carrier', 'Your RockAuto orders: paste the email, see what\'s on the way, put the parts on the list.', () => openShopping({ view: 'orders' }), 'orders'],
   ['Core charges', 'repeat', 'core cores deposit refund return old part money back alternator caliper battery', 'Old parts that still go back to the store, and the deposit you get for them.', () => openShopping({ view: 'cores' }), 'cores'],
   ['Find parts & compare prices', 'shopping', 'rockauto partsgeek amazon harbor freight summit price compare catalog', 'RockAuto and PartsGeek side by side, or search Amazon, Harbor Freight and Summit.', () => openFinder({})],
   ['Toolbox', 'toolbox', 'tools spare parts locations bins shelf', 'Your tools and spare parts, by where they are kept.', () => openToolbox()],
   ['Notes', 'notes', 'notes write', 'Notes for this car, with part links and tags.', () => showLeft('notes'), 'notes'],
-  ['Glovebox', 'glovebox', "radio code key code paint code wheel lock warranty insurance roadside owner's manual how-to", 'Radio and key codes, paperwork and the little how-tos.', () => openGlovebox(), 'glovebox'],
+  ['Glovebox', 'glovebox', "radio code key code paint code wheel lock warranty insurance registration inspection expires expiry roadside owner's manual how-to", 'Radio and key codes, paperwork and the little how-tos.', () => openGlovebox(), 'glovebox'],
   ['Quote checker', 'bs', 'dealer dealership bs bullshit estimate quote upsell shop price check', 'Check a shop or dealer estimate against the history, schedule, recalls and labor times.', () => openQuotes(), 'quotes'],
   ['Safety recalls', 'recall', 'nhtsa recall campaign', 'NHTSA recalls for this year, make and model.', openRecalls, 'recalls'],
   ['Quick specs', 'gauge', 'specs oil capacity tire size pressure lug torque spark plug gap filter bulb', 'Oil, fluids, tire sizes, torque and filter numbers.', openSpecs],

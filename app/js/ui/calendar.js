@@ -2,7 +2,8 @@
 // due dates, tire swaps, project targets, planned jobs and deliveries. Your name › Calendar feed…
 import { $, $$, api, esc, openModal, toast } from '../main.js';
 
-const KINDS = [['maint', 'Maintenance due dates and tire swaps'], ['projects', 'Project target dates'], ['jobs', 'Planned jobs in the service history'],
+const KINDS = [['maint', 'Maintenance (mileage items on about the day they come up) and tire swaps'], ['papers', 'Registration, insurance and other paperwork that runs out'],
+  ['projects', 'Project target dates'], ['jobs', 'Planned jobs in the service history'],
   ['deliveries', 'Package deliveries (when the carrier gives a date)']];
 const dayText = (s) => new Date(s + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
@@ -14,7 +15,7 @@ export async function openCalendar() {
 function draw(d) {
   const box = $('#cal');
   if (!box) return;
-  const intro = `<p class="small" style="margin:0 0 10px">Put your maintenance due dates, project targets, planned jobs and deliveries in your
+  const intro = `<p class="small" style="margin:0 0 10px">Put your maintenance and paperwork due dates, project targets, planned jobs and deliveries in your
     phone's calendar. Your calendar app keeps it up to date by itself (most check every few hours).</p>`;
   if (!d.on) {
     box.innerHTML = `${intro}<p class="small faint">You get a private link to add to Google Calendar, Apple Calendar or Outlook. Anyone with the
@@ -38,7 +39,7 @@ function draw(d) {
     </div>
     <h4 class="cal-h">Coming up</h4>
     ${d.upcoming?.length ? `<ul class="cal-up">${d.upcoming.map(e => `<li${e.late ? ' class="late"' : ''}><span class="mono">${e.late ? 'Today' : esc(dayText(e.day))}</span> ${esc(e.title)}</li>`).join('')}</ul>`
-      : '<p class="small faint">Nothing with a date yet. Maintenance items with a months interval, project target dates and planned jobs show here.</p>'}
+      : '<p class="small faint">Nothing with a date yet. Maintenance items, paperwork with an expiry date, project target dates and planned jobs show here.</p>'}
     <div class="row cal-foot"><button class="btn" id="calnew" title="The old link stops working">Make a new link</button><span class="spacer"></span>
       <button class="btn danger" id="caloff">Turn off</button></div>`;
   $('#calcopy').onclick = async () => { try { await navigator.clipboard.writeText(d.link); toast('Copied your calendar link'); } catch { $('#callink').select(); } };

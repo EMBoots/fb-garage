@@ -117,4 +117,9 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
 - **Request 56** (HANDOFF §6, §7): pages redraw themselves with `redrawDoc`, never `renderDoc` (keeps half-typed forms and the scroll); call
   `fitText(el)` after putting text in a textarea. A record's new list / object field goes in `REC_LISTS` / `REC_DICTS` in store.py. New
   fonts = `libs.FONTS` + the `<link>`s. Never click export / download / file buttons from a browser test: it opens windows on the owner's screen.
+- **Request 57** (HANDOFF §1, §5): read typed money and mileage only with `moneyOf` / `milesOf` (`app/js/num.js`; `store.money_of` /
+  `miles_of` on the server), never `parseFloat` / a regex of your own. Keep in step: num.js ↔ store.py, `fittedOn` ↔ `locations.fitted_on`,
+  `paperStatus` ↔ `notify.paper_status`, `roughDate` / `milesPerDay` ↔ `notify.rough_date` / `pace`, `pjCols` ↔ `overview.columns`.
+  Numbers from a record go through `esc()` too (qty, miles): the API can store any text there.
+- **Commits** are the owner's alone: no `Co-Authored-By` or other Claude lines in commit messages.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

@@ -1,6 +1,7 @@
 // Workspace: one car's notes, checklists, shopping list and service history, saved by the server
 // (data/cars/<car>/workspace.json). Saves carry the revision they started from; if someone else saved
 // in between, the server merges the two versions and sends the result back.
+import { milesOf, moneyOf } from './num.js';
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const now = () => new Date().toISOString();
 /** local date YYYY-MM-DD */
@@ -13,7 +14,7 @@ export const TRASH_DAYS = 30;
 // item collections that can belong to a project (their items carry `project: <projectId>`)
 export const PROJECT_LINKS = ['checklists', 'shopping', 'notes', 'history'];
 
-const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+const num = moneyOf;
 /** a shopping item's money: price × qty */
 export const itemAmount = (s) => num(s?.price) * (parseFloat(s?.qty) || 1);
 /**
@@ -34,6 +35,17 @@ export function jobMoney(e, shopping, seen) {
   const items = linked.filter(s => !seen?.has(s.id));
   items.forEach(s => seen?.add(s.id));
   return { cost, parts, total, extra: total - parts, items, counted: total - parts + items.reduce((a, s) => a + itemAmount(s), 0) };
+}
+
+/**
+ * when a part from the list went on the car ('' = it hasn't): marked by hand, or linked to a finished job (request 57). Linking marks it
+ * (`fitted` + `fitJob`, Workspace._fitLinked); a part linked before that, or that arrived after the job, has no `fitJob` yet and counts
+ * too as long as nobody put it away. locations.py `fitted_on` does the same: keep them in step.
+ */
+export function fittedOn(s, history) {
+  if (s.fitted || s.fitJob != null || s.status !== 'have' || s.kind === 'tool' || s.place || s.shelf || s.loc) return s.fitted || '';
+  const e = (history || []).find(e => e.status === 'done' && (e.shop || []).includes(s.id));
+  return e ? e.date || String(e.created || '').slice(0, 10) || today() : '';
 }
 
 export class Workspace extends EventTarget {
@@ -136,6 +148,7 @@ export class Workspace extends EventTarget {
     const rec = { ...t.rec, updated: now() };
     const list = (this.data[t.kind] ||= []);
     if (!list.some(x => x.id === rec.id)) list.unshift(rec);
+    if (t.kind === 'history') this._fitLinked(null, rec);
     delete this.data.deleted[rec.id];
     if (t.kind === 'projects') for (const [k, ids] of Object.entries(t.links || {})) for (const it of this.data[k] || []) if (ids.includes(it.id) && !it.project) { it.project = rec.id; it.updated = now(); }
     this.data.trash = this.trash.filter(x => x.id !== tid);
@@ -293,14 +306,31 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
       buyer: fields.by === 'previous-owner' ? '' : this.me, ...fields,
     };
     this.history.unshift(e);
+    this._fitLinked(null, e);
     this.changed('history');
     return e;
   }
   updateHistory(id, fields) {
     const e = this.history.find(x => x.id === id);
     if (!e) return;
+    const was = { ...e };
     Object.assign(e, fields, { updated: now() });
+    this._fitLinked(was, e);
     this.changed('history');
+  }
+  /** parts linked to a finished job are on the car: mark them fitted. Ones taken off it, or whose job isn't finished after all, go back.
+   *  Several of something that's put away stay where they are (one may have been used, the rest is still on the shelf). */
+  _fitLinked(was, e) {
+    const on = (x) => (x?.status === 'done' ? x.shop || [] : []), a = on(was), b = on(e), id = (e || was)?.id;
+    for (const s of this.data.shopping) {
+      if (s.status !== 'have' || s.kind === 'tool') continue;
+      const put = s.place || s.shelf || s.loc;
+      let f = null;
+      if (b.includes(s.id)) {
+        if (s.fitJob === id ? s.fitted !== e.date : !a.includes(s.id) && !s.fitted && !(put && parseFloat(s.qty) > 1)) f = { fitted: e.date || today(), fitJob: id };
+      } else if (a.includes(s.id) && s.fitJob === id) f = { fitted: '', fitJob: null };
+      if (f) Object.assign(s, f, { updated: now() });
+    }
   }
   addHistoryLog(id, text) {
     const e = this.history.find(x => x.id === id);
@@ -309,9 +339,11 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     this.updateHistory(id, {});
   }
   deleteHistory(id) {
-    this._trash('history', this.history.find(x => x.id === id));
+    const was = this.history.find(x => x.id === id);
+    this._trash('history', was);
     this._tomb(id);
     this.data.history = this.history.filter(x => x.id !== id);
+    this._fitLinked(was, null);
     this.changed('history');
   }
   historyForPart(partId) { return this.history.filter(e => e.parts?.includes(partId)); }
@@ -413,6 +445,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   updateShop(id, fields) {
     const s = this.data.shopping.find(x => x.id === id);
     if (!s) return;
+    if ('fitted' in fields && !('fitJob' in fields)) fields = { ...fields, fitJob: '' };   // decided by hand: a linked job doesn't count any more
     // owned together: a new buyer moves out of `owners` and the old one stays an owner (it's still theirs too)
     const was = s.buyer;
     if ('buyer' in fields && (s.owners || []).length && fields.buyer !== was && !('owners' in fields)) {
@@ -463,7 +496,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   fill(id) { return this.fuel.find(x => x.id === id); }
   /** oldest first by odometer, then date */
   fuelSorted() {
-    const mi = (x) => parseFloat(String(x.mileage).replace(/[^0-9.]/g, '')) || 0;
+    const mi = (x) => milesOf(x.mileage) || 0;
     return [...this.fuel].sort((a, b) => mi(a) - mi(b) || (a.date || '').localeCompare(b.date || ''));
   }
   addFill(fields = {}) {

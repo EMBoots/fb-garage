@@ -85,6 +85,26 @@ def now():
 
 
 # ================================================================ accounts
+def money_of(v):
+    """A price somebody typed: the first amount with a $ in front, else the first number (after a "2 x"). "$40-60" = 40, "$89 (was $120)"
+    = 89, "1,299.99" = 1299.99. A copy of moneyOf in app/js/num.js: keep them in step."""
+    s = re.sub(r"(\d),(?=\d{3}(?!\d))", r"\1", str(v if v is not None else ""))
+    m = re.search(r"\$\s*(\d+(?:\.\d+)?|\.\d+)", s) or re.search(r"(\d+(?:\.\d+)?|\.\d+)", re.sub(r"^\s*\d+\s*[x×@]\s*(?=[\d.])", "", s, flags=re.I))
+    return float(m.group(1)) if m else 0.0
+
+
+def miles_of(v):
+    """A whole number of miles (or months), None when there's none: "142,530", "142530.5", "142k". A copy of milesOf in app/js/num.js."""
+    s = re.sub(r"(\d) (?=\d{3}(?!\d))", r"\1", str(v if v is not None else "").replace(",", ""))
+    k = re.match(r"\s*(\d+(?:\.\d+)?)\s*k\b", s, re.I)
+    if k:
+        return int(float(k.group(1)) * 1000 + 0.5)
+    if re.match(r"\s*\d{1,3}(\.\d{3})+(?!\d)", s):
+        s = s.replace(".", "")
+    m = re.search(r"\d+", s)
+    return int(m.group()) if m else None
+
+
 def norm_user(name):
     return str(name or "").strip().lower()
 
@@ -898,7 +918,7 @@ REC_LISTS = {"notes": ("tags", "parts"), "checklists": ("items", "nodes", "codes
 REC_DICTS = {"shopping": ("core", "warranty", "receipt"), "history": ("refs",), "schedule": ("start", "season"), "wear": ("v",), "trash": ("rec",)}
 REC_NAMES = {"shopping": ("owners", "fits"), "history": ("sched", "shop"), "notes": ("tags", "parts"), "projects": ("parts",)}   # lists of plain text
 REC_ROWS = {"orders": ("items", "tracking"), "quotes": ("lines",), "checklists": ("items", "nodes"), "projects": ("log", "manuals", "tools"), "history": ("log", "docs")}
-REC_TEXT = ("status", "kind", "buyer", "by", "place", "bin", "loc", "fitted", "bought", "date", "updated", "created")
+REC_TEXT = ("status", "kind", "buyer", "by", "place", "bin", "loc", "fitted", "fitJob", "expires", "bought", "date", "updated", "created")
 
 
 def clean_workspace(doc):

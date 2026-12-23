@@ -1,17 +1,19 @@
 // maint: split out of main.js (owner request 38); shared helpers and state come from main.js
 import { $, $$, I, api, canEdit, ic, car, carChanged, carParts, chip, closeModal, esc, h, manual, openModal, openTab, pname, redrawDoc, renderLeft, selectPart, state, toast, ws } from '../main.js';
+import { milesOf } from '../num.js';
 import { fmtDate, openHistory } from './history.js';
 import { partPicker } from './shopping.js';
-import { overdue } from './projects.js';
+import { localDay, overdue } from './projects.js';
 import { trashed } from './trash.js';
 import { openSpending } from './spending.js';
 import { serviceRecordDialog } from './records.js';
 import { openNotify } from './notify.js';
+import { odoWarn, roughDate } from './odo.js';
 
 // ================================================================ maintenance schedule (owner request 37)
 // Items repeat every N miles and / or M months; the newest done history entry that counts for an item (`sched: [id]`) is its
 // "last done" (else the item's `start`, for work done before anyone logged it). Due = last + interval, against car.mileage / today.
-const numOf = (v) => { const n = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
+const numOf = milesOf;
 // typical intervals (older cars, normal driving); the page says to check the manual
 const SCHED_PRESETS = [
   ['Oil & filter change', 5000, 6, 'oil-system'], ['Tire rotation', 7500, 6, 'tires'], ['Brake inspection', 12000, 12, 'front-calipers'],
@@ -78,7 +80,13 @@ function schedStatus(x) {
   const st = !last || (dueMiles == null && dueDate == null) ? 'unknown'
     : (leftMi != null && leftMi < 0) || (leftDays != null && leftDays < 0) ? 'overdue'
     : (leftMi != null && leftMi <= soonMi) || (leftDays != null && leftDays <= 30) ? 'soon' : 'ok';
-  return { last, dueMiles, dueDate, leftMi, leftDays, st };
+  return { last, dueMiles, dueDate, leftMi, leftDays, rough: roughDate(leftMi), st };
+}
+/** " (around Mar 10)" / " (around March)" behind "in 2,400 mi", from how much the car is driven (request 57); notify.rough_text says the same */
+export function roughText(s) {
+  if (!s.rough) return '';
+  const d = new Date(s.rough + 'T12:00:00'), left = Math.round((d - new Date(localDay() + 'T12:00:00')) / 864e5);
+  return left < 4 ? ' (any day now)' : ` (around ${d.toLocaleDateString(undefined, left <= 45 ? { month: 'short', day: 'numeric' } : left < 300 ? { month: 'long' } : { month: 'long', year: 'numeric' })})`;
 }
 export function dueText(s) {
   if (s.tires) {
@@ -89,9 +97,9 @@ export function dueText(s) {
   if (s.st === 'unknown') return s.last ? 'Set how often' : 'Log when it was last done';
   // whichever comes first: once either side is past, only the late part is said ("333 days late", not "in 6,588 mi or 333 days late")
   const out = [], late = [];
-  if (s.leftMi != null) (s.leftMi < 0 ? late : out).push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : `in ${s.leftMi.toLocaleString()} mi`);
+  if (s.leftMi != null) (s.leftMi < 0 ? late : out).push(s.leftMi < 0 ? `${(-s.leftMi).toLocaleString()} mi over` : s.leftMi === 0 ? 'right about now' : `in ${s.leftMi.toLocaleString()} mi${roughText(s)}`);
   else if (s.dueMiles != null) out.push(`at ${s.dueMiles.toLocaleString()} mi`);
-  if (s.leftDays != null) (s.leftDays < 0 ? late : out).push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
+  if (s.leftDays != null) (s.leftDays < 0 ? late : out).push(s.leftDays < 0 ? `${-s.leftDays} day${s.leftDays === -1 ? '' : 's'} late` : s.leftDays === 0 ? 'today' : s.leftDays < 60 ? `in ${s.leftDays} day${s.leftDays === 1 ? '' : 's'}` : `in ${Math.round(s.leftDays / 30.4)} months`);
   return late.length ? late.join(' and ') : out.join(' or ');
 }
 const everyText = (x) => x.season ? `Twice a year (${dayMonth(md(x.season.winter, 'winter'))} / ${dayMonth(md(x.season.summer, 'summer'))})` : [numOf(x.miles) ? `${numOf(x.miles).toLocaleString()} mi` : '', numOf(x.months) ? `${numOf(x.months)} mo` : ''].filter(Boolean).join(' / ') || '—';
@@ -105,8 +113,10 @@ export const schedDue = () => schedList().filter(r => r.s.st === 'overdue' || r.
 // ---- Discord reminders per item (request 43): `DC.v` = { setUp, linked, mode, on: [item ids], shared } for the open car (notify.watch_view);
 // `shared` (request 44) = the car's shared thread { on, can, channel, by, made, people: [{ user, name, linked, on, me }], error }
 const DC = { car: null, v: null, loading: false };
-const dcOn = () => DC.v && DC.v.linked && DC.v.mode !== 'off';
-async function loadDc(force) {
+export const dcOn = () => DC.v && DC.v.linked && DC.v.mode !== 'off';
+/** what the open car's reminders look like, once loaded (the Glovebox has bells too) */
+export const dcView = () => (DC.car === car.id && DC.v?.setUp ? DC.v : null);
+export async function loadDc(force) {
   if (DC.loading || (!force && DC.car === car.id)) return;
   DC.loading = true;
   const id = car.id;
@@ -115,9 +125,9 @@ async function loadDc(force) {
   DC.loading = false;
   if (id === car.id) refreshMaint();
 }
-const draftOf = (x) => ({ title: x.title, miles: x.miles, months: x.months, notes: x.notes, start: x.start });
+const draftOf = (x) => x.expires ? { title: x.title, expires: x.expires } : ({ title: x.title, miles: x.miles, months: x.months, notes: x.notes, start: x.start });
 /** turn reminders for one item on / off; the server sends a confirmation when it's turned on */
-async function setDc(x, on, quiet) {
+export async function setDc(x, on, quiet) {
   try {
     const r = await api('/api/notify/watch', { method: 'PUT', body: { car: car.id, item: x.id, on, draft: draftOf(x) } });
     if (DC.v) DC.v.on = r.on;
@@ -157,7 +167,7 @@ function sharedHtml(dc) {
       its reminders tag whoever has that item's bell on, instead of going out separately.</span></span>
     <button class="btn sm" data-sh="1" ${why ? `disabled title="${esc(why)}"` : ''}>Make a shared thread</button></div>`;
 }
-const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
+export const dcHint = () => !DC.v?.linked ? 'Link Discord first (your name › Notifications…)' : DC.v.mode === 'off' ? 'Your Discord reminders are off (your name › Notifications…)' : '';
 /** focus = a schedule item's id: scroll to its row */
 export function openMaint(focus) {
   openTab({ id: 'maint', type: 'maint', title: 'Maintenance' });
@@ -217,13 +227,13 @@ function editSched(x) {
 }
 function refreshMaint() {
   const cur = state.tabs.find(t => t.id === state.active);
-  if (cur && ['maint', 'history'].includes(cur.type)) redrawDoc(cur);
+  if (cur && ['maint', 'history', 'glovebox'].includes(cur.type)) redrawDoc(cur);
   if (state.left === 'history') renderLeft();
 }
 export function renderMaint(el, t) {
   loadDc();
   const rows = schedList(), ro = !canEdit();
-  const dc = DC.car === car.id && DC.v?.setUp ? DC.v : null;
+  const dc = dcView();
   const n = (st) => rows.filter(r => r.s.st === st).length;
   const have = new Set(ws.schedule.map(x => x.title.toLowerCase()));
   const parts = new Set(carParts().map(p => p.id));
@@ -263,6 +273,8 @@ export function renderMaint(el, t) {
     e.preventDefault();
     const v = numOf(odo.odo.value);
     if (v == null) return;
+    const warn = v !== numOf(car.mileage) && odoWarn(v, localDay());
+    if (warn && !confirm(warn)) { odo.odo.focus(); odo.odo.select(); return; }
     car.mileage = String(v);
     carChanged();
     renderMaint(el, t);

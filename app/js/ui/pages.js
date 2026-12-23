@@ -53,7 +53,7 @@ export async function renderPage(el, t) {
       ${state.part ? `<button class="btn" id="pa-part">↩ ${esc(pname(state.part))}</button>` : ''}
       <span class="spacer"></span>
       <button class="btn" id="pa-print">Print</button>
-      <a class="btn" href="/m/${t.m}/pages/${t.p}.html" target="_blank" rel="noopener">Original ↗</a>
+      <a class="btn" href="/m/${esc(t.m)}/pages/${esc(t.p)}.html" target="_blank" rel="noopener">Original ↗</a>
     </div>
     <div class="manual-body" id="mbody">${cleanHtml(pg.html)}</div></div>`;
   bindCrumbs(el, t.m, pg.crumbs, pg.crumbPages || []);

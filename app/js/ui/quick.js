@@ -5,11 +5,12 @@ import { dueText, openMaint, schedList } from './maint.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey } from './recalls.js';
 import { openSpecs, specsCard } from './specs.js';
 import { fuelRows, fuelStats, openFuel } from './fuel.js';
+import { mpgDrop } from './fuelchart.js';
 import { openCodes } from './codes.js';
 import { openSpending } from './spending.js';
 import { serviceRecordDialog } from './records.js';
 import { fmtDate } from './history.js';
-import { gloveCard, openGlovebox } from './glovebox.js';
+import { gloveCard, openGlovebox, papersDue } from './glovebox.js';
 import { openQuotes } from './quotes.js';
 import { openWear, wearList } from './wear.js';
 
@@ -23,7 +24,7 @@ export function leftQuick(el) {
   const rows = schedList(), n = (st) => rows.filter(r => r.s.st === st).length;
   const due = rows.filter(r => r.s.st === 'overdue' || r.s.st === 'soon');
   const open = openRecallCount();
-  const fr = fuelRows(), fs = fuelStats(fr), lastFill = fr[fr.length - 1];
+  const fr = fuelRows(), fs = fuelStats(fr), low = mpgDrop(fr), lastFill = fr[fr.length - 1];
   const recent = store.get('tcRecent:' + car.id, []);
   const wl = wearList();
   const mpg = (v) => (v != null ? v.toFixed(1) : '–');
@@ -56,6 +57,7 @@ export function leftQuick(el) {
       ${head('fuel', 'fuel', 'Fuel & mileage')}
       <div class="qi-b">${fr.length ? `<div class="qi-stats"><div><b>${mpg(fs.last)}</b><span>last tank mpg</span></div><div><b>${mpg(fs.mpg)}</b><span>overall mpg</span></div>
           <div><b>${fs.cpm != null ? '$' + fs.cpm.toFixed(3) : '–'}</b><span>per mile</span></div></div>
+          ${low ? `<div class="qi-row" data-open="fuel"><span>MPG down about ${low.pct}%</span><span class="qi-v warn">usually ${mpg(low.usual)}</span></div>` : ''}
           <div class="small faint">Last fill-up ${esc(lastFill.x.date ? fmtDate(lastFill.x.date) : '')}${lastFill.mi != null ? ` at ${lastFill.mi.toLocaleString()} mi` : ''}</div>`
         : '<div class="small faint">No fill-ups logged yet.</div>'}</div>
     </div>
@@ -65,7 +67,7 @@ export function leftQuick(el) {
         : '<div class="small faint">Pad thickness and tire tread over time. Nothing measured yet.</div>'}</div>
     </div>
     <div class="qi-card">
-      ${head('glovebox', 'glovebox', 'Glovebox')}
+      ${head('glovebox', 'glovebox', 'Glovebox', papersDue().length ? ` <span class="mt-count">${papersDue().some(r => r.s.st === 'overdue') ? 'expired' : 'expiring'}</span>` : '')}
       <div class="qi-b">${gloveCard(5)}</div>
     </div>
     <div class="qi-card">

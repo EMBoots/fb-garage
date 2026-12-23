@@ -218,6 +218,25 @@ def is_spare(s):
             and bool(s.get("place") or s.get("shelf") or s.get("loc")))
 
 
+def fitted_on(s, jobs):
+    """The day a part went on the car ("" = it hasn't): marked by hand, or linked to a finished job (`jobs` = { shopping id: date }, `_jobs`)
+    unless somebody put it away or decided otherwise. A copy of fittedOn in workspace.js: keep them in step."""
+    if s.get("fitted") or s.get("fitJob") is not None or not _loose(s):
+        return str(s.get("fitted") or "")
+    return jobs.get(s.get("id"), "")
+
+
+def _jobs(ws):
+    """{ shopping item id: date } of the parts linked to the car's finished jobs (`shop`), the newest entry first like the app"""
+    out = {}
+    for e in ws.get("history") or []:
+        if isinstance(e, dict) and e.get("status") == "done" and isinstance(e.get("shop"), list):
+            for i in e["shop"]:
+                if isinstance(i, str):
+                    out.setdefault(i, str(e.get("date") or e.get("created") or "")[:10])
+    return out
+
+
 def _loose(s):
     return isinstance(s, dict) and s.get("status") == "have" and s.get("kind") != "tool" and not s.get("fitted") \
         and not (s.get("place") or s.get("shelf") or s.get("loc"))
@@ -250,14 +269,16 @@ def parts_for(user):
     out = []
     for cid, (car, role) in cars.items():
         edit = role in ("owner", "edit")
+        jobs = _jobs(wss[cid])
         for s in wss[cid].get("shopping") or []:
             if not isinstance(s, dict) or not isinstance(s.get("id"), str):
                 continue
             if any(not isinstance(s.get(k) or [], list) for k in ("owners", "fits")) or not isinstance(s.get("place") or "", str):
                 continue   # saved before clean_workspace checked it: one odd record mustn't empty everyone's toolbox
             co = user in (s.get("owners") or [])
-            spare, loose = is_spare(s), _loose(s)
-            fitted = s.get("status") == "have" and s.get("kind") != "tool" and s.get("fitted") and str(s["fitted"]) >= cutoff
+            on = fitted_on(s, jobs) if s.get("status") == "have" and s.get("kind") != "tool" else ""
+            spare, loose = is_spare(s), _loose(s) and not on
+            fitted = on and on >= cutoff
             if spare:
                 if not (role or co or s.get("place") in mine):
                     continue
@@ -275,7 +296,7 @@ def parts_for(user):
                         fits.append({"car": c, "name": cars[c][0].get("name") or c, "why": "same part number"})
             out.append({**{k: s.get(k) for k in ("id", "name", "pn", "qty", "price", "img", "url", "part", "notes", "place", "bin", "owners", "buyer",
                                                  "fitted", "source", "updated")},
-                        "fitsIds": [c for c in s.get("fits") or [] if c in reach], "car": cid, "carName": car.get("name") or cid,
+                        "fitted": on, "fitsIds": [c for c in s.get("fits") or [] if c in reach], "car": cid, "carName": car.get("name") or cid,
                         "carOwner": car.get("owner"), "state": "spare" if spare else "loose" if loose else "fitted", "typed": s.get("loc") or "",
                         "can": "edit" if (edit or co) else "bin" if s.get("place") in mine else "view", "alsoFits": fits})
     return out
@@ -323,6 +344,7 @@ def patch_part(user, car_id, sid, fields):
             s["bin"] = b
         if "fitted" in fields:
             s["fitted"] = fields["fitted"] if isinstance(fields["fitted"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", fields["fitted"]) else ""
+            s["fitJob"] = ""   # decided by hand: a job it's linked to doesn't count any more
         if "fits" in fields:
             reach = {c for c in store.all_car_ids() if store.access(user, store.load_car(c))}
             keep = [c for c in s.get("fits") or [] if c not in reach]   # cars this person can't see stay as they were

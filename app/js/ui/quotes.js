@@ -6,6 +6,7 @@
 import { warrantyFor, warrantyOf } from './warranty.js';
 import { $, $$, canEdit, car, carParts, esc, fitText, fmtMoney, ic, manual, openTab, pname, toast, ws } from '../main.js';
 import { readDocument } from '../scan.js';
+import { milesOf, moneyOrNull } from '../num.js';
 import { rankParts } from '../parts.js';
 import { fmtDate, fmtMiles, openHistory } from './history.js';
 import { localDay } from './projects.js';
@@ -50,8 +51,8 @@ const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9/ ]+/g, ' ')
 const SIDES = [['cabin', 'engine'], ['front', 'rear'], ['cabin', 'intake']];
 const sides = (a, b) => SIDES.some(([x, y]) => { const has = (s, w) => new RegExp(`\\b${w}\\b`, 'i').test(s); return (has(a, x) && has(b, y) && !has(b, x)) || (has(a, y) && has(b, x) && !has(b, y)); });
 const overlap = (a, b) => { if (sides(a, b)) return 0; const B = new Set(words(b)); const A = words(a); return A.length ? A.filter(w => B.has(w) || B.has(w.replace(/s$/, ''))).length : 0; };
-const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')); return isNaN(n) ? null : n; };
-const odoNow = () => num(String(car.mileage || '').replace(/,/g, ''));
+const num = moneyOrNull;
+const odoNow = () => milesOf(car.mileage);
 
 // ---------------------------------------------------------------- reading an estimate into lines
 const TOTAL = /^\s*(sub ?total|total|tax|sales tax|grand total|balance|amount due|estimate total|parts total|labor total|discount|deposit|payment|paid)\b/i;
@@ -90,7 +91,7 @@ const partOf = (ln) => rankParts(carParts(), { text: ln.text }, pname, 1)[0] || 
 export function checkLine(ln, q) {
   const out = [];
   const pid = partOf(ln);
-  const odo = num(q.mileage) ?? odoNow();
+  const odo = milesOf(q.mileage) ?? odoNow();
   const when = q.date || localDay();
   const up = UPSELL.find(u => u.re.test(ln.text));
   if (up) out.push({ lv: up.kind === 'upsell' ? 'bad' : up.kind === 'fee' ? 'info' : 'warn', text: up.why, tag: { upsell: 'Common upsell', diy: 'Easy DIY', fee: 'Fee', interval: 'Check the interval' }[up.kind] });
@@ -110,7 +111,7 @@ export function checkLine(ln, q) {
     .filter(r => r.sc >= 2).sort((a, b) => b.e.date.localeCompare(a.e.date))[0];
   if (recent) {
     const e = recent.e, days = Math.round((new Date(when) - new Date(e.date)) / 864e5);
-    const mi = num(e.mileage) != null && odo != null ? odo - num(e.mileage) : null;
+    const mi = milesOf(e.mileage) != null && odo != null ? odo - milesOf(e.mileage) : null;
     const fresh = days < 365 || (mi != null && mi < 12000);
     out.push({ lv: fresh ? 'bad' : 'info', tag: fresh ? 'Done lately' : 'Done before', act: 'hist:' + e.id,
       text: `“${e.title}” was done ${fmtDate(e.date)}${e.mileage ? ' at ' + fmtMiles(e.mileage) : ''} (${days < 60 ? days + ' days' : Math.round(days / 30.4) + ' months'} ago${mi != null && mi >= 0 ? `, ${mi.toLocaleString()} mi` : ''})${e.who ? ' by ' + e.who : ''}.${fresh ? ' Ask why it needs doing again.' : ''}` });

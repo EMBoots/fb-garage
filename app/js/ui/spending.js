@@ -105,8 +105,8 @@ export async function renderSpending(el, t) {
       <table class="stable"><thead><tr><th>Date</th>${t.scope === 'all' ? '<th>Car</th>' : ''}<th>Type</th><th>What</th><th class="num">Amount</th>${nOwn ? '<th>Paid by</th>' : ''}</tr></thead><tbody>
       ${items.map(x => `<tr><td class="small">${esc(x.date)}</td>${t.scope === 'all' ? `<td class="small">${esc(x.car.name)}</td>` : ''}<td class="small">${esc(CAT[x.cat].label)}</td><td>${esc(x.what)}</td><td class="num">${fmtMoney(x.amount)}</td>${nOwn ? `<td class="small">${esc(x.by ? youOr(x.by) : '')}</td>` : ''}</tr>`).join('')}</tbody></table></details>
     <p class="small faint" style="margin-top:12px">Jobs count when they're done or in progress (planned ones don't). Parts, tools and supplies count from the shopping list once
-      they're ordered or in hand, on the day they were marked. A job's cost may already include parts you also put on the shopping list; if so they show
-      twice. Fuel comes from the fuel log.</p>`
+      they're ordered or in hand, on the day they were marked. Parts from the list that are linked to a job (<b>From your list</b> in the job's form) count once; if a job's cost
+      includes parts that aren't linked to it, link them so they don't count twice. Fuel comes from the fuel log.</p>`
     : '<p class="faint">Nothing spent yet in this view. Costs come from the service history, the shopping list (ordered / have) and the fuel log.</p>'}
   </div>`;
   $$('[data-scope]', el).forEach(b => b.onclick = () => { t.scope = b.dataset.scope; renderSpending(el, t); });

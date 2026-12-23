@@ -5,6 +5,7 @@ import { PARTS, LAYERS, PART_BY_ID, LAYER_BY_ID, partName } from './parts.js';
 import { TEMPLATES, templateInfo, templateOptions, tplKey, resolveAuto, CATALOG_INDEX } from './car.js';
 import { BODY, BRANDS, catalogModels } from './catalog.js';
 import { Toolbox } from './toolbox.js';
+import { milesOf, moneyOf } from './num.js';
 import { isDiag, kids, suspects, edge } from './diag.js';
 import { changePassword, manageAccounts, renderAccounts, signOut } from './ui/accounts.js';
 import { openNotify } from './ui/notify.js';
@@ -16,9 +17,12 @@ import { canBlackjack, openFun, renderFun, showClipperHelp, showPhoneHelp, showS
 import { BY, STATUS, fmtDate, fmtMiles, leftHistory, openHistory, partHistory, renderHistory } from './ui/history.js';
 import { SCHED_ST, dueText, openMaint, renderMaint, schedList } from './ui/maint.js';
 import { refreshGarageMode } from './ui/garagemode.js';
+import { odoWarn } from './ui/odo.js';
 import { openSpecs, renderSpecs, specsCard } from './ui/specs.js';
 import { openFuel, renderFuel } from './ui/fuel.js';
 import { renderSpending } from './ui/spending.js';
+import { openAllCars, renderAllCars } from './ui/allcars.js';
+import { openStoreRun, sendStoreRun } from './ui/storerun.js';
 import { renderCodes } from './ui/codes.js';
 import { leftQuick } from './ui/quick.js';
 import { canUpload, openManuals, toggleLemon } from './ui/manuals.js';
@@ -27,7 +31,7 @@ import { openPage, renderPage, renderSection } from './ui/pages.js';
 import { openShopping, renderShopping } from './ui/shopping.js';
 import { photoStrip } from './ui/photos.js';
 import { torqueOf, torquePanel } from './ui/torque.js';
-import { leftProjects, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk, stName } from './ui/projects.js';
+import { leftProjects, localDay, openProject, openProjects, overdue, pct, pjOrder, renderProject, renderProjects, rk, stName } from './ui/projects.js';
 import { checkTracking } from './ui/orders.js';
 import { RECALLS, loadRecalls, openRecallCount, openRecalls, recallKey, renderRecalls } from './ui/recalls.js';
 import { leftToolboxTree, openToolbox, renderToolbox } from './ui/toolbox.js';
@@ -83,7 +87,7 @@ function setTheme(t) {
   store.set('theme', t);
 }
 export function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
-export const money = (v) => { const n = parseFloat(String(v).replace(/[^0-9.]/g, '')); return isNaN(n) ? 0 : n; };
+export const money = moneyOf;
 export const fmtMoney = (n) => '$' + n.toFixed(2);
 export const timeAgo = (iso) => {
   const s = (Date.now() - new Date(iso)) / 1000;
@@ -360,7 +364,10 @@ async function boot() {
   const want = qs.get('car');
   await switchCar(garage.cars.some(c => c.id === want) ? want : (garage.active || garage.cars[0].id), { initial: true });
   if (qs.get('open') === 'maint') openMaint();
+  else if (qs.get('open') === 'glovebox') openGlovebox();
   if (dc) openNotify();
+  sendStoreRun();   // things ticked on a store run with no signal
+  window.addEventListener('online', sendStoreRun);
   setTimeout(wrappedNudge, 1500);   // Peeg Wrapped is out (December / January from 2027): say so once
   setInterval(pullInbox, 5000);
   window.addEventListener('focus', pullInbox);
@@ -466,12 +473,12 @@ export async function switchCar(id, { initial = false } = {}) {
   setTimeout(() => viewer.view('iso'), initial ? 80 : 0);
   state.part = null;
   // tabs are remembered per car
-  aside.clear(); shown = null;
+  aside.clear(); shown = null; closed.length = 0;
   state.tabs = [{ id: 'garage', type: 'garage', title: '3D Garage' }];
   const saved = store.get('tabs:' + car.id, null);
   state.active = 'garage';
   if (saved?.tabs) {
-    for (const t of saved.tabs) if (t.type !== 'garage' && validTab(t)) state.tabs.push(t);
+    for (const t of saved.tabs) if (t.type !== 'garage' && validTab(t)) state.tabs.push(t.type === 'shopping' ? { ...t, q: '', show: '' } : t);   // a find left in the list would hide things
     if (state.tabs.some(t => t.id === saved.active)) state.active = saved.active;
   }
   $('#carname').textContent = car.name + (car.nickname ? ` “${car.nickname}”` : '');
@@ -489,10 +496,10 @@ export async function switchCar(id, { initial = false } = {}) {
 
 /** a fill-up, Undo or Mark done from Discord changes the odometer on the server: take it, or this tab's next car save would put the old one back */
 async function syncMileage() {
-  const c = car, n = (v) => parseInt(String(v ?? '').replace(/\D/g, ''), 10);
+  const c = car, n = milesOf;
   try {
     const s = await api('/api/cars/' + c.id);
-    if (c === car && !isNaN(n(s.mileage)) && n(s.mileage) !== n(car.mileage)) car.mileage = String(n(s.mileage));
+    if (c === car && n(s.mileage) != null && n(s.mileage) !== n(car.mileage)) car.mileage = String(n(s.mileage));
   } catch { /* offline: the next poll tries again */ }
 }
 /** re-draw what depends on the workspace; remote = someone else's save arrived (or a merge) */
@@ -537,7 +544,7 @@ function validTab(t) {
   if (t.type === 'checklist') return !!ws.checklist(t.cid);
   if (t.type === 'page') return manual.keys.includes(t.m);
   if (t.type === 'project') return !!ws.project(t.pid);
-  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'glovebox', 'quotes', 'wear'].includes(t.type);
+  return ['shopping', 'history', 'projects', 'toolbox', 'ckboard', 'fun', 'accounts', 'maint', 'recalls', 'specs', 'fuel', 'spend', 'codes', 'glovebox', 'quotes', 'wear', 'cars'].includes(t.type);
 }
 export function carChanged({ model = false } = {}) {
   if (!canEdit()) { toast(`View only: changes to ${car.name} aren't saved`); return; }
@@ -876,6 +883,8 @@ function openMenu(name, anchor) {
       { h: 'Cars in garage' },
       ...garage.cars.map(c => ({ label: `<span class="swatch" style="background:${esc(c.paint?.body || '#888')}"></span>${esc(c.name)}${c.nickname ? ` <span class="faint">“${esc(c.nickname)}”</span>` : ''}${c.role !== 'owner' ? ` <span class="faint">${esc(ownerLabel(c).slice(3))}</span>` : ''}`, check: c.id === car?.id, go: () => switchCar(c.id) })),
       { sep: 1 },
+      ...(garage.cars.length > 1 ? [{ label: 'All cars at once', go: openAllCars }] : []),
+      ...(garage.cars.length ? [{ label: 'Store run', go: () => openStoreRun() }] : []),
       { label: 'Add car…', go: openAddCar },
       { label: 'Import a car from a Peeg zip…', go: () => import('./ui/handover.js').then(m => m.importCar()) },
       { label: 'Car settings', go: () => setProp('car', true) },
@@ -914,6 +923,9 @@ function openMenu(name, anchor) {
       { label: 'Note pins', check: state.ov.pins, go: () => setOverlay('pins', !state.ov.pins) },
       { label: 'Floor grid', check: state.ov.grid, go: () => setOverlay('grid', !state.ov.grid) },
       { sep: 1 },
+      ...(state.tabs.length > 2 ? [{ label: 'Close other tabs', go: () => closeTabs(x => x.id !== state.active) }] : []),
+      ...reopenItem(),
+      ...(state.tabs.length > 2 || reopenable().length ? [{ sep: 1 }] : []),
       { label: 'Light theme', check: theme() === 'light', go: () => setTheme(theme() === 'light' ? 'dark' : 'light') },
       { sep: 1 },
       { label: 'Front', sc: '1', go: () => goView('front') }, { label: 'Back', sc: 'Ctrl 1', go: () => goView('rear') },
@@ -932,6 +944,17 @@ function openMenu(name, anchor) {
       ...(canBlackjack() ? [{ sep: 1 }, { label: `Fun stuff`, go: openFun }] : []),
     ],
   }[name]();
+  drawMenu(items, name);
+  const r = anchor.getBoundingClientRect();
+  pop.style.top = (r.bottom + 2) + 'px';
+  pop.style.left = '0px';
+  pop.classList.remove('hidden');
+  const w = pop.offsetWidth;   // open to the left when it would run off the right edge
+  pop.style.left = Math.max(4, r.left + w > innerWidth - 4 ? Math.min(r.right, innerWidth - 4) - w : r.left) + 'px';
+  anchor.classList?.add('open');
+}
+function drawMenu(items, name) {
+  const pop = $('#menupop');
   pop.innerHTML = '';
   pop.dataset.menu = name;
   for (const it of items) {
@@ -941,13 +964,16 @@ function openMenu(name, anchor) {
     el.onclick = () => { closeMenu(); it.go(); };
     pop.append(el);
   }
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = (r.bottom + 2) + 'px';
-  pop.style.left = '0px';
+}
+/** a menu at the pointer (right-click) */
+function menuAt(e, items, name) {
+  e.preventDefault();
+  closeMenu();
+  drawMenu(items, name);
+  const pop = $('#menupop');
   pop.classList.remove('hidden');
-  const w = pop.offsetWidth;   // open to the left when it would run off the right edge
-  pop.style.left = Math.max(4, r.left + w > innerWidth - 4 ? Math.min(r.right, innerWidth - 4) - w : r.left) + 'px';
-  anchor.classList?.add('open');
+  pop.style.left = Math.max(4, Math.min(e.clientX, innerWidth - pop.offsetWidth - 4)) + 'px';
+  pop.style.top = Math.max(4, Math.min(e.clientY + 2, innerHeight - pop.offsetHeight - 4)) + 'px';
 }
 
 // ================================================================ vertical tabs + left panel
@@ -1726,7 +1752,16 @@ function propsCar(sc) {
     const inp = $(`[data-k="${k}"]`, v);
     choiceField(inp, $(`[data-sel="${k}"]`, v), optionLabels(tplKey(car), car.year, kind), () => inp.dispatchEvent(new Event('input')));
   });
-  $$('input', v).forEach(inp => inp.oninput = debounce(() => {
+  // the odometer is saved when you leave the box, and a reading that can't be right asks first (like the Maintenance page)
+  const mi = $('[data-k="mileage"]', v);
+  mi.onchange = () => {
+    const n = milesOf(mi.value), warn = n != null && n !== milesOf(car.mileage) && odoWarn(n, localDay());
+    if (warn && !confirm(warn)) { mi.value = car.mileage ?? ''; return; }
+    car.mileage = n == null ? '' : String(n);
+    mi.value = car.mileage;
+    carChanged();
+  };
+  $$('input:not([data-k="mileage"])', v).forEach(inp => inp.oninput = debounce(() => {
     const k = inp.dataset.k, before = car.template === 'auto' ? JSON.stringify(resolveAuto(car)) : '';
     car[k] = k === 'year' ? (+inp.value || inp.value) : inp.value;
     const autoMoved = car.template === 'auto' && JSON.stringify(resolveAuto(car)) !== before;   // Automatic now picks another model
@@ -1912,11 +1947,51 @@ export function openTab(t) {
 export function closeTab(id) {
   const i = state.tabs.findIndex(t => t.id === id);
   if (i <= 0) return;
+  remember([[i, state.tabs[i]]]);
   state.tabs.splice(i, 1);
   aside.delete(id);
   if (shown === id) shown = null;
   if (state.active === id) showTab(state.tabs[Math.max(0, i - 1)].id);
   else renderTabs();
+}
+// closed tabs of this car, for Reopen (right-click a tab, or View): each entry = the tabs closed in one go as [place, tab]
+const closed = [];
+function remember(list) { closed.push(list); if (closed.length > 20) closed.shift(); }
+/** close every tab `pred` picks (the 3D view stays) */
+function closeTabs(pred) {
+  const gone = state.tabs.map((t, i) => [i, t]).filter(([i, t]) => i > 0 && pred(t, i));
+  if (!gone.length) return;
+  remember(gone);
+  const ids = new Set(gone.map(([, t]) => t.id));
+  state.tabs = state.tabs.filter(t => !ids.has(t.id));
+  ids.forEach(id => aside.delete(id));
+  if (ids.has(shown)) shown = null;
+  if (ids.has(state.active)) showTab(state.tabs[state.tabs.length - 1].id); else renderTabs();
+  toast(`Closed ${gone.length} tab${gone.length === 1 ? '' : 's'}`, { label: 'Reopen', go: reopenTab });
+}
+const reopenable = () => closed.map(list => list.filter(([, t]) => validTab(t) || t.type === 'section').filter(([, t]) => !state.tabs.some(x => x.id === t.id))).filter(l => l.length);
+function reopenTab() {
+  const list = reopenable().pop();
+  if (!list) return;
+  while (closed.length && !closed.pop().some(([, t]) => list.some(([, x]) => x === t))) { /* tabs that can't come back any more */ }
+  for (const [i, t] of list) state.tabs.splice(Math.min(i, state.tabs.length), 0, t);
+  showTab(list[list.length - 1][1].id);
+}
+function reopenItem() {
+  const l = reopenable().pop();
+  return l ? [{ label: l.length > 1 ? `Reopen ${l.length} closed tabs` : `Reopen “${esc(tabInfo(l[0][1])[1])}”`, go: reopenTab }] : [];
+}
+function tabMenu(e, t) {
+  const i = t ? state.tabs.indexOf(t) : -1, n = state.tabs.length;
+  const items = [
+    ...(i > 0 ? [{ label: 'Close', go: () => closeTab(t.id) }] : []),
+    ...(t && n > (i > 0 ? 2 : 1) ? [{ label: i > 0 ? 'Close others' : 'Close all the others', go: () => { closeTabs(x => x !== t); showTab(t.id); } }] : []),
+    ...(i > 0 && i < n - 1 ? [{ label: 'Close the ones to the right', go: () => closeTabs((x, j) => j > i) }] : []),
+  ];
+  const re = reopenItem();
+  if (items.length && re.length) items.push({ sep: 1 });
+  items.push(...re);
+  if (items.length) menuAt(e, items, 'tab'); else e.preventDefault();
 }
 function persistTabs() { if (car) store.set('tabs:' + car.id, { tabs: state.tabs.filter(t => t.type !== 'section').map(({ node, ...t }) => t), active: state.active }); }
 function tabInfo(t) {
@@ -1937,6 +2012,7 @@ function tabInfo(t) {
   if (t.type === 'codes') return [I.code, 'Trouble codes'];
   if (t.type === 'glovebox') return [I.glovebox, 'Glovebox'];
   if (t.type === 'wear') return [I.ruler, 'Wear log'];
+  if (t.type === 'cars') return [I.car, 'All cars'];
   if (t.type === 'quotes') return [I.bs, 'Quote checker'];
   if (t.type === 'project') return [I.projects, ws.project(t.pid)?.title || 'Project'];
   if (t.type === 'garage') return [I.garage, '3D Viewport'];
@@ -1953,10 +2029,12 @@ export function renderTabs() {
     // middle click closes; stop the middle-button press first, or Chrome starts autoscroll on the scrollable bar and the click never comes
     el.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
     el.onauxclick = (e) => { if (e.button !== 1) return; e.preventDefault(); if (t.type !== 'garage') closeTab(t.id); };
+    el.oncontextmenu = (e) => { e.stopPropagation(); tabMenu(e, t); };
     const x = $('.x', el);
     if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
     bar.append(el);
   }
+  bar.oncontextmenu = (e) => tabMenu(e, null);
   // too many tabs to fit: the bar scrolls sideways (mouse wheel too) and keeps the open tab in view
   bar.onwheel = (e) => {
     if (bar.scrollWidth <= bar.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
@@ -2000,7 +2078,7 @@ export function renderDoc(t) {
   shown = t.id;
   el.scrollTop = 0;
   ({ page: renderPage, section: renderSection, note: renderNote, checklist: renderChecklist, shopping: renderShopping, toolbox: renderToolbox, history: renderHistory, projects: renderProjects, project: renderProject, ckboard: renderCkBoard, fun: renderFun, accounts: renderAccounts, maint: renderMaint, recalls: renderRecalls,
-    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes, wear: renderWear })[t.type](el, t);
+    specs: renderSpecs, fuel: renderFuel, spend: renderSpending, codes: renderCodes, glovebox: renderGlovebox, quotes: renderQuotes, wear: renderWear, cars: renderAllCars })[t.type](el, t);
 }
 
 // ================================================================ modal

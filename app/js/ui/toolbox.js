@@ -3,7 +3,7 @@
 // location cards over a board with one column per bin; a click puts a tool / part in the Properties panel (Details tab).
 // Tools live in their owner's toolbox.json (`loc`, `bin`); spare parts stay on their car's shopping list (`place`, `bin`, `fits`).
 import { Toolbox } from '../toolbox.js';
-import { cleanUrl, sourceOf } from '../workspace.js';
+import { cleanUrl, fittedOn, sourceOf } from '../workspace.js';
 import { $, $$, I, api, canEdit, car, closeModal, debounce, esc, extLink, fmtMoney, garage, h, ic, inspect, inspector, me, money, openModal, openTab, panel, renderDoc, renderLeft, state, toast, toolbox, ws, youOr } from '../main.js';
 import { fmtDate, openHistory } from './history.js';
 import { isLink, linkFields, lookupLink, partPicker } from './shopping.js';
@@ -45,10 +45,11 @@ function spares() {
   for (const s of ws.shopping) {
     if (s.status !== 'have' || s.kind === 'tool') continue;
     const sv = mine.get(s.id);
-    const st = s.fitted ? (s.fitted >= cutoff ? 'fitted' : null) : (s.place || s.shelf || s.loc) ? 'spare' : edit ? 'loose' : null;
+    const fitted = fittedOn(s, ws.history);
+    const st = fitted ? (fitted >= cutoff ? 'fitted' : null) : (s.place || s.shelf || s.loc) ? 'spare' : edit ? 'loose' : null;
     if (!st || (!edit && !sv)) continue;
     const fits = (s.fits || []).filter(c => c !== car.id && (garage?.cars || []).some(g => g.id === c));
-    out.push({ ...s, car: car.id, carName: car.name, carOwner: car.owner, state: st, can: edit ? 'edit' : sv?.can || 'view', fitsIds: fits,
+    out.push({ ...s, fitted, car: car.id, carName: car.name, carOwner: car.owner, state: st, can: edit ? 'edit' : sv?.can || 'view', fitsIds: fits,
       alsoFits: [...fits.map(c => ({ car: c, name: carName(c), why: 'marked' })), ...(sv?.alsoFits || []).filter(f => f.why !== 'marked' && !fits.includes(f.car))] });
   }
   return out;

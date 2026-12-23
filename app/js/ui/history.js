@@ -9,6 +9,7 @@ import { localDay, openProject } from './projects.js';
 import { setRecall } from './recalls.js';
 import { bumpMileage, odoBack, odoEdit, odoFields, odoWarn } from './odo.js';
 import { trashed } from './trash.js';
+import { milesOf } from '../num.js';
 import { itemAmount, jobMoney } from '../workspace.js';
 
 /** a cost as typed ("$64", "186.4") shown as money ("$64.00"); anything with words in it stays as typed */
@@ -31,7 +32,7 @@ function shopLine(e) {
 export const BY = { me: 'Me', shop: 'Shop', dealer: 'Dealer', 'previous-owner': 'Previous owner', other: 'Other' };
 export const KIND = { maintenance: 'Maintenance', repair: 'Repair', upgrade: 'Upgrade / mod', inspection: 'Inspection', project: 'Project', other: 'Other' };
 export const STATUS = { done: 'Done', 'in-progress': 'In progress', planned: 'Planned' };
-export const fmtMiles = (m) => { const n = parseInt(String(m).replace(/[^0-9]/g, ''), 10); return isNaN(n) ? '' : n.toLocaleString() + ' mi'; };
+export const fmtMiles = (m) => { const n = milesOf(m); return n == null ? '' : n.toLocaleString() + ' mi'; };
 export const fmtDate = (d) => { if (!d) return 'no date'; const [y, m, dd] = d.split('-'); return new Date(+y, (+m || 1) - 1, +dd || 1).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: dd ? 'numeric' : undefined }); };
 export const fmtStamp = (iso) => new Date(iso).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -184,7 +185,7 @@ function historyForm(e, { onSave, onCancel }) {
       ${carPeople().length ? `<label>Paid by${buyerSel(e.id || 'buyer' in e ? e.buyer || '' : e.by === 'previous-owner' ? '' : me.user, 'class="field" name="buyer"')}</label>` : ''}
     </div>
     <div class="hfull hlab">Parts<span class="chips" id="hparts"></span></div>
-    <div class="hfull hlab" title="Parts, tools and supplies from this car's shopping list that went into this job: their money is counted once in every total, not again with the job's cost">From your list<span class="chips" id="hshop"></span></div>
+    <div class="hfull hlab" title="Parts, tools and supplies from this car's shopping list that went into this job: their money is counted once in every total, not again with the job's cost. Once the job is done its parts are marked fitted">From your list<span class="chips" id="hshop"></span></div>
     <div class="hfull hshop-x" id="hshop-x"></div>
     ${ws.schedule.length ? `<div class="hfull hlab" title="Ticked items count as done on this date / mileage (Quick items › Maintenance schedule)">Counts as<span class="chips" id="hsched">${ws.schedule.map(x => `<label class="chip-x mt-chip"><input type="checkbox" value="${esc(x.id)}" ${(e.sched || []).includes(x.id) ? 'checked' : ''}> ${esc(x.title)}</label>`).join('')}</span></div>` : ''}
     <label class="hfull">Notes<textarea class="field" name="notes" data-size="h-notes" rows="3" placeholder="Parts used, torque specs, what you found, receipt / invoice #…">${esc(e.notes || '')}</textarea></label>
@@ -325,7 +326,7 @@ export function renderHistory(el, t) {
   const planned = all.filter(e => e.status === 'planned').reduce((a, e) => a + jobMoney(e, byId, seen).counted, 0);
   const paidBy = paid.flatMap(([e, m]) => [[e.buyer, m.extra], ...m.items.map(s => [s.buyer || '', itemAmount(s)])]);
   const mine = all.filter(e => e.by === 'me').length;
-  const miles = all.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
+  const miles = all.map(e => milesOf(e.mileage)).filter(n => n != null);
   el.innerHTML = `<div class="hist">
     <h1>Service history<span class="h-car"> · ${esc(car.name)}</span></h1>
     <div class="shop-summary">

@@ -10,6 +10,7 @@ import { safeUrl as workspaceSafeUrl } from '../workspace.js';
 import { $$, I, car, carParts, cleanHtml, esc, h, ic, manual, pname, state, toast, ws } from '../main.js';
 import { fileUrl, uploadFile } from './history.js';
 import { preparePhoto } from '../scan.js';
+import { milesOf } from '../num.js';
 import { fill, templates } from './templates.js';
 
 // ---------------------------------------------------------------- Markdown → HTML (editor and read-only views)
@@ -749,7 +750,7 @@ export function noteEditor(box, { body, editable, onChange, nav, placeholder = '
     { label: 'Link card or video', icon: 'embed', hint: 'Or paste a link on an empty line', words: 'bookmark embed youtube video url', run: () => askLink('embed') },
     { label: 'Link to a part, page or note', icon: 'wiki', hint: '[[', words: 'mention wiki part page note', run: () => { document.execCommand('insertText', false, '[['); wikiMenu(); } },
     { label: 'Today\'s date', icon: 'clock', words: 'date day now', run: () => document.execCommand('insertText', false, new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) + ' ') },
-    { label: 'Odometer', icon: 'gauge', hint: 'The car\'s mileage', words: 'miles mileage odometer', run: () => document.execCommand('insertText', false, car?.mileage ? `${Number(String(car.mileage).replace(/\D/g, '')).toLocaleString()} mi ` : '') },
+    { label: 'Odometer', icon: 'gauge', hint: 'The car\'s mileage', words: 'miles mileage odometer', run: () => document.execCommand('insertText', false, car?.mileage ? `${(milesOf(car.mileage) ?? 0).toLocaleString()} mi ` : '') },
   ];
   function slashMenu() {
     const s = sel();

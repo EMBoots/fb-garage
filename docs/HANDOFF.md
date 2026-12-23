@@ -292,6 +292,14 @@ by Peeg, `libs.py`). No build step.
     or car name breaking other people's toolbox / car list, calendar feed lines added by a car's editor and a date that broke the feed,
     `/lib/` keeping any Google font a stranger asked for, no limit on guessing the current password, a damaged import leaving half a car,
     an unescaped part id on the history page, an impossible date stopping the Maintenance page (§6 Security headers and limits).
+57. **"Find some more small improvements alongside a few more features … it's just polish and tweaking"** (Dec 2026; the owner took all seven
+    fixes and five of six features: **lent-out tools were turned down**). Fixes: typed money and mileage are read by one rule (`$40-60` was
+    counted as $4,060), the odometer boxes on the Maintenance page and the Car tab ask about typos, Shopping and Maintenance fit with both
+    side panels open, a part linked to a finished job counts as fitted, the shopping list starts higher (find box; the store search folds
+    away), Close others / Reopen for tabs, wording. Features: **All cars at once**, **expiry dates** in the Glovebox (page, Discord,
+    calendar), **rough dates** for mileage items ("around May"), **Store run**, **fuel charts** with an MPG heads-up. Found on the way: a
+    shopping item's quantity went into the page unescaped (the CSP stopped it from running), and an unreadable date on a job stopped the app
+    from starting (§2, §5, §6, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -406,7 +414,12 @@ by Peeg, `libs.py`). No build step.
 | **Mileage check-in on Discord** (request 55): asks a car's owner for the odometer after a month without a change | done against the stand-in (unit tests; the dialog's checkbox); **not yet against the real Discord** |
 | **Text boxes + phone layout, second pass** (request 56): boxes fit their text, dragged heights kept, half-typed forms kept over a tab switch; phone cards, chip rows, fields | done (scratch server, 375 px, desktop with both panels). **Not yet on a real phone** |
 | **Pen test** (request 56) | done: 570 checks, 0 open; repeat after changes to auth, sharing, imports or public addresses (§13) |
-| Automated tests | `tests/` (146, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
+| **All cars at once** (request 57, tab `cars`): per car what's due, to buy, on the way and in progress; click through to the car | done (scratch server, both panels, light theme, 375 px) |
+| **Expiry dates** (request 57): Glovebox entries with a date: due strip, badges, Discord reminder with Renewed, calendar feed | done (unit tests against the stand-in Discord; scratch server). **Not yet on the real Discord** |
+| **Rough dates** (request 57): "in 3,000 mi (around May)" from how much the car is driven; Maintenance, Discord, calendar feed | done (unit tests, scratch server) |
+| **Store run** (request 57): full-screen list of what's to buy on every car, by store; tick, price paid, works without a signal | done (scratch server, 375 px, failed requests → sent later). **Not yet on a real phone in a store** |
+| **Fuel charts** (request 57): MPG per tank with the usual line, gas price; a note when the last two tanks are 15 % or more down | done (scratch server, both themes, 375 px) |
+| Automated tests | `tests/` (163, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
 
@@ -477,6 +490,7 @@ track.py                  live package status for RockAuto orders: UPS / FedEx A
 libs.py                   the browser libraries and fonts under /lib/: fetched once from jsDelivr / Google Fonts, kept in data/libs/
 calfeed.py                the calendar feed: a private .ics link per person (data/calendars.json)
 carshare.py               hand a car over: export a car as a zip, import such a zip as a new car
+overview.py               All cars at once and Store run: what's due / to buy / on the way / in progress on every car you can open
 start_test.bat            owner's launcher: opens browser, runs server.py, pauses
 Dockerfile, docker-compose.yml, .dockerignore   container image + stack (app + cloudflared)
 .github/workflows/docker.yml                    builds ghcr.io/emboots/fb-garage on every push to main
@@ -494,6 +508,7 @@ docs/brand/               the owner's original Peeg artwork (1024 px)
 app/js/theme.js           applies the saved light/dark theme before first paint
 app/css/style.css         Blender-like theme (all styling)
 app/js/ui/*.js            UI modules split out of main.js (owner request 38; §7 Module map), plus the request 38 pages
+app/js/num.js             the one place typed money and mileage are read (store.money_of / miles_of are the Python copies)
 app/js/obd.js             trouble codes: OBD-II ranges, GM OBD-I codes, causes in check order, codeTree() for troubleshooting charts
 app/js/main.js            UI core: boot, chrome, outliner, properties, tabs, post-its, gizmo, shared helpers (esc, ic, toast, modals, part names)
 app/js/viewer.js          Three.js viewport: scene, picking, layers, x-ray, explode, paint, camera views, gizmo math
@@ -884,6 +899,23 @@ MB), note pictures pointed at the new car id, then `put_workspace` (so history /
 else shared words after `lineWords` spells receipt shorthand out. Things already in hand only match by name when bought close to the date.
 `coreOf(s)` still reads the older `+ $40.00 core charge` note. **Odometer rule** (`odoWarn`, `notify.odo_jump`): more than 3,000 mi + 150 a
 day since the last dated reading (100 days when there's none) above it, or below an earlier one.
+**Request 57 additions:**
+```json
+  glovebox: + "expires": "YYYY-MM-DD" (any entry; kinds registration and inspection are new)
+  shopping items: + "fitJob": history id (the finished job that marked it fitted; "" once somebody changed `fitted` by hand)
+```
+**Typed numbers**: `moneyOf` / `milesOf` (num.js) and `store.money_of` / `miles_of` take the **first** number in the text (`$40-60` = 40,
+`$89 (was $120)` = 89, `142,850.5` = 142850). Nothing else parses money or mileage.
+**Fitted**: `fittedOn(s, history)` (workspace.js) = `locations.fitted_on`: the item's own `fitted`, else the date of a *done* job it's
+linked to (unless `fitJob` is "" = decided by hand). `_fitLinked(was, job)` writes it when a job is saved, deleted or restored.
+**Expiry** (`paperStatus` in ui/glovebox.js = `notify.paper_status`): overdue when past, soon within 30 days. They go through the same Discord
+code as maintenance (`notify._items` = `_sched` + `papers`; ids in the same `watch` lists); **Renewed** opens a form for the new date
+(`renew`), and a message never holds the entry's value. Calendar kind `papers`; `known` in calendars.json = the kinds that existed when the
+person last picked, so a new kind starts on.
+**Rough dates** (`roughDate` / `milesPerDay` in ui/odo.js = `notify.rough_date` / `pace`): miles left ÷ miles a day over about the last year
+(≥ 30 days of readings), from the day of the current reading; nothing beyond `ROUGH_MAX` (1095 days). Only shown, never used for due / overdue.
+**Store run without a signal**: ticks wait in localStorage `garage:storerun:<user>` and go out at the next start or `online` event
+(`sendStoreRun`). For the car that's open they go through `ws.updateShop` like any other edit.
 The quote checks themselves aren't stored: `checkLine(line, quote)` works them out on every draw (§7).
 **Peeg Wrapped** (`wrapped.py`) stores nothing: `compute(user, year, tz)` reads the workspaces of `store.cars_for(user)` and their
 `activity.json`. Jobs (`history` done, dated in the year), projects (`finished`), notes / checklists (`created`), troubleshooting causes
@@ -1132,6 +1164,8 @@ Who changed what (above, under the workspace).
 | GET | `/m/<manualKey>/<path>` | raw files of an extracted manual (images, original pages) |
 | GET | `/data/tree.json` | manual trees |
 | GET | `/api/me` | `{ user, admin, perms: [...], login, wrapped }` (`wrapped` = the year whose Peeg Wrapped is out, else null) |
+| GET | `/api/overview` | every car you can open: `{ cars: [{ id, name, nickname, role, mileage, due, buy, est, way, projects, jobs }] }` (`overview.view`) |
+| POST | `/api/storerun/<car>/<itemId>` | edit: tick an item bought (or back to need), with the price paid (`overview.tick`) |
 | GET | `/api/wrapped?year=&tz=&preview=` | Peeg Wrapped for you (`wrapped.compute`); 403 unless that year is out (`preview=1`: admins, any year) |
 | GET | `/api/manuals` | registry labels `{ key: { label, short, name } }`; `name` = the LEMON folder name (last part of `dir`), used to match manuals to cars |
 | GET | `/api/health` | public `{ ok: true }` (Docker health check) |
@@ -1278,7 +1312,7 @@ signature). Directory listings are disabled; manual files under `/m/` are protec
 codes, finder, fuel, fun, garagemode, history, jobsheet, maint, manuals, notes, noteeditor (the note page's editor, request 53), pages (manual reader), photos, projects, recalls, records,
 shelf, shopping (shopping page + `partPicker` + pasted links + clipper), orders (RockAuto orders, request 52), specs, spending, toolbox, tracking (Package tracking dialog), trash, troubleshoot;
 request 54: calendar, handover, notehistory, receipts, templates, torque;
-request 55: match, cores, warranty, odo, wear. The function names
+request 55: match, cores, warranty, odo, wear; request 57: allcars, storerun, fuelchart. The function names
 in the list below are unchanged; `grep -n "function name" app/js` finds them.
 - **Imports are circular** (ui modules import from `../main.js`, main.js imports them back). That works for ES modules as long as no module
   *uses* another module's bindings at load time: only inside functions. Top-level `const X = otherModuleThing` breaks.
@@ -1421,6 +1455,11 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   `openCare(id)` (the shield dialog), `careNote` / `warrantyWarn` (list), `warrantyPanel` (Part tab), `warrantyFor(text)` (quote checker).
   `ui/odo.js`: `odoWarn`, `odoFields`, `bumpMileage`, `odoBack`, `odoRestored`, `milesPerDay`. `ui/wear.js`: `openWear`, `cornerOf` (straight line
   from the first to the last measurement of a set), `wearList`, `wearPanel`. `refreshAfterChange` redraws `#i-wear` / `#i-warranty`.
+- **Request 57 UI:** `ui/allcars.js` `openAllCars` (classes `.ovc…`), `ui/storerun.js` `openStoreRun` (overlay `.gm.sr`), `ui/fuelchart.js`
+  `chartsHtml(rows)` + `drawCharts` (SVG, `--chart`, crosshair + arrow keys; the fill-up table is the table view), `mpgDrop` (`usualOf`
+  is the usual MPG for both the note and the dashed line). A plain `svg {}` rule sizes every icon to 14 px: any other SVG needs its own
+  width / height. main.js tabs: right-click → `tabMenu`, `closeTabs`, `reopenTab` (the `closed` stack, View menu). shopping.js `t.q` =
+  the find box (not kept over a reload, cleared when an item is added), `.show-find` = the store search is open.
 - Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
 - Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` from `edge()`; `.dg-a`
   line labels carry `data-line="parent:child"` and pick (test) / tick (action); group rows `[data-sub="group:check"]` with OK / Bad), side

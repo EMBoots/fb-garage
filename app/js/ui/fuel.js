@@ -1,12 +1,14 @@
 // fuel: fuel and mileage log (owner request 38). ws.fuel = [{ id, date, mileage, gallons, cost (total $), full, station, notes, by }].
 // MPG is worked out between full tanks: miles since the previous full fill-up / gallons put in since then (partial fills included).
 // Every fill-up raises the car's odometer (car.mileage) when it's higher.
-import { $, $$, canEdit, car, carPeople, closeModal, esc, fmtMoney, money, openModal, openTab, toast, ws, youOr } from '../main.js';
+import { $, $$, canEdit, car, carPeople, closeModal, esc, fmtMoney, ic, money, openModal, openTab, toast, ws, youOr } from '../main.js';
+import { milesOf, moneyOrNull } from '../num.js';
+import { chartsHtml, drawCharts, mpgDrop } from './fuelchart.js';
 import { fmtDate } from './history.js';
 import { bumpMileage, odoBack, odoEdit, odoFields, odoWarn } from './odo.js';
 import { trashed } from './trash.js';
 
-const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, '')); return isNaN(n) ? null : n; };
+const num = moneyOrNull, miles = milesOf;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const f1 = (n) => (n == null ? '' : n.toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 }));
 
@@ -17,7 +19,7 @@ export function fuelRows() {
   const list = ws.fuelSorted();
   let lastFull = null, galSince = 0, prev = null;
   return list.map((x) => {
-    const mi = num(x.mileage), gal = num(x.gallons), cost = money(x.cost);
+    const mi = miles(x.mileage), gal = num(x.gallons), cost = money(x.cost);
     const r = { x, mi, gal, cost, miles: prev?.mi != null && mi != null ? mi - prev.mi : null, mpg: null, ppg: gal ? cost / gal : null };
     galSince += gal || 0;
     if (x.full) {
@@ -46,7 +48,7 @@ export function fuelStats(rows = fuelRows()) {
 }
 
 function fillForm(x = {}) {
-  const odo = x.mileage ?? (num(car.mileage) != null ? String(num(car.mileage)) : '');
+  const odo = x.mileage ?? (miles(car.mileage) != null ? String(miles(car.mileage)) : '');
   return `<form class="hform fu-form" autocomplete="off"><div class="hgrid">
     <label>Date<input class="field" type="date" name="date" value="${esc(x.date || today())}"></label>
     <label>Odometer (mi)<input class="field" name="mileage" inputmode="numeric" required value="${esc(odo)}" placeholder="e.g. 142,530"></label>
@@ -73,7 +75,7 @@ function bindCalc(f) {
 }
 function readForm(f) {
   const c = num(f.cost.value);
-  return { date: f.date.value, mileage: String(num(f.mileage.value) ?? ''), gallons: String(num(f.gallons.value) ?? ''), cost: c != null ? fmtMoney(c) : '',
+  return { date: f.date.value, mileage: String(miles(f.mileage.value) ?? ''), gallons: String(num(f.gallons.value) ?? ''), cost: c != null ? fmtMoney(c) : '',
     full: f.full.checked, station: f.station.value.trim(), notes: f.notes.value.trim() };
 }
 function editFill(x, after) {
@@ -92,7 +94,7 @@ function editFill(x, after) {
 }
 
 export function renderFuel(el, t) {
-  const rows = fuelRows(), st = fuelStats(rows), ro = !canEdit(), shared = carPeople().length > 0;
+  const rows = fuelRows(), st = fuelStats(rows), low = mpgDrop(rows), ro = !canEdit(), shared = carPeople().length > 0;
   const year = String(new Date().getFullYear());
   const thisYear = rows.filter(r => (r.x.date || '').startsWith(year)).reduce((s, r) => s + r.cost, 0);
   el.innerHTML = `<div class="hist fuel">
@@ -103,9 +105,11 @@ export function renderFuel(el, t) {
       <div class="stat"><b>${st.cpm != null ? '$' + st.cpm.toFixed(3) : '—'}</b><span>fuel cost per mile</span></div>
       <div class="stat"><b>${st.miles ? st.miles.toLocaleString() : '—'}</b><span>miles logged</span></div>
       <div class="stat"><b>${fmtMoney(thisYear)}</b><span>on fuel in ${year}</span></div>
-      <div class="stat"><b>${num(car.mileage) != null ? num(car.mileage).toLocaleString() : '—'}</b><span>odometer</span></div>
+      <div class="stat"><b>${miles(car.mileage) != null ? miles(car.mileage).toLocaleString() : '—'}</b><span>odometer</span></div>
     </div>
     ${ro ? '' : `<details class="fu-add" ${rows.length ? '' : 'open'}><summary class="btn primary sm">+ Log a fill-up</summary>${fillForm()}</details>`}
+    ${low ? `<div class="gb-due">${ic('fuel')}<span><b>MPG is down about ${low.pct}%.</b> The last two tanks averaged ${f1(low.now)}, and ${f1(low.usual)} is usual for this car. Towing, short trips and cold weather do that; if it's none of those, check tire pressure, the air filter, a dragging brake and the check-engine light.</span></div>` : ''}
+    ${chartsHtml(rows)}
     ${rows.length ? `<div class="tbl-wrap"><table class="stable fu-table"><thead><tr><th>Date</th><th>Odometer</th><th>Miles</th><th>Gallons</th><th>$/gal</th><th>Cost</th><th>MPG</th><th>Notes</th>${shared ? '<th>By</th>' : ''}<th></th></tr></thead><tbody>
       ${[...rows].reverse().map(r => `<tr data-id="${esc(r.x.id)}">
         <td class="name">${esc(fmtDate(r.x.date))}</td><td data-l="Odometer">${r.mi != null ? esc(r.mi.toLocaleString()) : ''}</td><td class="faint" data-l="Miles">${r.miles != null ? esc(r.miles.toLocaleString()) : ''}</td>
@@ -118,6 +122,7 @@ export function renderFuel(el, t) {
     <p class="small faint">MPG shows on full tanks after the first one. A partial fill counts toward the next full tank. Fuel cost per mile = what you paid after the first fill-up / miles since it.</p>`
     : '<p class="faint">No fill-ups yet. Log each one with the odometer reading: after two full tanks you get MPG and cost per mile, and the car’s odometer stays current.</p>'}
   </div>`;
+  drawCharts(el, rows);
   const redraw = () => renderFuel(el, t);
   const f = $('.fu-form', el);
   if (f) {

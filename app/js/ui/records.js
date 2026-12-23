@@ -3,6 +3,7 @@
 import { $, car, closeModal, esc, fmtMoney, ic, money, openModal, pname, toast, ws } from '../main.js';
 import { BY, KIND, STATUS, fileUrl, fmtDate, jobCostText } from './history.js';
 import { jobMoney } from '../workspace.js';
+import { milesOf } from '../num.js';
 import { specRows } from './specs.js';
 
 const R_CSS = `body{font:12.5px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:860px;margin:18px auto;padding:0 14px}
@@ -56,12 +57,12 @@ export function serviceRecordHtml(opt) {
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''));
   const byId = new Map(ws.shopping.map(s => [s.id, s])), seen = new Set();   // shopping-list items in a job count once
   const spent = jobs.filter(e => e.status !== 'planned' && !e.refs?.projectSummary).reduce((s, e) => s + jobMoney(e, byId, seen).counted, 0);
-  const miles = jobs.map(e => parseInt(String(e.mileage).replace(/\D/g, ''), 10)).filter(n => !isNaN(n));
+  const miles = jobs.map(e => milesOf(e.mileage)).filter(n => n != null);
   const name = [car.year, car.make, car.model, car.trim].filter(Boolean).join(' ');
   const who = (e) => [e.by === 'me' ? 'Owner' : BY[e.by] || e.by, e.who].filter(Boolean).join(': ');   // "Me" means nothing to a buyer
   const rows = jobs.map(e => {
     const det = opt.notes ? [(e.parts || []).length ? 'Parts: ' + e.parts.map(pname).join(', ') : '', (e.notes || '').trim().slice(0, 900)].filter(Boolean).join('\n') : '';
-    return `<tr class="job"><td style="white-space:nowrap">${esc(e.date ? fmtDate(e.date) : '—')}</td><td class="num">${esc(e.mileage ? Number(String(e.mileage).replace(/\D/g, '')).toLocaleString() : '')}</td>
+    return `<tr class="job"><td style="white-space:nowrap">${esc(e.date ? fmtDate(e.date) : '—')}</td><td class="num">${esc(e.mileage ? (milesOf(e.mileage) ?? 0).toLocaleString() : '')}</td>
       <td><b>${esc(e.title || '(untitled job)')}</b><span class="tag">${esc(KIND[e.kind] || e.kind || '')}</span>${e.status !== 'done' ? `<span class="tag">${esc(STATUS[e.status] || e.status)}</span>` : ''}
         ${det ? `<div class="det">${esc(det)}</div>` : ''}${(e.docs || []).length ? `<div class="det">${e.docs.length} file${e.docs.length === 1 ? '' : 's'} attached</div>` : ''}</td>
       <td>${esc(who(e))}</td>${opt.cost ? `<td class="num">${esc(jobCostText(e))}</td>` : ''}</tr>`;
@@ -75,7 +76,7 @@ export function serviceRecordHtml(opt) {
     <div class="facts">
       ${opt.vin && car.vin ? `<div><b>VIN</b><span class="mono">${esc(car.vin)}</span></div>` : ''}
       ${car.engine ? `<div><b>Engine</b>${esc(car.engine)}</div>` : ''}${car.trans ? `<div><b>Transmission</b>${esc(car.trans)}</div>` : ''}
-      ${car.mileage ? `<div><b>Odometer</b>${esc(Number(String(car.mileage).replace(/\D/g, '')).toLocaleString())} mi</div>` : ''}
+      ${car.mileage ? `<div><b>Odometer</b>${esc((milesOf(car.mileage) ?? 0).toLocaleString())} mi</div>` : ''}
       <div><b>Jobs</b>${jobs.length}${jobs.length ? ` · ${esc(fmtDate(jobs[0].date))} – ${esc(fmtDate(jobs[jobs.length - 1].date))}` : ''}</div>
       ${miles.length > 1 ? `<div><b>Mileage covered</b>${Math.min(...miles).toLocaleString()} – ${Math.max(...miles).toLocaleString()} mi</div>` : ''}
       ${opt.cost ? `<div><b>Spent on these jobs</b>${fmtMoney(spent)}</div>` : ''}

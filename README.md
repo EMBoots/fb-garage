@@ -185,6 +185,10 @@ Jobs done on the car by you, shops, dealers or previous owners, with date, milea
   opens). The left panel's filter and the top search box (Ctrl+K) search scanned text too.
 
 ## Shopping
+- **Find on this list…** (the box above the list) narrows it as you type. **Find in stores** opens the store search and the clipper.
+- **Store run** (also in the Garage menu): everything you still have to buy on all your cars, big enough to use in the aisle, grouped by store.
+  Tick things as they go in the cart and type what you paid; they turn into Have it. It keeps working without a signal and sends the ticks
+  once you're back online.
 - **RockAuto** results load inside the app for the selected car.
 - **Paste a product link** into the Find box or the add form's link field and the rest fills in. A RockAuto part page gives the name, brand,
   part number, price, picture, specs and part type, and suggests which part of the car it's for. A RockAuto or PartsGeek catalog page lets
@@ -353,6 +357,13 @@ MPG, and carries the car buttons again so the newest message always has them. **
 puts the odometer back. An odometer lower than the last fill-up is refused (log that one in Peeg). The bot keeps the thread open, so it
 doesn't disappear after a quiet week. Only cars you can edit get a button.
 
+When an item goes by miles, Peeg also guesses **about when** that is from how much you drive ("in 3,000 mi (around May)"), here, on Discord and in
+the calendar feed.
+
+## All cars at once
+**Garage › All cars at once** puts every car you can open on one page: what's overdue or due soon, what's still to buy, what's on the way and
+which projects and jobs are going. Click a line to open it on that car.
+
 ## Safety recalls
 **Quick items › Safety recalls** (or Car settings › Safety recalls) asks NHTSA for the recalls on the car's year, make and model and lists each
 campaign: the part of the car it's about, the risk, the fix, and warnings like *Don't drive* or *Park outside*. Mark each one **Fixed** or
@@ -405,6 +416,8 @@ garage mode and on the service record.
 station, full tank or not. MPG is worked out between full tanks (partial fills in between are counted in), with the overall MPG, the last
 tank, cost per mile and miles logged at the top. A fill-up with a higher odometer raises the car's mileage; a lower one, or one that's far too
 high (an extra or swapped digit), asks first, here and everywhere else you log a mileage. Deleting the entry that raised the mileage puts it back.
+Two charts show the **MPG of each tank** (with what's usual for the car) and the **gas price**. When the last two tanks are 15 % or more under the
+usual, Peeg says so and lists what to check.
 
 ## Wear log
 **Quick items › Wear log**: measure the brake pads (mm), tire tread (32nds) or rotors (mm) at each corner now and then. From the second
@@ -427,7 +440,7 @@ get the car with all of it. Nothing goes online: it's a file you hand over.
 
 ## Calendar feed
 **Your name › Calendar feed…** gives you a private link to add to Google Calendar, Apple Calendar or Outlook ("Subscribe" / "From URL").
-It holds maintenance due dates (overdue ones on today), winter / summer tire swaps, project target dates, planned jobs and package
+It holds maintenance due dates (overdue ones on today), paperwork that expires, winter / summer tire swaps, project target dates, planned jobs and package
 deliveries, for the cars you pick; your calendar app checks it again every few hours. Anyone with the link can see those dates: **Make a
 new link** stops the old one, **Turn off** stops it altogether.
 
@@ -454,7 +467,8 @@ car's manual has the final word.
 and **how-tos and resets** you only need once a year (oil life reset, tire pressure light, setting the clock, window auto-up relearn,
 HomeLink, where the spare and jack are…), written as steps. Click a **Common ones** button or **+ Add your own**. Codes can be **hidden on
 screen** (dots until you click Show; Copy copies it): that only hides it from someone looking over your shoulder, everyone the car is
-shared with can still open it. Each entry can have photos (the radio code card, the warranty booklet). Entries show up in the search box.
+shared with can still open it. **Expires** on an entry (registration, inspection, insurance, warranty…) makes Peeg warn you 30 days ahead: on the
+page, in Quick items, in the calendar feed and, with **Remind me on Discord**, there too (**Renewed** on the message sets the new date). Each entry can have photos (the radio code card, the warranty booklet). Entries show up in the search box.
 
 ## Quote checker (the dealership BS checker)
 **Quick items › Quote checker** (or Garage › Quote checker): paste a shop or dealer estimate, or **Scan a photo / PDF** of it, and **Check
