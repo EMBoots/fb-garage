@@ -126,12 +126,14 @@ export function renderSpecs(el, t) {
   if (fill) fill.onclick = async () => {
     SP.busy = true; redraw();
     let n = 0;
+    const id = car.id;
     try {
       for (const r of specRows()) {
+        if (car.id !== id) return;   // another car was opened: these answers aren't about it
         if (r.v || r.own) continue;
         const spec = SPEC_BY[r.k];
         const got = spec && await findValue(spec);
-        if (got) { SP.found[car.id + ':' + r.k] = got; n++; }
+        if (got && car.id === id) { SP.found[id + ':' + r.k] = got; n++; }
       }
     } finally { SP.busy = false; }
     if (el.isConnected) redraw();

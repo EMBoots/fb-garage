@@ -29,6 +29,8 @@ export class Toolbox extends EventTarget {
     this.rev = 0;
     this.saveTimer = null;
     this.loaded = false;
+    this.dirty = false;   // something here isn't on the server yet
+    window.addEventListener('online', () => { if (this.dirty) this.save(); });
   }
   async load() {
     try {
@@ -52,28 +54,51 @@ export class Toolbox extends EventTarget {
   }
   /** pick up changes made in another tab / device (called on window focus) */
   async refresh() {
-    if (this.saveTimer) return;
+    if (this.dirty) { if (!this.saveTimer) this.save(); return; }   // never load over changes that didn't get through
     try {
       const { rev, shared } = await fetch('/api/toolbox/rev').then(r => r.json());
       if (rev > this.rev || (shared && shared !== this.sharedSig)) {
-        this._adopt(await fetch('/api/toolbox').then(r => r.json()));
+        if (!await this._fetch()) return;
         await Promise.all([this.loadGroups(), this.loadLocations()]);
         this.sharedSig = shared || '';
         this.dispatchEvent(new CustomEvent('remote'));
       }
     } catch { /* offline */ }
   }
+  /** the server's copy, unless something was changed here meanwhile or it's an older one (the service worker's, on a slow connection) */
+  async _fetch() {
+    const r = await fetch('/api/toolbox');
+    if (!r.ok) return false;
+    const d = await r.json();
+    if (this.dirty || (d.rev || 0) < this.rev) return false;
+    this._adopt(d);
+    return true;
+  }
   changed() {
+    this.dirty = true;
+    this.edits = (this.edits || 0) + 1;
     this.dispatchEvent(new CustomEvent('change'));
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 500);
   }
+  /** one save at a time (like Workspace.save) */
   async save() {
+    while (this._saving) { await this._saving; if (!this.dirty) return; }
+    clearTimeout(this.saveTimer);
     this.saveTimer = null;
+    this._saving = this._save().finally(() => { this._saving = null; });
+    return this._saving;
+  }
+  async _save() {
+    const at = this.edits;
     try {
-      const r = await fetch('/api/toolbox', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: this.rev, doc: this.data }) });
+      let r;
+      try { r = await fetch('/api/toolbox', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rev: this.rev, doc: this.data }) }); }
+      catch { this.saveTimer ||= setTimeout(() => this.save(), 15000); throw new Error('no connection: your toolbox changes are sent when it\'s back (keep Peeg open)'); }
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
+      if (at !== this.edits) { if (!j.merged) this.rev = j.rev; return; }   // changed again meanwhile: the next save (its timer runs) sends or merges that
+      this.dirty = false;
       if (j.merged) { this._adopt(j.merged); this.dispatchEvent(new CustomEvent('remote')); } else this.rev = j.rev;
     } catch (e) {
       this.dispatchEvent(new CustomEvent('error', { detail: e.message }));
@@ -122,8 +147,8 @@ export class Toolbox extends EventTarget {
     catch (e) { this.dispatchEvent(new CustomEvent('error', { detail: e.message })); }
   }
   async _reload() {
-    if (this.saveTimer) { clearTimeout(this.saveTimer); await this.save(); }
-    this._adopt(await fetch('/api/toolbox').then(r => r.json()));
+    if (this.dirty) await this.save();
+    await this._fetch();
     await Promise.all([this.loadGroups(), this.loadLocations()]);
     this.dispatchEvent(new CustomEvent('remote'));
   }

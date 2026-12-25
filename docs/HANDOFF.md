@@ -300,6 +300,11 @@ by Peeg, `libs.py`). No build step.
     calendar), **rough dates** for mileage items ("around May"), **Store run**, **fuel charts** with an MPG heads-up. Found on the way: a
     shopping item's quantity went into the page unescaped (the CSP stopped it from running), and an unreadable date on a job stopped the app
     from starting (§2, §5, §6, §7).
+58. **"There needs to be a way to add photos to a project without being in a note. Ideally you'd be able to throw a little caption on it
+    too"**, then another round of bug fixing, and **blackjack that collects the hourly 100 by itself under 1,000** (Dec 2026) → a Photos
+    section on projects. The bugs worth knowing about: what was typed while a save was on its way was lost when the server had merged that
+    save; a page left open with the cursor in a box changed an old copy after somebody else's change arrived; toolbox changes made without a
+    connection were never sent; scans and photos went to the wrong car when another one was opened meanwhile (§5, §7).
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -419,7 +424,9 @@ by Peeg, `libs.py`). No build step.
 | **Rough dates** (request 57): "in 3,000 mi (around May)" from how much the car is driven; Maintenance, Discord, calendar feed | done (unit tests, scratch server) |
 | **Store run** (request 57): full-screen list of what's to buy on every car, by store; tick, price paid, works without a signal | done (scratch server, 375 px, failed requests → sent later). **Not yet on a real phone in a store** |
 | **Fuel charts** (request 57): MPG per tank with the usual line, gas price; a note when the last two tanks are 15 % or more down | done (scratch server, both themes, 375 px) |
-| Automated tests | `tests/` (163, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
+| **Project photos** (request 58): Photos on a project's page: add, drop or paste several, a caption under each, a count on the board card | done (scratch server, 375 px, light theme; canvas-made JPEGs) |
+| **Blackjack collects by itself** (request 58) every hour under 1,000 funnybucks, by hand from there | done (unit tests, scratch server) |
+| Automated tests | `tests/` (169, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
 
@@ -860,6 +867,7 @@ answer with `X-Peeg-Cache: 1` (from sw.js) → status `offline`. Car details (`s
   "quotes":   [{ "id", "title", "shop", "date", "mileage", "rate" ($/h, optional), "text" (the pasted / scanned estimate),
                  "lines": [{ "id", "text", "price": n|null, "hours": n|null, "decision": ""|"do"|"later"|"skip" }], "by", "created", "updated" }]
   photos: + "glove": entryId (a glovebox entry's photos; dropped with it when it leaves the trash)
+  photos: + "project": projectId (request 58; the same for a project; carshare.py sends them along only with the projects)
 ```
 **Request 54 additions:**
 ```json
@@ -916,6 +924,11 @@ person last picked, so a new kind starts on.
 (≥ 30 days of readings), from the day of the current reading; nothing beyond `ROUGH_MAX` (1095 days). Only shown, never used for due / overdue.
 **Store run without a signal**: ticks wait in localStorage `garage:storerun:<user>` and go out at the next start or `online` event
 (`sendStoreRun`). For the car that's open they go through `ws.updateShop` like any other edit.
+**Saving (request 58)**: one save at a time (`Workspace.save` / `Toolbox.save` wait for the one on its way). If something was edited while a
+save was away and the server merged it, the merged copy is **not** taken: ours stays with its old `rev`, and the next save merges again. A
+newer copy is written **into** the records that are already there (`into()` in workspace.js, rows matched by `id`), because open pages hold on
+to them (`c.items.push(…)` on a checklist): never replace `ws.data` or its records with new objects. A copy with a lower `rev` than ours is
+ignored (the service worker's, on a slow connection). `Toolbox.dirty` = something isn't on the server yet: nothing is loaded over it.
 The quote checks themselves aren't stored: `checkLine(line, quote)` works them out on every draw (§7).
 **Peeg Wrapped** (`wrapped.py`) stores nothing: `compute(user, year, tz)` reads the workspaces of `store.cars_for(user)` and their
 `activity.json`. Jobs (`history` done, dated in the year), projects (`finished`), notes / checklists (`created`), troubleshooting causes
@@ -965,6 +978,10 @@ share, except the saver, whose browser does it. Changing an item's buyer while i
 (`Workspace.updateShop`).
 
 ### Fun stuff: `data/users/<user>/fun.json` (`fun.py`, owner request 36)
+**The hourly 100 (request 58):** with less than `AUTO_BELOW` (1,000, a bet on the table counted in) it comes in by itself, from there on it's
+claimed by hand. No timer runs on the server: `_auto()` adds what came due whenever the file is read (`low` = since when they're under the
+line; hours before that don't count), and the answer's `collected` says how much that was. The page asks again when its countdown ends.
+
 `{ "balance": int, "lastClaim": epoch s, "stats": { hands, wins, losses, pushes, blackjacks, best }, "game": null | { "shoe": [card],
 "dealer": [card], "hands": [{ cards, bet, done, doubled?, split?, result?, win? }], "cur", "over", "net" } }`; a card is rank + suit
 (`"TS"` = ten of spades). Missing file = 1000 (`START`). Deleted with the account (`delete_user` removes `data/users/<user>/`).
@@ -1460,6 +1477,9 @@ CSS `.gb-*`, `.qc-*`, `.wr-*` (the Wrapped cards use fixed brand colours, `--bra
   is the usual MPG for both the note and the dashed line). A plain `svg {}` rule sizes every icon to 14 px: any other SVG needs its own
   width / height. main.js tabs: right-click → `tabMenu`, `closeTabs`, `reopenTab` (the `closed` stack, View menu). shopping.js `t.q` =
   the find box (not kept over a reload, cleared when an item is added), `.show-find` = the store search is open.
+- **Request 58 UI:** `photoGrid(where, { empty, onChange })` in ui/photos.js (cards with a caption box; the project page's `#pjphotos`), `photoDrop`,
+  `pastedPhotos`. Anything that uploads takes the car's id **before** the first `await` (`uploadFile(blob, name, carId)`): another car may be
+  open when it's done. The same goes for anything slow that ends in drawing a page: check `state.active` and `car.id` first.
 - Checklists: `openChecklist`, `renderChecklist` (hands `kind: 'diag'` to `renderDiag`), `ckSum` (progress text / % of either kind).
 - Troubleshooting: `renderDiag(el, t, c)`: flowchart (nested `ul.dg-root` / `li`, CSS connectors; `li.on` / `.off` from `edge()`; `.dg-a`
   line labels carry `data-line="parent:child"` and pick (test) / tick (action); group rows `[data-sub="group:check"]` with OK / Bad), side
@@ -1950,7 +1970,7 @@ programs (Summit on impact.com; Harbor Freight reported on CJ or Impact) that ma
 ## 13. How to test
 **Automated** (owner request 37): `python -m unittest discover -s tests -v` (~15 s, stdlib only). `tests/_env.py` sets `GARAGE_DATA` /
 `GARAGE_MANUALS` to a temp folder and `GARAGE_BACKUPS=off` before importing anything; `fresh_data()` gives each test an empty data folder.
-`test_store.py` (accounts, roles, sharing, merge / tombstones / undelete, activity, fuel log + specs, invites), `test_fun.py` (hand values, claim, bets, 600
+`test_store.py` (accounts, roles, sharing, merge / tombstones / undelete, activity, fuel log + specs, invites), `test_fun.py` (hand values, claim, collecting by itself under 1,000, bets, 600
 random rounds where the balance change must equal `net`), `test_backup.py`, `test_server.py` (recall parser + fallback, fetch allow-list,
 and `Smoke`: a real `server.py` on a free port with `GARAGE_ADMIN_USER`: signed-out 401s, X-Garage check, CSP header, car + save +
 activity, invite flow). `.github/workflows/docker.yml` runs them first (job `test`, also on pull requests); `build` needs it.
@@ -1973,6 +1993,8 @@ view-only, moving the fuel channel.
 confirmation (overdue now / not logged yet / a draft item / All in one), nothing sent while reminders are off, Example (greyed-out
 buttons, no `sent` record, a draft), patch notes (only the newest the first time, then the new ones oldest first, the channel found by
 name, no channel → error + an hour's wait, Post it now, an admin's channel).
+`test_request58.py`: a project's photos in a hand-over, and `workspace.js` + `toolbox.js` run in Node against a stand-in server (typing while a
+save is merged, no connection, records keeping their identity).
 **Request 45 by hand:** a scratch server seeded with a car (history, schedule, shelf part, fuel, a finished project, a warranty) shared
 view-only with bob: Glovebox presets (a hidden radio code, Show, a how-to with steps), Quick items card; Quote checker with an 8-line
 dealer estimate (upsells, not due / done lately, the cabin filter not matched to the engine filter, Do / Skip, the totals, Log what I

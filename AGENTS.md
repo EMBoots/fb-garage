@@ -121,5 +121,8 @@ After a fresh clone the manuals aren't in git. Rebuild them from the LEMON zips 
   `miles_of` on the server), never `parseFloat` / a regex of your own. Keep in step: num.js ↔ store.py, `fittedOn` ↔ `locations.fitted_on`,
   `paperStatus` ↔ `notify.paper_status`, `roughDate` / `milesPerDay` ↔ `notify.rough_date` / `pace`, `pjCols` ↔ `overview.columns`.
   Numbers from a record go through `esc()` too (qty, miles): the API can store any text there.
+- **Request 58** (HANDOFF §5 Saving, §7): records in `ws.data` keep their identity when a newer copy comes in (`into()`): never swap `ws.data` or a
+  record for a new object. Take `car.id` before the first `await` of anything slow, and check it (and `state.active`) before drawing or
+  saving after it. Photos on a new kind of thing: `photoGrid` (ui/photos.js), then trash.js (files leave with it) and carshare.py `_subset`.
 - **Commits** are the owner's alone: no `Co-Authored-By` or other Claude lines in commit messages.
 - **Docs:** update `docs/HANDOFF.md` when you change architecture, data formats or decisions.

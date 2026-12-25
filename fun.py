@@ -1,7 +1,7 @@
 """Fun stuff: bot blackjack for play money ("funnybucks"; not real money, nothing can be bought or cashed out).
 
 Per account in data/users/<user>/fun.json (deleted with the account):
-  { "balance": int, "lastClaim": epoch seconds | 0, "stats": { hands, wins, losses, pushes, blackjacks, best },
+  { "balance": int, "lastClaim": epoch seconds | 0, "low": epoch seconds it went under AUTO_BELOW | None, "stats": { hands, wins, losses, pushes, blackjacks, best },
     "game": None | { "shoe": [card], "dealer": [card], "hands": [{ cards, bet, done, doubled, split, result, win }],
                      "cur": hand index, "over": bool, "net": int } }
 A card is "<rank><suit>" (rank A 2-9 T J Q K, suit S H D C). The whole round lives on the server so reloading or
@@ -10,6 +10,9 @@ calling the API by hand can't peek at the hole card or the next card.
 Rules: 6-deck shoe (reshuffled when fewer than 78 cards are left at a deal), dealer stands on soft 17, dealer peeks for
 blackjack with an ace or ten showing, blackjack pays 3:2 (rounded down), double on any first two cards (also after a
 split), split one pair once (split aces get one card each; 21 after a split is not a blackjack), no insurance or surrender.
+
+The hourly 100: claimed by hand with AUTO_BELOW funnybucks or more; under that it comes in by itself every hour (owner request 58), also
+while nobody is looking. Nothing runs for it: _auto() adds what's due whenever the file is read. Only hours spent under the line count.
 """
 import secrets
 import time
@@ -19,6 +22,7 @@ import store
 START = 1000
 CLAIM = 100
 CLAIM_EVERY = 3600
+AUTO_BELOW = 1000
 MAX_BET = 1_000_000
 _rng = secrets.SystemRandom()
 RANKS = "A23456789TJQK"
@@ -37,6 +41,28 @@ def _load(user):
     d.setdefault("game", None)
     d["balance"] = max(0, int(d.get("balance", START)))
     return d
+
+
+def _worth(d):
+    """the balance with what's on the table: a bet in a hand that isn't over yet is still theirs"""
+    g = d.get("game")
+    return d["balance"] + (sum(h["bet"] for h in g["hands"]) if g and not g["over"] else 0)
+
+
+def _auto(d):
+    """Add the hourly 100s that came in by themselves; returns how much that was."""
+    now, got = int(time.time()), 0
+    if _worth(d) < AUTO_BELOW and not d.get("low"):
+        d["low"] = now
+    while _worth(d) < AUTO_BELOW:
+        due = max(int(d.get("lastClaim", 0)) + CLAIM_EVERY, d["low"])
+        if due > now:
+            return got
+        d["balance"] += CLAIM
+        d["lastClaim"] = due
+        got += CLAIM
+    d["low"] = None
+    return got
 
 
 def _save(user, d):
@@ -73,8 +99,13 @@ def _ten(c):
 
 def public(user):
     """What the client sees: balance, claim timer, stats and the round without the hole card / shoe."""
-    d = _load(user)
-    return _view(d)
+    with store._lock:
+        d = _load(user)
+        was = d.get("low")
+        got = _auto(d)
+        if got or d["low"] != was:
+            _save(user, d)
+        return _view(d, got)
 
 
 def board():
@@ -85,6 +116,7 @@ def board():
         if "fun.blackjack" not in store.permissions(u["user"]):
             continue
         d = _load(u["user"])
+        _auto(d)   # as they'd see it; saved when they come by
         st = d["stats"]
         hands = int(st.get("hands", 0))
         rows.append({"user": u["user"], "display": u.get("display") or u["user"], "balance": d["balance"], "hands": hands,
@@ -93,10 +125,10 @@ def board():
     return rows
 
 
-def _view(d):
+def _view(d, got=0):
     wait = max(0, int(d.get("lastClaim", 0)) + CLAIM_EVERY - int(time.time()))
     g = d.get("game")
-    out = {"balance": d["balance"], "claimIn": wait, "claim": CLAIM, "stats": d["stats"], "game": None, "board": board()}
+    out = {"balance": d["balance"], "claimIn": wait, "claim": CLAIM, "auto": _worth(d) < AUTO_BELOW, "autoBelow": AUTO_BELOW, "collected": got, "stats": d["stats"], "game": None, "board": board()}
     if g:
         dealer = g["dealer"] if g["over"] else [g["dealer"][0], "??"]
         hands = []
@@ -130,6 +162,10 @@ def _rank10(c):
 def claim(user):
     with store._lock:
         d = _load(user)
+        got = _auto(d)
+        if got:   # it came in by itself just now
+            _save(user, d)
+            return _view(d, got)
         t = int(time.time())
         if t - int(d.get("lastClaim", 0)) < CLAIM_EVERY:
             raise store.Denied("not yet: you can claim again in " + _mins(int(d["lastClaim"]) + CLAIM_EVERY - t))
@@ -147,6 +183,7 @@ def _mins(s):
 def act(user, action, bet=None):
     with store._lock:
         d = _load(user)
+        got = _auto(d)
         g = d.get("game")
         if action == "deal":
             if g and not g["over"]:
@@ -197,8 +234,9 @@ def act(user, action, bet=None):
                     if _value(x["cards"])[0] == 21:
                         x["done"] = True
             _advance(d, g)
+        got += _auto(d)
         _save(user, d)
-        return _view(d)
+        return _view(d, got)
 
 
 def _advance(d, g):

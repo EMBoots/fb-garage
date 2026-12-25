@@ -124,6 +124,8 @@ What you're working towards on a car ("Brake lines + tires", "Pass inspection").
 - **Mark done** offers to add the whole project to the service history in one go. Parts in an open project list it in their Part tab.
 - **Manual pages**: on any manual page, **+ Add to project** ticks the projects it belongs to (or starts a new one with it). The project page
   lists them under **Manual pages**; the button then reads "In N projects" (with the flag icon).
+- **Photos**: add them right on the project (**+ Add photos**, drop them on the section, or paste one with Ctrl+V) and type a caption under each.
+  Click one to see it big. The board card shows how many there are. Deleting the project takes them to the trash with it, and Undo brings them back.
 - On the project page, the **▸** arrow on a checklist or note opens it in place: tick steps there, or read the note.
 
 ## Checklist board
@@ -504,8 +506,8 @@ GitHub Actions runs them before every image build; a failing test stops the buil
 
 ## Fun stuff
 **Help › Fun stuff** (at the bottom; only for accounts with the **Blackjack** role, and admins) has **bot blackjack** against "Dealer bot",
-played for **funnybucks**: play money that can't be bought, cashed out or traded. Every account starts with **1,000**, and **Claim 100**
-works once an hour (the button counts down). The balance and your stats (hands, won / lost / push, blackjacks, best round) are kept on the
+played for **funnybucks**: play money that can't be bought, cashed out or traded. Every account starts with **1,000**. Under 1,000 you
+get **100 every hour by itself**, even while you're not looking; from 1,000 up you click **Claim 100**, once an hour (the button counts down). The balance and your stats (hands, won / lost / push, blackjacks, best round) are kept on the
 server with your account, so they're the same on every device. Type a bet or pick a chip (5, 25, 100, 500, ½, All in), Deal, then
 Hit / Stand / Double / Split. Rules: six decks, dealer stands on soft 17 and checks for blackjack with an ace or a ten showing, blackjack pays
 3:2, double on any first two cards (also after a split), split a pair once (split aces get one card each), no insurance. The server deals and

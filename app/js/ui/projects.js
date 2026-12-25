@@ -9,6 +9,7 @@ import { STATUS, colSpent, costText, fmtDate, fmtStamp, openHistory } from './hi
 import { jobSheetDialog, projectSheet } from './jobsheet.js';
 import { bindWikiLinks, openNote, renderMarkdown } from './notes.js';
 import { openPage } from './pages.js';
+import { pastedPhotos, photoDrop, photoGrid, pickImages } from './photos.js';
 import { openShopping, partPicker } from './shopping.js';
 import { openToolbox, toolWhose } from './toolbox.js';
 import { trashed } from './trash.js';
@@ -294,13 +295,13 @@ export function editColumns(after = () => {}) {
 }
 
 function projectCard(p) {
-  const s = ws.projectStats(p.id);
+  const s = ws.projectStats(p.id), nPh = ws.photosFor({ project: p.id }).length;
   const when = p.status === 'done' && p.finished ? `<span>done ${esc(fmtDate(p.finished))}</span>` : p.target ? `<span class="${overdue(p) ? 'overdue' : ''}">due ${esc(fmtDate(p.target))}</span>` : '';
   const c = h(`<div class="pj-card prio-${esc(p.priority || 'normal')}" draggable="${canEdit()}" data-id="${esc(p.id)}">
     <div class="t">${esc(p.title || '(untitled)')}</div>
     ${p.goal ? `<div class="g">${esc(p.goal.split('\n')[0].slice(0, 140))}</div>` : ''}
     <div class="progress"><div style="width:${s.pct * 100}%"></div></div>
-    <div class="m">${s.total ? `<span>${pct(s.pct)}</span>` : ''}${s.steps ? `<span>${s.stepsDone}/${s.steps} steps</span>` : ''}${s.items ? `<span>${s.have}/${s.items} parts in hand</span>` : ''}${s.toBuy ? `<span class="status-need">${fmtMoney(s.toBuyCost)} to buy</span>` : ''}${p.budget ? `<span>${fmtMoney(s.spent)} of ${esc(p.budget)}</span>` : s.spent ? `<span>${fmtMoney(s.spent)} spent</span>` : ''}${when}</div>
+    <div class="m">${s.total ? `<span>${pct(s.pct)}</span>` : ''}${s.steps ? `<span>${s.stepsDone}/${s.steps} steps</span>` : ''}${s.items ? `<span>${s.have}/${s.items} parts in hand</span>` : ''}${s.toBuy ? `<span class="status-need">${fmtMoney(s.toBuyCost)} to buy</span>` : ''}${nPh ? `<span title="Photos">${ic('camera')}${nPh}</span>` : ''}${p.budget ? `<span>${fmtMoney(s.spent)} of ${esc(p.budget)}</span>` : s.spent ? `<span>${fmtMoney(s.spent)} spent</span>` : ''}${when}</div>
     ${(p.parts || []).length ? `<div class="chips" style="margin-top:5px">${p.parts.slice(0, 3).map(pid => `<span class="chip-x part" style="padding-right:7px">${esc(pname(pid))}</span>`).join('')}${p.parts.length > 3 ? `<span class="faint small">+${p.parts.length - 3}</span>` : ''}</div>` : ''}
   </div>`);
   c.ondragstart = (e) => { e.dataTransfer.setData('text/x-project', p.id); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); };
@@ -309,8 +310,17 @@ function projectCard(p) {
   return c;
 }
 
+// a picture pasted anywhere on an open project page goes in its Photos
+let addToOpen = null;
+document.addEventListener('paste', (e) => {
+  if (!addToOpen || !ws || !canEdit() || state.tabs.find(x => x.id === state.active)?.type !== 'project') return;
+  if (!$('#modal').classList.contains('hidden') || document.querySelector('.lightbox, .gm')) return;
+  const fs = pastedPhotos(e);
+  if (fs.length) { e.preventDefault(); addToOpen(fs); }
+});
 export function renderProject(el, t) {
   const p = ws.project(t.pid);
+  addToOpen = null;
   if (!p) { el.innerHTML = '<div class="doc"><h1>Project deleted</h1></div>'; return; }
   const s = ws.projectStats(p.id), L = ws.linked(p.id);
   const labelOf = { checklists: c => c.title, shopping: x => x.name || '(unnamed)', notes: n => n.title, history: e => `${e.title || '(untitled job)'} · ${fmtDate(e.date)}` };
@@ -339,6 +349,7 @@ export function renderProject(el, t) {
     <div class="small">${s.total ? `<b style="color:var(--text)">${pct(s.pct)}</b> ${s.steps ? ` · ${s.stepsDone} of ${s.steps} steps done` : ''}${s.items ? ` · ${s.have} of ${s.items} parts in hand` : ''}` : 'Progress fills in as you add checklist steps and parts below.'}${s.toBuy ? ` · <span class="status-need">${s.toBuy} to buy (${fmtMoney(s.toBuyCost)})</span>` : ''} · ${fmtMoney(s.spent)} spent${p.budget ? ` of ${esc(p.budget)} budget${budget && s.spent + s.toBuyCost > budget ? ' <span class="overdue">(heading over budget)</span>' : ''}` : ''}</div>
     ${spentSplit(s.spentBy, true)}
     <div class="pj-sec"><div class="pj-sec-h">Parts of the car</div><div class="chips" id="pjparts"></div></div>
+    <div class="pj-sec" id="pjphotos"><div class="pj-sec-h">${I.camera} Photos <span class="faint" data-n>${ws.photosFor({ project: p.id }).length}</span><span class="spacer"></span><span class="small ph-status"></span>${canEdit() ? '<button class="btn sm" data-a="photo">+ Add photos</button>' : ''}</div></div>
     <div class="pj-sec"><div class="pj-sec-h">${I.manual} Manual pages <span class="faint">${(p.manuals || []).length}</span><span class="spacer"></span><button class="btn sm" data-a="findman">Find in manual…</button></div>
       ${(p.manuals || []).map(x => `<div class="pj-row"><span class="grow" data-page="${esc(x.m)}:${+x.p}">${ic('page')}${esc(x.title || 'Manual page')} ${mBadge(x.m)}</span><span class="small">${esc(manual.pageTitle[x.m + ':' + x.p]?.split(' › ').slice(-2, -1)[0] || '')}</span><button class="hbtn" data-unman="${esc(x.m)}:${+x.p}" title="Take it off this project">✕</button></div>`).join('') || '<div class="empty">No manual pages yet. On any manual page, use “+ Add to project”.</div>'}</div>
     <div class="pj-sec"><div class="pj-sec-h">${I.checklists} Checklists <span class="faint">${L.checklists.length}</span><span class="spacer"></span>${linkSel('checklists', 'checklist')}<button class="btn sm" data-a="newck">+ New checklist</button><button class="btn sm" data-a="newdg" title="A troubleshooting flowchart for this project">+ Troubleshoot</button></div>
@@ -384,7 +395,7 @@ export function renderProject(el, t) {
   act('reopen', () => { setProjectStatus(p, colOf({ status: 'active' })); rerender(); });
   act('board', openProjects);
   act('del', () => {
-    if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped. You can put it back from Garage › Trash.`)) return;
+    if (!confirm(`Delete the project “${p.title}”? Its checklists, notes, shopping items and logged work are kept, just no longer grouped; its photos go with it. You can put it back from Garage › Trash.`)) return;
     ws.deleteProject(p.id);
     closeTab(t.id);
     trashed(p.id, `Project “${p.title}”`);
@@ -418,6 +429,12 @@ export function renderProject(el, t) {
   $$('[data-addtool]', el).forEach(b => b.onclick = () => { const tl = toolbox.tool(b.dataset.addtool); if (tl) { addProjectTool(p, tl); rerender(); } });
   $$('[data-untool]', el).forEach(b => b.onclick = () => { ws.updateProject(p.id, { tools: (p.tools || []).filter(r => r.id !== b.dataset.untool) }); rerender(); });
   $$('[data-tool]', el).forEach(r => r.onclick = () => openToolbox({ focus: r.dataset.tool }));
+  const phs = $('#pjphotos', el), phSt = $('.ph-status', phs);
+  const grid = photoGrid({ project: p.id }, { empty: 'No photos yet. Add some, drop them here or paste one (Ctrl+V).', onChange: (n) => { $('[data-n]', phs).textContent = n; } });
+  phs.append(grid.box);
+  addToOpen = (files) => { phs.scrollIntoView({ block: 'nearest' }); grid.add(files, (m) => { phSt.textContent = m; }); };
+  if (canEdit()) photoDrop(phs, addToOpen);
+  act('photo', () => pickImages(addToOpen));
   act('findman', () => { setLeft('search'); if (isPhone()) setPane('left'); toast('Search the manual, open a page, then “+ Add to project”'); });
   $$('[data-exp]', el).forEach(b => b.onclick = () => {
     const k = b.dataset.exp;

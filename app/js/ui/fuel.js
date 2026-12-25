@@ -61,13 +61,15 @@ function fillForm(x = {}) {
   </div><div class="row" style="margin-top:8px"><span class="small faint fu-calc"></span><span class="spacer"></span>
     <button type="button" class="btn" data-a="cancel">Cancel</button><button class="btn primary">${x.id ? 'Save' : 'Add fill-up'}</button></div></form>`;
 }
-/** total ↔ price per gallon: whichever is empty is worked out from the other */
+/** total ↔ price per gallon: the one typed last stays, the other is worked out (a saved fill-up's total stays when its gallons are corrected) */
 function bindCalc(f) {
   const calc = $('.fu-calc', f);
+  let typed = num(f.cost.value) ? 'cost' : 'ppg';
   const upd = (src) => {
     const g = num(f.gallons.value), p = num(f.ppg.value), c = num(f.cost.value);
-    if (src !== 'cost' && g && p && (src === 'ppg' || src === 'gallons')) f.cost.value = (g * p).toFixed(2);
-    else if (src === 'cost' && g && c) f.ppg.value = (c / g).toFixed(3);
+    if (src === 'cost' || src === 'ppg') typed = num(f[src].value) ? src : src === 'cost' ? 'ppg' : 'cost';
+    if (src && g && typed === 'cost' && c) f.ppg.value = (c / g).toFixed(3);
+    else if (src && src !== 'cost' && g && typed === 'ppg' && p) f.cost.value = (g * p).toFixed(2);
     calc.textContent = g && num(f.cost.value) ? `${fmtMoney(num(f.cost.value))} for ${g} gal` : '';
   };
   f.gallons.oninput = () => upd('gallons'); f.ppg.oninput = () => upd('ppg'); f.cost.oninput = () => upd('cost');
@@ -127,7 +129,7 @@ export function renderFuel(el, t) {
   const f = $('.fu-form', el);
   if (f) {
     bindCalc(f);
-    $('[data-a=cancel]', f).onclick = () => { f.reset(); $('.fu-add', el).open = false; };
+    $('[data-a=cancel]', f).onclick = () => { f.reset(); bindCalc(f); $('.fu-add', el).open = false; };
     f.onsubmit = (e) => {
       e.preventDefault();
       const v = readForm(f), warn = odoWarn(v.mileage, v.date);

@@ -25,6 +25,7 @@ export function dropTrashFiles(entries) {
       const f = r.receipt;
       if (![f.id, f.thumb, f.view].some(id => id && stillUsed(id, r.id))) dropFiles([f]);
     }
+    if (x.kind === 'projects') dropFiles(ws.dropPhotos(p => p.project === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
     if (x.kind === 'glovebox') dropFiles(ws.dropPhotos(p => p.glove === r.id).map(p => ({ id: p.file, thumb: p.thumb, view: p.view })));
   }
 }

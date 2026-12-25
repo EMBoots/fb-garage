@@ -14,10 +14,11 @@ export async function loadRecalls(force = false) {
   const id = car.id, key = recallKey();
   if (!force && RECALLS.car === id && RECALLS.key === key && (RECALLS.data || RECALLS.loading)) return;
   Object.assign(RECALLS, { car: id, key, data: null, err: '', loading: true });
-  try { RECALLS.data = await api(`/api/cars/${encodeURIComponent(id)}/recalls`); }
-  catch (e) { RECALLS.err = e.message; }
-  if (RECALLS.car !== id) return;
-  RECALLS.loading = false;
+  let data = null, err = '';
+  try { data = await api(`/api/cars/${encodeURIComponent(id)}/recalls`); }
+  catch (e) { err = e.message; }
+  if (RECALLS.car !== id || RECALLS.key !== key) return;   // another car was opened meanwhile: its own answer is on the way
+  Object.assign(RECALLS, { data, err, loading: false });
   const cur = state.tabs.find(t => t.id === state.active);
   if (cur?.type === 'recalls') redrawDoc(cur);
 }

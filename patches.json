@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-25-project-photos",
+    "date": "2026-12-25",
+    "text": "You can put photos right on a project now, with a caption under each one, instead of having to stick them in a note. Drop them in, paste them or just pick them. Blackjack also hands you your 100 every hour by itself until you're back up to 1000, after that you gotta go click it yourself again. Then I went bug hunting and found some annoying ones, mainly stuff you typed disappearing if somebody else saved something on the same car at the same time. That's fixed, along with photos landing on the wrong car if you switched while they were uploading."
+  },
+  {
     "id": "2026-12-22-all-cars-store-run",
     "date": "2026-12-22",
     "text": "Bunch of polish and a few new things. There's an All cars page in the Garage menu so you can see what's due and what you still need to buy on everything at once. Store run gives you a big checklist for when you're actually standing in AutoZone, and it still works if you've got no signal in there. You can put expiration dates on your registration, insurance and all that in the Glovebox and I'll remind you before they run out. Stuff that goes by miles now guesses about when that'll be, and the fuel page has charts and tells you if your MPG tanks. Also fixed prices like $40-60 getting counted as four grand, my bad."

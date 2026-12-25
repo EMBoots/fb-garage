@@ -40,6 +40,41 @@ class Play(unittest.TestCase):
         fun._save("player", d)
         self.assertEqual(fun.claim("player")["balance"], fun.START + 2 * fun.CLAIM)
 
+    def _set(self, **kv):
+        d = fun._load("player")
+        d.update(kv)
+        fun._save("player", d)
+
+    def test_comes_in_by_itself_under_1000(self):
+        now = int(time.time())
+        # five hours under the line, last one 5.5 hours ago: five came in, the timer keeps its half hour
+        self._set(balance=200, low=now - 9 * 3600, lastClaim=now - 5 * 3600 - 1800)
+        v = fun.public("player")
+        self.assertEqual((v["balance"], v["collected"], v["auto"]), (700, 500, True))
+        self.assertAlmostEqual(v["claimIn"], 1800, delta=3)
+        self.assertEqual(fun.public("player")["collected"], 0)   # once
+        with self.assertRaises(store.Denied):
+            fun.claim("player")
+
+    def test_stops_at_1000_then_by_hand(self):
+        now = int(time.time())
+        self._set(balance=850, low=now - 99 * 3600, lastClaim=now - 99 * 3600)
+        v = fun.public("player")
+        self.assertEqual((v["balance"], v["collected"], v["auto"]), (1050, 200, False))
+        self.assertEqual(fun.public("player")["balance"], 1050)   # nothing by itself from here
+        self.assertEqual(fun.claim("player")["balance"], 1150)
+
+    def test_only_hours_under_the_line_count(self):
+        now = int(time.time())
+        self._set(balance=300, lastClaim=now - 50 * 3600)   # just lost it: one that was waiting, not fifty
+        self.assertEqual(fun.public("player")["balance"], 400)
+
+    def test_a_bet_on_the_table_still_counts(self):
+        self._set(balance=0, lastClaim=0, game={"shoe": ["2S"] * 100, "dealer": ["9S", "7H"], "cur": 0, "over": False, "net": 0,
+                                                "hands": [{"cards": ["5S", "6H"], "bet": 5000, "done": False}]})
+        v = fun.public("player")
+        self.assertEqual((v["balance"], v["auto"]), (0, False))
+
     def test_bets(self):
         for bad in ("abc", None, 0, -5):
             with self.assertRaises(ValueError):
@@ -60,7 +95,7 @@ class Play(unittest.TestCase):
         self.fail("every hand ended at the deal")
 
     def test_money_adds_up(self):
-        """Over many rounds with every kind of move, the balance changes by exactly each round's `net`."""
+        """Over many rounds with every kind of move, the balance changes by exactly each round's `net` (and what came in by itself)."""
         rng = random.Random(99)
         for _ in range(600):
             before = fun._load("player")["balance"]
@@ -70,10 +105,12 @@ class Play(unittest.TestCase):
                 fun._save("player", d)
                 before = 1000
             v = fun.act("player", "deal", rng.choice([1, 5, 10]))
+            got = v["collected"]   # the hourly 100 that came in by itself
             while not v["game"]["over"]:
                 can = v["game"]["hands"][v["game"]["cur"]]["can"]
                 v = fun.act("player", rng.choice(can))
-            self.assertEqual(v["balance"] - before, v["game"]["net"])
+                got += v["collected"]
+            self.assertEqual(v["balance"] - before - got, v["game"]["net"])
         st = fun._load("player")["stats"]
         self.assertEqual(st["hands"], st.get("wins", 0) + st.get("losses", 0) + st.get("pushes", 0))
 

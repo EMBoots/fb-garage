@@ -57,7 +57,7 @@ const odoNow = () => milesOf(car.mileage);
 // ---------------------------------------------------------------- reading an estimate into lines
 const TOTAL = /^\s*(sub ?total|total|tax|sales tax|grand total|balance|amount due|estimate total|parts total|labor total|discount|deposit|payment|paid)\b/i;
 const HEADER = /^\s*(recommend\w*|estimate|quote|customer|name|vehicle|vin|year|make|model|date|r\.?o\.?\b|invoice|advisor|phone|address|mileage|odometer|page \d|thank)/i;
-const PRICE = /\$?\s*(\d{1,3}(?:,\d{3})*|\d+)\.\d{2}\b/g;
+const PRICE = /\$\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?(?![\d.,]*\d)|(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\b/g;   // "$489.00", "489.00" or "$489"
 const HOURS = /(\d+(?:\.\d+)?)\s*(?:hrs?|hours?|h)\b/i;
 
 /** split pasted / scanned text into lines with a price and hours (a line without a price is added to the one before it) */

@@ -48,6 +48,22 @@ export function fittedOn(s, history) {
   return e ? e.date || String(e.created || '').slice(0, 10) || today() : '';
 }
 
+/** bring `o` up to `x` without making new objects: records and their rows (by id) stay the ones an open page is holding, so what it
+ *  changes after a newer copy came in still ends up in the workspace */
+export function into(o, x) {
+  if (!o || !x || typeof o !== 'object' || typeof x !== 'object' || Array.isArray(o) !== Array.isArray(x)) return x;
+  if (Array.isArray(x)) {
+    const had = new Map(o.filter(v => v?.id != null).map(v => [v.id, v]));
+    const next = x.map(v => (v?.id != null && had.has(v.id) ? into(had.get(v.id), v) : v));
+    o.length = 0;
+    for (const v of next) o.push(v);
+    return o;
+  }
+  for (const k of Object.keys(o)) if (!Object.hasOwn(x, k)) delete o[k];
+  for (const k of Object.keys(x)) o[k] = into(o[k], x[k]);
+  return o;
+}
+
 export class Workspace extends EventTarget {
   constructor(car, me = '') {
     super();
@@ -106,7 +122,7 @@ export class Workspace extends EventTarget {
     delete d.rev;
     COLLECTIONS.forEach(k => (d[k] ||= []));
     d.deleted ||= {};
-    this.data = d;
+    this.data = into(this.data, d);
   }
   /** check every few seconds whether someone else saved this car; reload if so */
   startSync(ms = 8000) {
@@ -121,8 +137,11 @@ export class Workspace extends EventTarget {
         const { rev } = await fetch(this.base + '/rev').then(r => r.json());
         if (this.status === 'offline') this._setStatus(this.readOnly ? 'readonly' : 'saved');   // back online
         if (rev > this.rev) {
-          const d = await fetch(this.base + '/workspace').then(r => r.json());
-          if (['unsaved', 'saving'].includes(this.status)) return;
+          const r = await fetch(this.base + '/workspace');
+          if (!r.ok) return;
+          const d = await r.json();
+          // edited meanwhile, or an older copy (saved here meanwhile, or the service worker's on a slow connection)
+          if (['unsaved', 'saving'].includes(this.status) || !(d.rev > this.rev)) return;
           this.readOnly = d.role === 'view';
           delete d.role;
           this._adopt(d);
@@ -219,8 +238,18 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 600);
   }
+  /** one save at a time: two on their way at once would come back as each other's "someone else saved" */
   async save() {
     if (this.readOnly) return;
+    while (this._saving) {
+      await this._saving;
+      if (!['unsaved', 'saving'].includes(this.status)) return;   // that one took everything along (or couldn't get through)
+    }
+    clearTimeout(this.saveTimer);
+    this._saving = this._save().finally(() => { this._saving = null; });
+    return this._saving;
+  }
+  async _save() {
     try {
       this._setStatus('saving');
       const sent = JSON.stringify({ rev: this.rev, doc: this.data });
@@ -230,7 +259,9 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
       if (this.status === 'saving') this._dropPending(); else this._keepPending();   // edited again while saving: keep the newer copy
-      if (j.merged) {
+      if (j.merged && this.status !== 'saving') {
+        // edited here while the save was on its way: the merged version doesn't have that yet. Keep ours (and its old revision), the next save merges again
+      } else if (j.merged) {
         // someone else saved in between: take the merged version (it includes our edits)
         this._adopt(j.merged);
         this.dispatchEvent(new CustomEvent('remote'));
@@ -349,7 +380,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
   historyForPart(partId) { return this.history.filter(e => e.parts?.includes(partId)); }
   /** newest first by date (then time, then creation) */
   historySorted() {
-    return [...this.history].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || b.created.localeCompare(a.created));
+    return [...this.history].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || (b.created || '').localeCompare(a.created || ''));
   }
 
   // ---- projects: what's being worked towards. Checklists, shopping items, notes and history entries
@@ -612,7 +643,7 @@ Type \`[[\` to link a part, manual page or another note. Notes linked to a part 
     return this.photos.filter(p => Object.entries(where).every(([k, v]) => p[k] === v)).sort((a, b) => (a.created || '').localeCompare(b.created || ''));
   }
   addPhoto(fields) {
-    const p = { id: uid(), file: '', thumb: null, view: null, name: '', caption: '', part: null, note: null, checklist: null, step: null, by: this.me, created: now(), updated: now(), ...fields };
+    const p = { id: uid(), file: '', thumb: null, view: null, name: '', caption: '', part: null, note: null, checklist: null, step: null, project: null, by: this.me, created: now(), updated: now(), ...fields };
     this.photos.push(p);
     this.changed('photos');
     return p;

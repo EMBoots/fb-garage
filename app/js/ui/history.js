@@ -98,47 +98,47 @@ export function partHistory(box, pid) {
 // (data/cars/<car>/files), their text read in the browser (scan.js) and kept on the history entry as `docs` so it's searchable:
 // docs = [{ id, thumb (preview file id), view (JPEG copy of a HEIC photo, opened instead of it), name, type, size, kind, pages, text, scanned, note }]
 // kind 'photo' = a job / part photo (attached as is, nothing read); otherwise (no kind) a scanned report
-export const fileUrl = (id) => `/api/cars/${encodeURIComponent(car.id)}/files/${encodeURIComponent(id)}`;
-export async function uploadFile(blob, name) {
-  const r = await fetch(`/api/cars/${encodeURIComponent(car.id)}/files?name=${encodeURIComponent(name || 'scan')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+export const fileUrl = (id, carId = car.id) => `/api/cars/${encodeURIComponent(carId)}/files/${encodeURIComponent(id)}`;
+export async function uploadFile(blob, name, carId = car.id) {
+  const r = await fetch(`/api/cars/${encodeURIComponent(carId)}/files?name=${encodeURIComponent(name || 'scan')}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `upload failed (HTTP ${r.status})`);
   return j;
 }
 /** delete stored files of these docs (originals and previews) */
-export const dropFiles = (docs) => (docs || []).forEach(d => [d.id, d.thumb, d.view].filter(Boolean).forEach(id => fetch(fileUrl(id), { method: 'DELETE' }).catch(() => {})));
+export const dropFiles = (docs, carId = car.id) => (docs || []).forEach(d => [d.id, d.thumb, d.view].filter(Boolean).forEach(id => fetch(fileUrl(id, carId), { method: 'DELETE' }).catch(() => {})));
 /** store the preview and the JPEG copy (HEIC) made for file f → { thumb, view } file ids */
-async function storeExtras(f, made, pre, status) {
+async function storeExtras(f, made, pre, status, carId = car.id) {
   let thumb = null, view = null;
-  if (made.thumb) { try { thumb = (await uploadFile(made.thumb, `preview of ${f.name}.jpg`)).id; } catch { /* no preview */ } }
-  if (made.copy) { status(`${pre}: saving a JPEG copy…`); try { view = (await uploadFile(made.copy, f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg')).id; } catch { /* the original still opens in Safari */ } }
+  if (made.thumb) { try { thumb = (await uploadFile(made.thumb, `preview of ${f.name}.jpg`, carId)).id; } catch { /* no preview */ } }
+  if (made.copy) { status(`${pre}: saving a JPEG copy…`); try { view = (await uploadFile(made.copy, f.name.replace(/\.[a-z0-9]+$/i, '') + '.jpg', carId)).id; } catch { /* the original still opens in Safari */ } }
   return { thumb, view };
 }
 const filePrefix = (files, i, f) => (files.length > 1 ? `${i + 1} of ${files.length} · ${f.name}` : f.name);
 /** store photos / PDFs of reports and read their text; status(text) shows progress. → docs */
 async function scanFiles(files, status) {
-  const docs = [];
+  const docs = [], carId = car.id;   // reading takes a while: somebody may open another car meanwhile
   for (const [i, f] of [...files].entries()) {
     const pre = filePrefix(files, i, f);
     status(`${pre}: uploading…`);
-    const meta = await uploadFile(f, f.name);   // the original first: it's kept even if reading it fails
+    const meta = await uploadFile(f, f.name, carId);   // the original first: it's kept even if reading it fails
     let read = { pages: [''], thumb: null, note: '' };
     try { read = await readDocument(f, (m) => status(`${pre} · ${m}`)); } catch (e) { read.note = `Couldn't read its text (${e.message || e}).`; }
-    docs.push({ id: meta.id, ...(await storeExtras(f, read, pre, status)), name: meta.name, type: meta.type, size: meta.size, pages: read.pages.length,
+    docs.push({ id: meta.id, ...(await storeExtras(f, read, pre, status, carId)), name: meta.name, type: meta.type, size: meta.size, pages: read.pages.length,
       text: read.pages.join('\n\n— next page —\n\n').slice(0, 60000), scanned: new Date().toISOString(), note: read.note || '' });
   }
   return docs;
 }
 /** store job / part photos as they are (nothing is read, no fields change). → docs */
 export async function addPhotos(files, status) {
-  const docs = [];
+  const docs = [], carId = car.id;   // somebody may open another car while it uploads
   for (const [i, f] of [...files].entries()) {
     const pre = filePrefix(files, i, f);
     status(`${pre}: uploading…`);
-    const meta = await uploadFile(f, f.name);
+    const meta = await uploadFile(f, f.name, carId);
     let made = { thumb: null, copy: null, note: '' };
     try { made = await preparePhoto(f, (m) => status(`${pre} · ${m}`)); } catch { /* attached without a preview */ }
-    docs.push({ id: meta.id, ...(await storeExtras(f, made, pre, status)), name: meta.name, type: meta.type, size: meta.size, kind: 'photo',
+    docs.push({ id: meta.id, ...(await storeExtras(f, made, pre, status, carId)), name: meta.name, type: meta.type, size: meta.size, kind: 'photo',
       added: new Date().toISOString(), note: made.note || '' });
   }
   return docs;
@@ -153,8 +153,8 @@ export function historyHit(e, q) {
 /** escaped text with the search words highlighted */
 function markText(text, q) {
   const words = String(q || '').split(/\s+/).filter(w => w.length > 1).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const t = esc(text);
-  return words.length ? t.replace(new RegExp(`(${words.map(w => esc(w)).join('|')})`, 'gi'), '<mark>$1</mark>') : t;
+  // marked first, escaped after: "amp" must not match inside an "&amp;"
+  return words.length ? String(text ?? '').split(new RegExp(`(${words.join('|')})`, 'gi')).map((x, i) => (i % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join('') : esc(text);
 }
 /** a few words of scanned text around the first search hit (for search results) */
 export function docSnippet(e, q) {
@@ -374,11 +374,14 @@ export function renderHistory(el, t) {
     if (!files.length) return;
     if (!canEdit()) return toast(`View only: you can't add to ${car.name}'s history`);
     newBox.innerHTML = '<div class="h-scanning"><span class="spinner"></span> <span id="hscan-s">Starting…</span></div>';
+    const from = car;
     try {
       const docs = await scanFiles(files, (m) => { const st = $('#hscan-s', el); if (st) st.textContent = m; });
+      if (car.id !== from.id) { dropFiles(docs, from.id); return toast(`You opened another car while that was being read, so nothing was logged. Scan it again on ${from.name}.`); }
       const g = parseReport(docs.map(d => d.text).join('\n\n'), carParts());
       t.draft = { ...g, status: 'done', docs, scanned: true, scanNotes: docs.map(d => d.note).filter(Boolean) };
-      if (!$('#hnew', el)) return renderHistory(el, t);   // the page was redrawn meanwhile
+      if (state.active !== t.id) return toast('Your scan is ready: it\'s waiting in Service history');   // looking at something else: don't draw over it
+      if (!newBox.isConnected) return renderHistory(el, t);   // the page was redrawn meanwhile
       showNew(t.draft);
     } catch (err) {
       newBox.innerHTML = `<div class="h-scanning">Couldn't scan it: ${esc(err.message)}</div>`;
@@ -444,9 +447,11 @@ function historyBoard(el, t, items) {
   }
   if (t.focus) setTimeout(() => { const c = $(`[data-h="${CSS.escape(t.focus)}"]`, el); if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); } t.focus = null; }, 30);
 }
+/** a job planned for a day still to come that's started or finished now: it happened today, not then (the maintenance schedule counts from its date) */
+const startedBy = (e, st) => (st !== 'planned' && (e.date || '') > localDay() ? { date: localDay() } : {});
 function setHistoryStatus(e, st) {
   const from = e.status;
-  ws.updateHistory(e.id, { status: st, ...(st === 'done' && !e.end ? { end: localDay() } : {}) });
+  ws.updateHistory(e.id, { status: st, ...startedBy(e, st), ...(st === 'done' && !e.end ? { end: localDay() } : {}) });
   ws.addHistoryLog(e.id, `Status: ${STATUS[from] || from} → ${STATUS[st]}`);
 }
 
@@ -473,7 +478,7 @@ function historyCard(e, el, t) {
   const addLog = () => { if (logIn.value.trim()) { ws.addHistoryLog(e.id, logIn.value); t.focus = e.id; renderHistory(el, t); } };
   if (logIn) { logIn.onkeydown = (ev) => { if (ev.key === 'Enter') addLog(); }; $('[data-a=logb]', card).onclick = addLog; }
   const fin = $('[data-a=finish]', card);
-  if (fin) fin.onclick = () => { ws.updateHistory(e.id, { status: 'done', end: e.end || localDay() }); ws.addHistoryLog(e.id, 'Marked done'); t.focus = e.id; renderHistory(el, t); };
+  if (fin) fin.onclick = () => { ws.updateHistory(e.id, { status: 'done', ...startedBy(e, 'done'), end: e.end || localDay() }); ws.addHistoryLog(e.id, 'Marked done'); t.focus = e.id; renderHistory(el, t); };
   const ck = $('[data-a=ck]', card);
   if (ck) ck.onclick = () => openChecklist(e.refs.checklist);
   const pj = $('[data-a=pj]', card);

@@ -29,11 +29,15 @@ export async function renderFun(el, t) {
   }
   if (FUN.data) drawFun(el, t); else el.innerHTML = `<div class="hist fun">${head}<p class="faint">Shuffling…</p></div>`;
   try {
-    const d = await api('/api/fun');   // fresh each time: the balance may have moved on another device
-    FUN.data = d;
-    FUN.claimAt = Date.now() + d.claimIn * 1000;
+    took(await api('/api/fun'));   // fresh each time: the balance may have moved on another device
   } catch (e) { if (!FUN.data) el.innerHTML = `<div class="hist fun">${head}<p class="err">${esc(e.message)}</p></div>`; return; }
   if (state.active === t.id) drawFun(el, t, true);
+}
+/** an answer from the server; under 1,000 the hourly 100 comes in by itself (fun.py _auto) */
+function took(d) {
+  FUN.data = d;
+  FUN.claimAt = Date.now() + d.claimIn * 1000;
+  if (d.collected) toast(`${fb(d.collected)} free funnybucks came in`);
 }
 function drawFun(el, t, quiet) {
   const d = FUN.data, g = d.game, st = d.stats || {};
@@ -67,6 +71,7 @@ function drawFun(el, t, quiet) {
   const bet = Math.max(1, Math.min(store.get('bjBet', 10), Math.max(1, d.balance)));
   const claimTxt = () => {
     const s = Math.max(0, Math.round((FUN.claimAt - Date.now()) / 1000));
+    if (!s && d.auto) return `Next ${d.claim} on its way…`;
     return s ? `Next ${d.claim} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `Claim ${d.claim} funnybucks`;
   };
   const result = g?.over ? (g.net > 0 ? `You win ${fb(g.net)} funnybucks` : g.net < 0 ? `Dealer bot takes ${fb(-g.net)}` : 'Push: your bet comes back') : '';
@@ -79,8 +84,8 @@ function drawFun(el, t, quiet) {
       <div class="stat"><b>${fb(st.wins)} / ${fb(st.losses)} / ${fb(st.pushes)}</b><span>won / lost / push</span></div>
       <div class="stat"><b>${fb(st.blackjacks)}</b><span>blackjacks</span></div>
       <div class="stat"><b>${fb(st.best)}</b><span>best round</span></div>
-      <div class="fun-claim"><button class="btn ${FUN.claimAt <= Date.now() ? 'primary' : ''}" id="fun-claim" ${FUN.claimAt > Date.now() ? 'disabled' : ''}>${ic('clock')}<span class="fc-t">${claimTxt()}</span></button>
-        <span class="small faint">${d.claim} free every hour</span></div>
+      <div class="fun-claim"><button class="btn ${FUN.claimAt <= Date.now() && !d.auto ? 'primary' : ''}" id="fun-claim" ${FUN.claimAt > Date.now() || d.auto ? 'disabled' : ''}>${ic('clock')}<span class="fc-t">${claimTxt()}</span></button>
+        <span class="small faint">${d.auto ? `${d.claim} free every hour, by itself until you're back at ${fb(d.autoBelow)}` : `${d.claim} free every hour: click to claim`}</span></div>
     </div>
     <div class="pj-sec-h">${ic('cards')}Bot blackjack</div>
     <div class="bj-table">
@@ -103,7 +108,7 @@ function drawFun(el, t, quiet) {
            ${[5, 25, 100, 500].filter(x => x <= d.balance).map(x => `<button class="btn sm" data-chip="${x}">${x}</button>`).join('')}
            <button class="btn sm" data-chip="half">½</button><button class="btn sm" data-chip="all">All in</button>
            <button class="btn primary" id="bj-deal">${g ? 'Deal again' : 'Deal'}</button>`
-        : `<span class="faint">Out of funnybucks. Claim ${d.claim} more when the timer runs out.</span>`}</div>
+        : `<span class="faint">Out of funnybucks. The next ${d.claim} comes in when the timer runs out.</span>`}</div>
     ${(d.board || []).length ? `<div class="pj-sec-h" style="margin-top:18px">${ic('target')}Leaderboard</div>
     <table class="oem bj-board"><tr class="bj-bh"><td>#</td><td>Player</td><td class="pr">Funnybucks</td><td class="pr">Hands</td><td class="pr">Win %</td></tr>
       ${d.board.map((r, i) => `<tr class="${r.user === me.user ? 'me' : ''}"><td class="pr">${i + 1}</td><td>${esc(r.display || r.user)}${r.user === me.user ? ' <span class="faint">(you)</span>' : ''}</td>
@@ -116,8 +121,7 @@ function drawFun(el, t, quiet) {
   const go = async (url, body) => {
     busy(true);
     try {
-      FUN.data = await api(url, { method: 'POST', body });
-      FUN.claimAt = Date.now() + FUN.data.claimIn * 1000;
+      took(await api(url, { method: 'POST', body }));
     } catch (e) { toast(e.message); }
     if (state.active === t.id) drawFun(el, t);
   };
@@ -126,6 +130,7 @@ function drawFun(el, t, quiet) {
   const setBet = (v) => { v = Math.max(1, Math.min(Math.floor(v) || 1, d.balance)); betIn.value = v; store.set('bjBet', v); };
   if (betIn) {
     betIn.onchange = () => setBet(+betIn.value);
+    betIn.oninput = () => { if (+betIn.value >= 1) store.set('bjBet', Math.floor(+betIn.value)); };   // a redraw keeps what's typed
     betIn.onkeydown = (e) => { if (e.key === 'Enter') { setBet(+betIn.value); $('#bj-deal', el).click(); } };
     $$('[data-chip]', el).forEach(b => { b.onclick = () => setBet(b.dataset.chip === 'all' ? d.balance : b.dataset.chip === 'half' ? Math.floor(d.balance / 2) : +b.dataset.chip); });
     $('#bj-deal', el).onclick = () => { setBet(+betIn.value); FUN.shown = new Set(); go('/api/fun/blackjack', { action: 'deal', bet: +betIn.value }); };
@@ -134,11 +139,15 @@ function drawFun(el, t, quiet) {
   if (cb.disabled) cb.dataset.off = '1';
   cb.onclick = () => go('/api/fun/claim');
   clearInterval(drawFun.timer);
-  if (FUN.claimAt > Date.now()) {
+  if (FUN.claimAt > Date.now() || d.auto) {
     drawFun.timer = setInterval(() => {
       if (!document.contains(cb)) return clearInterval(drawFun.timer);
       $('.fc-t', cb).textContent = claimTxt();
-      if (FUN.claimAt <= Date.now()) { clearInterval(drawFun.timer); drawFun(el, t, true); }
+      if (FUN.claimAt > Date.now() - (d.auto ? 1000 : 0)) return;   // a second's grace: the server's clock says when it's in
+      if (!d.auto) { clearInterval(drawFun.timer); drawFun(el, t, true); return; }
+      if (document.hidden || $$('.bj-ctl button', el).every(b => b.disabled) && d.balance) return;   // a hand is being played: right after it
+      clearInterval(drawFun.timer);
+      api('/api/fun').then(took, () => { FUN.claimAt = Date.now() + 30000; }).then(() => { if (state.active !== t.id || !document.contains(cb)) return; const typing = document.activeElement === betIn; drawFun(el, t, true); if (typing) $('#bj-bet', el)?.focus(); });
     }, 1000);
   }
 }

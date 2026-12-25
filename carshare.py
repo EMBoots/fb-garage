@@ -55,7 +55,8 @@ def _subset(ws, kinds, people):
         recs = [r for r in ws.get(k) or [] if isinstance(r, dict)]
         if k == "photos":   # only photos of things that go along
             recs = [r for r in recs if (r.get("note") and "notes" in kinds) or (r.get("checklist") and "checklists" in kinds)
-                    or (r.get("glove") and "glovebox" in kinds) or not (r.get("note") or r.get("checklist") or r.get("glove"))]
+                    or (r.get("glove") and "glovebox" in kinds) or (r.get("project") and "projects" in kinds)
+                    or not (r.get("note") or r.get("checklist") or r.get("glove") or r.get("project"))]
         if k == "projects":
             recs = [{kk: vv for kk, vv in r.items() if kk != "tools"} for r in recs]   # tools in someone's toolbox
         out[k] = _strip(recs, people)

@@ -1273,6 +1273,16 @@ select.kept { margin-top: 3px; font-size: 11px; max-width: 160px; }
 .ph-bar .field { width: 280px; max-width: 60vw; }
 .ph-meta { color: #ddd; text-align: center; }
 #nphotos .ph-strip.compact { margin-left: 0; }
+/* a project's photos: bigger, with the caption under them (request 58) */
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; align-items: start; }
+.ph-grid > .empty { grid-column: 1 / -1; }
+.ph-card { margin: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); overflow: hidden; }
+.ph-card .ph-th { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; border: 0; border-radius: 0; }
+.ph-card textarea.field { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; resize: none; padding: 5px 8px; min-height: 28px; }
+.ph-card textarea.field:focus { background: var(--field); }
+.ph-card figcaption { padding: 5px 8px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ph-over { outline: 2px dashed var(--orange); outline-offset: 4px; border-radius: 4px; }
+@media (max-width: 760px) { .ph-grid { grid-template-columns: 1fr 1fr; } }
 .toast-act { margin-left: 12px; }
 .tr-table td { vertical-align: top; }
 

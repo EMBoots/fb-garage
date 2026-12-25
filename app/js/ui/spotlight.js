@@ -127,7 +127,7 @@ async function search(raw) {
   const ql = q.toLowerCase();
   const parts = carParts().filter(p => (pname(p.id) + ' ' + p.terms.join(' ') + ' ' + p.kw.join(' ')).toLowerCase().includes(ql)).slice(0, 6).map(partItem);
   const hist = ws.history.filter(e => historyHit(e, q)).slice(0, 5).map(e => histItem(e, q));
-  const notes = ws.notes.filter(n => (n.title + ' ' + n.body).toLowerCase().includes(ql)).slice(0, 4).map(noteItem);
+  const notes = ws.notes.filter(n => has(ql, n.title, n.body)).slice(0, 4).map(noteItem);
   const secs = manual.findNodes(q, 6).map(sectionItem);
   const glove = gloveHits(ql).slice(0, 4).map(gloveItem);
   const [goPages, ...goMore] = go;

@@ -43,7 +43,11 @@ export function closeStoreRun() {
   staleAllCars();
 }
 async function wake() {
-  try { if (SR.el && 'wakeLock' in navigator && (!SR.lock || SR.lock.released)) SR.lock = await navigator.wakeLock.request('screen'); } catch { /* the screen may turn off */ }
+  try {
+    if (!SR.el || !('wakeLock' in navigator) || (SR.lock && !SR.lock.released)) return;
+    const lock = await navigator.wakeLock.request('screen');
+    if (SR.el) SR.lock = lock; else lock.release().catch(() => {});   // closed before the browser answered
+  } catch { /* the screen may turn off */ }
 }
 
 /** what to show: still to buy, plus what was ticked since this opened. [{ key, car, carName, id, name, qty, …, on, paid }] */

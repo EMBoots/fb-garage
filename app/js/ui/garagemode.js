@@ -28,7 +28,11 @@ export function garageMode(cid, onClose = () => {}) {
     if (e.key === 'Escape') { e.preventDefault(); closeGarageMode(); }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
     else if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
-    else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); done(); }
+    else if (e.key === ' ' || e.key === 'Enter') {
+      if (e.target.closest?.('.gm button')) return;   // Tab to a button: the key presses that one
+      e.preventDefault();
+      if (!e.repeat) done();   // held down, it would tick one step after another
+    }
   };
   document.addEventListener('keydown', GM.key);
   // swipe left / right for next / back
@@ -66,7 +70,9 @@ async function wake() {
   if (!('wakeLock' in navigator)) { GM.lockMsg = 'This browser can’t keep the screen on'; return drawLock(); }
   try {
     if (GM.lock && !GM.lock.released) return;
-    GM.lock = await navigator.wakeLock.request('screen');
+    const lock = await navigator.wakeLock.request('screen');
+    if (!GM.el) { lock.release().catch(() => {}); return; }   // closed before the browser answered: don't keep the screen on for good
+    GM.lock = lock;
     GM.lockMsg = 'Screen stays on';
     GM.lock.addEventListener('release', () => { GM.lockMsg = 'Screen may turn off'; drawLock(); });
   } catch { GM.lockMsg = 'Screen may turn off'; }
