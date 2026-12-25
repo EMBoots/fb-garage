@@ -214,6 +214,15 @@ export class Viewer {
   setExplode(on) { this.explodeTarget = on ? 1 : 0; }
   setIsolate(on) { this.isolated = on && !!this.selected; this._paint(); }
   setFloor(on) { this.floor.visible = on; }
+  /** scenery around the car: { group, tick(dt, viewer) }, or null to take it away (ui/xmas.js) */
+  setDecor(d) {
+    if (this.decor) {
+      this.scene.remove(this.decor.group);
+      this.decor.group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+    }
+    this.decor = d;
+    if (d) this.scene.add(d.group);
+  }
 
   preset(name) {
     const sets = {
@@ -272,6 +281,7 @@ export class Viewer {
       this._applyExplode();
     }
     this.controls.update();
+    this.decor?.tick(dt, this);
     this.renderer.render(this.scene, this.camera);
     this.onFrame(this);
   }

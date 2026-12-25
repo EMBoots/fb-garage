@@ -18,6 +18,9 @@ Run `start_test.bat`, or `python server.py`, then open http://localhost:8765. Th
   - **Garage** menu and the car button: switch cars, add a car, open car settings, remove a car; also Projects board, Quick items, Toolbox, Manuals….
   - Your name (top right): change password, **Notifications…** (Discord reminders), **Accounts** (admins), sign out.
   - **View** menu: panels, X-ray, explode, overlays, camera views and **Light theme** (remembered per browser).
+  - From the day after Thanksgiving Peeg wears a **Christmas theme** (candy cane bar with lights, snow, a tree by the car). It goes away
+    by itself when the new year starts;
+    **View › Christmas theme** turns it off sooner (remembered per browser).
   - **Search, Spotlight style** (`/`, `Ctrl+K`, or click the search box): a panel in the middle of the screen with a Top hit, results
     grouped by kind (pages and boards, parts, projects, checklists, cars, the shopping list, tools, maintenance, torque specs, RockAuto
     orders, manual, notes, glovebox, history; part numbers and order numbers work too) and a preview of the

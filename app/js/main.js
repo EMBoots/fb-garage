@@ -42,6 +42,7 @@ import { openWear, renderWear, wearForPart, wearPanel } from './ui/wear.js';
 import { openQuotes, renderQuotes } from './ui/quotes.js';
 import { openWrapped, wrappedNudge, wrappedYear } from './ui/wrapped.js';
 import { openSpotlight, toggleSpotlight } from './ui/spotlight.js';
+import { startXmas, toggleXmas, xmasOn, xmasSeason } from './ui/xmas.js';
 
 
 // ================================================================ helpers
@@ -348,6 +349,7 @@ async function boot() {
     onFrame: onFrame,
     onView: () => updateVpInfo(),
   });
+  startXmas(viewer);
 
   bindChrome();
   bindViewportUI();
@@ -927,6 +929,7 @@ function openMenu(name, anchor) {
       ...reopenItem(),
       ...(state.tabs.length > 2 || reopenable().length ? [{ sep: 1 }] : []),
       { label: 'Light theme', check: theme() === 'light', go: () => setTheme(theme() === 'light' ? 'dark' : 'light') },
+      ...(xmasSeason() ? [{ label: 'Christmas theme', check: xmasOn(), go: toggleXmas }] : []),
       { sep: 1 },
       { label: 'Front', sc: '1', go: () => goView('front') }, { label: 'Back', sc: 'Ctrl 1', go: () => goView('rear') },
       { label: 'Right (passenger)', sc: '3', go: () => goView('right') }, { label: 'Left (driver)', sc: 'Ctrl 3', go: () => goView('left') },

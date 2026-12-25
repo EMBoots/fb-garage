@@ -1,5 +1,10 @@
 [
   {
+    "id": "2026-12-25-christmas-theme",
+    "date": "2026-12-25",
+    "text": "Merry Christmas. Peeg's got a candy cane bar up top with lights on it, it's snowing in the garage and there's a tree by your car. It all comes down by itself on New Year's and goes back up the day after Thanksgiving, and if you're a Grinch you can shut it off in the View menu."
+  },
+  {
     "id": "2026-12-25-project-photos",
     "date": "2026-12-25",
     "text": "You can put photos right on a project now, with a caption under each one, instead of having to stick them in a note. Drop them in, paste them or just pick them. Blackjack also hands you your 100 every hour by itself until you're back up to 1000, after that you gotta go click it yourself again. Then I went bug hunting and found some annoying ones, mainly stuff you typed disappearing if somebody else saved something on the same car at the same time. That's fixed, along with photos landing on the wrong car if you switched while they were uploading."

@@ -2146,3 +2146,44 @@ input.qc-t { font-weight: 600; }
   .tb-loose td { border: 0; padding: 0; white-space: normal; }
   .tb-loose .tb-acts { text-align: left; }
 }
+
+/* ---------- Christmas theme (request 59): the day after Thanksgiving to New Year's, over the dark or light theme. js/theme.js sets
+   data-xmas, ui/xmas.js the 3D part. Only what you press and pick turns green: blue as a meaning (shop visits, in transit) stays blue. */
+:root[data-xmas] {
+  --xmas-bar: #7d1a21; --xmas-bar-b: #4d0f14; --xmas-red: #b3262f; --xmas-white: #e6dfdc;
+  --hdr: #252b28; --area: #282d2a; --sub: #1f2522; --gap: #131816;
+  --sel-row: #1f5237;
+  --viewport: #25323d;
+  --login-bg: radial-gradient(ellipse at 50% 30%, #2c4150 0%, #131b22 75%);
+  --xmas-cane: url(/icons/xmas-lights.svg) 0 0 repeat-x, repeating-linear-gradient(120deg, var(--xmas-red) 0 58px, var(--xmas-white) 58px 84px);
+}
+:root[data-xmas][data-theme=light] {
+  --xmas-bar: #a3262e; --xmas-bar-b: #7e1a21; --xmas-red: #cf2f39; --xmas-white: #fff;
+  --hdr: #e1e8e4; --area: #f5f8f6; --sub: #e7eeea; --gap: #bcc6c1;
+  --sel-row: #c9e6d4;
+  --viewport: #a9bccb;
+  --login-bg: radial-gradient(ellipse at 50% 30%, #f4f8fb 0%, #b9cad7 75%);
+}
+:root[data-xmas] :is(.btn, .chip, .grp button, .vtabs button, .toolchips a, .mp-item, .dd-item, .ppick-it, .reopen, .sl-in input) { --blue: #2b7549; --blue-h: #33835a; }
+:root[data-xmas] :is(.btn.primary, .grp button.on) { border-color: #1f5737; }
+/* the top bar: candy cane with string lights; everything on it sits on solid red so it stays readable */
+:root[data-xmas] #topbar { background: var(--xmas-cane); border-bottom-color: var(--xmas-bar-b); }
+:root[data-xmas] #topbar > :is(.menus, .carbtn, .tb-msearch, .tb-right) {
+  --text: #fff; --text2: #f6e3e4; --text3: #ecc9cb; --widget: rgba(255,255,255,.18); --chip-b: rgba(255,255,255,.3);
+  --hover: rgba(0,0,0,.22); --green: #7ddb8f; --red: #ffa79d; --orange: #ffcd05; color: var(--text);
+}
+:root[data-xmas] #topbar > :is(.tb-logo, .menus, .carbtn, .tb-msearch, .tb-right) { background: var(--xmas-bar); border-radius: 5px; }
+:root[data-xmas] #topbar > .carbtn:hover { background: var(--xmas-bar-b); }
+:root[data-xmas] #topbar > .tb-right { padding: 1px 2px 1px 8px; }
+:root[data-xmas] #topbar > .tb-sep { background: none; margin: 0 2px; }
+:root[data-xmas] .tb-search { max-width: 340px; }
+:root[data-xmas] .tb-search input { border-color: var(--xmas-bar-b); }
+:root[data-xmas] :is(.tb-logo, .card-h) { position: relative; }
+:root[data-xmas] :is(.tb-logo, .card-h)::after { content: ''; position: absolute; left: 7px; top: -2px; width: 17px; height: 14px; background: url(/icons/xmas-hat.svg) center / contain no-repeat; transform: rotate(8deg); pointer-events: none; }
+:root[data-xmas] .card-h { background: linear-gradient(90deg, var(--xmas-bar) 86px, transparent 86px), var(--xmas-cane); color: #fff; border-bottom-color: var(--xmas-bar-b); }
+:root[data-xmas] .card-h::after { left: 17px; top: 0; }
+/* phone: the buttons fill the bar, so the lights get a strip of their own under them */
+@media (max-width: 760px) {
+  :root[data-xmas] #topbar { padding-bottom: 13px; background-position: 0 calc(100% + 5px), 0 0; }
+  :root[data-xmas] #topbar > .tb-right { padding: 0 2px 0 8px; }
+}

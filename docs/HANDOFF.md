@@ -305,6 +305,9 @@ by Peeg, `libs.py`). No build step.
     section on projects. The bugs worth knowing about: what was typed while a save was on its way was lost when the server had merged that
     save; a page left open with the cursor in a box changed an old copy after somebody else's change arrived; toolbox changes made without a
     connection were never sent; scans and photos went to the wrong car when another one was opened meanwhile (§5, §7).
+59. **"Can we add/make a christmas theme that's enabled until Jan 1?"** → on for everybody, gone on January 1 by itself, off switch in
+    the View menu (§ Light / dark theme). Then: "a candy cane type pattern at the top and then have some lights on it" and "turn on
+    automatically the day after Thanksgiving and then turn off at the start of the new year", every year. The live OBD2 reader was shelved until the owner buys an adapter.
 
 ### Owner preferences observed
 - Likes the app; wants it to look like a pro tool (Blender/CAD), not a generic dark dashboard.
@@ -426,6 +429,7 @@ by Peeg, `libs.py`). No build step.
 | **Fuel charts** (request 57): MPG per tank with the usual line, gas price; a note when the last two tanks are 15 % or more down | done (scratch server, both themes, 375 px) |
 | **Project photos** (request 58): Photos on a project's page: add, drop or paste several, a caption under each, a count on the board card | done (scratch server, 375 px, light theme; canvas-made JPEGs) |
 | **Blackjack collects by itself** (request 58) every hour under 1,000 funnybucks, by hand from there | done (unit tests, scratch server) |
+| **Christmas theme** (request 59): the day after Thanksgiving to December 31 on every page that loads `js/theme.js`, over the dark or light theme; View › Christmas theme turns it off | done (scratch server, both themes, 375 px, the dates for every day of 2023-2059) |
 | Automated tests | `tests/` (169, stdlib unittest, ~1 min) + CI step; UI still tested by hand |
 
 ---
@@ -513,6 +517,7 @@ app/icons/                favicon-32/64, icon-180/192/512, icon-maskable-512 (fr
                           from docs/brand/peeg-logo.png, cropped); public
 docs/brand/               the owner's original Peeg artwork (1024 px)
 app/js/theme.js           applies the saved light/dark theme before first paint
+app/js/ui/xmas.js         Christmas theme: the 3D snow, tree and presents, the switch, going away on January 1
 app/css/style.css         Blender-like theme (all styling)
 app/js/ui/*.js            UI modules split out of main.js (owner request 38; §7 Module map), plus the request 38 pages
 app/js/num.js             the one place typed money and mileage are read (store.money_of / miles_of are the Python copies)
@@ -1776,6 +1781,14 @@ tables turn each row into a card; their cells carry `data-l="Label"`, shown abov
 **Phone CSS**: `@media (max-width:760px)` block (one area per `body[data-pane]`, `#mnav`, compact top bar, bottom post-it row, full-screen
 modals) and `@media (pointer:coarse)` (touch sizes, 16 px fields so iOS doesn't zoom). The body grid column is `minmax(0, 1fr)`: grid/flex
 children default to `min-width: auto` and a wide input or button row would otherwise widen the whole page past the screen.
+
+**Christmas theme** (request 59): `window.peegXmas()` in `js/theme.js` is the only place with the dates (after the fourth Thursday of November, or December, by the browser's clock);
+it sets `data-xmas` on `<html>` before the page draws unless `localStorage garage:xmas` is `false`. Colors: the last block of style.css, over
+either theme. The top bar is a candy cane (`--xmas-cane`) with a string of lights that blinks inside its own SVG (`icons/xmas-lights.svg`);
+everything on the bar sits on solid `--xmas-bar` so it stays readable. Only pressed / picked controls turn green (`--blue` is redefined on those selectors); blue that means something stays blue, and
+`--orange` stays the selection color. `ui/xmas.js` checks once a minute, so a tab left open over New Year's changes back, and gives the 3D view
+its scenery through `Viewer.setDecor({ group, tick })`: snow, a tree that shrinks away when it would stand between you and the car, when a
+part is isolated or from underneath. With reduced motion nothing falls or blinks. Pictures: `icons/xmas-*.svg`.
 
 ---
 
